@@ -9,12 +9,15 @@ Cognito authenticates passwords with emailed verification codes and Google. The 
 every request using its existing numeric `users.id`, active flag, roles,
 franchisee/store grants and DBAC profile. JWT claims never grant store access.
 
-An operator provisions an exact `(issuer, subject)` mapping for an existing local
-account. Login never creates local users or links accounts based on email alone.
-Unknown Google users can acquire a Cognito federated profile but cannot acquire an
-application session. No Lambda trigger or runtime administrative IAM permission
-is required. Cognito native MFA does not add MFA to federated Google logins;
-Google controls that account's authentication.
+An operator provisions native `(issuer, subject)` mappings for existing local
+accounts. First-time Google sign-in can automatically attach its identity to
+exactly one existing, active, Cognito-enabled user with the same normalized
+email, after verifying current Google ownership as described below. Login never
+creates local users, changes roles/grants, activates disabled accounts or migrates
+legacy accounts implicitly. Unknown Google users can acquire a Cognito federated
+profile but cannot acquire an application session. No Lambda trigger or runtime
+administrative IAM permission is required. Cognito native MFA does not add MFA to
+federated Google logins; Google controls that account's authentication.
 
 ## Native sign-in configuration
 
@@ -101,7 +104,39 @@ so there is no polling workload keeping Neon awake. Deletion may take several
 login starts after a long idle period. A provider revocation failure does not have
 a background retry worker; local revocation is authoritative for application APIs.
 
-## Connect Google
+## Automatic Google sign-in and verification fallback
+
+On Google login, an existing issuer/subject mapping takes priority. If none
+exists, the backend uses the upstream Google access token mapped into Cognito's
+`custom:google_access_token` attribute to request current account information from
+the fixed `https://openidconnect.googleapis.com/v1/userinfo` endpoint. It requires
+the returned subject to match the Google `userId` in Cognito's signed `identities`
+claim, the email to match Cognito's verified email, and `email_verified=true`.
+Google must also be authoritative for the mailbox: Gmail, or a Google Workspace
+account with a current nonempty `hd` claim. Workspace's hosted domain need not
+equal an email alias's domain. A stored mapped `hd` value is never trusted.
+
+Only then does a transaction lock exact normalized email matches, require one
+active `auth_policy=cognito` user, insert the Google identity and verify ownership.
+Duplicate emails and existing identity conflicts fail closed. Email normalization
+trims and lowercases; it does not merge aliases, dots, plus addresses or domains.
+The existing user ID, role and access grants are retained, and the ordinary login
+creates its requested seven- or thirty-day session. Later sign-ins and refreshes
+use the saved subject mapping without Google userinfo requests.
+
+The upstream Google credential is used only in memory for this first-link proof;
+it is never saved in PostgreSQL, logged or returned to the browser. Cognito retains
+the mapped attribute and includes it in its server-consumed ID token. Do not dump
+unfiltered Cognito user attributes. Missing/expired proof or a non-authoritative
+Google email returns `GOOGLE_VERIFICATION_REQUIRED`; temporary Google outages
+return the retryable availability error. For these ownership-verification cases,
+users can sign in with password plus email code and use Connect Google once.
+
+References: [Google email ownership](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token),
+[Google userinfo](https://developers.google.com/identity/openid-connect/openid-connect),
+[AWS token mapping and stale attributes](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-specifying-attribute-mapping.html).
+
+### Manual verification fallback
 
 Account settings POST `/api/auth/google/link`. Linking needs a native password
 authentication within five minutes. Otherwise the endpoint returns a URL for
@@ -148,10 +183,15 @@ The test app client's rotating refresh-token validity is 30 days, while access a
 ID tokens remain 15 minutes. Signing out ends the current remembered session; a
 subsequent login requires authentication again.
 
-App clients must read `email`, `email_verified` and `identities`, while writing
-only `email`. The signed `identities` claim distinguishes a Google login from a
-native password login. This permission is configured on the test client; add it
-to the production client during the separately reviewed rollout. AWS documents
+App clients must read `email`, `email_verified`, `identities` and
+`custom:google_access_token`, and write `email` and `custom:google_access_token`.
+The Google provider maps `access_token` to that mutable String custom attribute
+(maximum 2,048 characters), retaining the existing email/email_verified/username
+mappings. The signed `identities` claim distinguishes a Google login from a native
+password login. This is configured only on the test pool/client; apply it to
+production during its separately reviewed rollout. Cognito custom attributes
+cannot be deleted or redefined, and an upstream token exceeding the mapped length
+would fail provider sign-in. AWS documents
 that token attributes follow [client read permissions](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-attributes.html)
 and describes the [identities claim](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-id-token.html).
 
@@ -200,14 +240,19 @@ direct test URL, `AUTH_INTEGRATION_DATABASE_HOST` to its exact hostname, and
 `AUTH_INTEGRATION_ALLOW_WRITES=cognito-test`, then run `npm run test:auth`.
 Synthetic users and auth records are cleaned up. It tests actual row locks,
 concurrent refresh/callback replay, expiry, revocation, disabled users, safe
-failure recovery and link collisions. The ordinary test suite uses no live
+failure recovery, automatic linking, duplicate email rejection and link collisions.
+Client tests cover current Google ownership, substituted subjects/emails, missing
+Workspace proof and Google outages. The ordinary test suite uses no live
 Cognito passwords or Google credentials.
 
 ## Before production
 
-- Finish the user's password/email-code and Google-link browser walkthrough.
+- Native password/email-code sign-in and its remembered session are verified.
+  Finish the first-time automatic Google sign-in browser walkthrough.
 - Apply required email MFA, disabled TOTP and administrator-assisted recovery to
   the production pool; the current changes were applied only to the test pool.
+- Apply the upstream Google access-token mapping and client attribute permissions
+  to the production pool, without changing its Google scopes or IAM policies.
 - Apply the additive migration through a reviewed direct database connection,
   then deploy this compatible code with production credentials and pilot mode.
 - Keep client secrets and encryption keys in server-only deployment secrets.

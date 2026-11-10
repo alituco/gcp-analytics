@@ -4,6 +4,7 @@ import {
   authErrorMessage,
   cognitoLoginPath,
   loadAuthConfiguration,
+  shouldRedirectExistingSession,
   type AuthConfiguration,
 } from "@/src/lib/auth/authClient";
 import {
@@ -23,6 +24,7 @@ const Page = () => {
   const [authConfig, setAuthConfig] = useState<AuthConfiguration | null>(null);
   const [configError, setConfigError] = useState(false);
   const [remember, setRemember] = useState(false);
+  const [sessionAvailable, setSessionAvailable] = useState(false);
 
   const [data, setData] = useState({
     email: "",
@@ -89,8 +91,10 @@ const Page = () => {
     setError("");
   };
 
-  // If already logged in, redirect immediately
+  // A failed Google link or reauthentication keeps the existing session. Keep
+  // its callback error visible instead of silently navigating away from it.
   useEffect(() => {
+    if (!router.isReady) return;
     let cancelled = false;
 
     (async () => {
@@ -103,7 +107,11 @@ const Page = () => {
           user?: AuthLandingUser;
         };
 
-        if (!cancelled && res.ok) {
+        if (!cancelled && res.ok) setSessionAvailable(true);
+        if (
+          !cancelled &&
+          shouldRedirectExistingSession(res.status, router.query.auth_error)
+        ) {
           const user = payload.user ?? {};
           const selectedBrand = selectAuthenticationBrand(
             user,
@@ -125,7 +133,7 @@ const Page = () => {
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [router, router.isReady, router.query.auth_error]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -212,6 +220,15 @@ const Page = () => {
                 {err ? (
                   <div className="alert alert-danger py-2 mb-3" role="alert">
                     {err}
+                    {sessionAvailable && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-secondary d-block mt-2"
+                        onClick={() => void router.push("/app/account")}
+                      >
+                        Return to account
+                      </button>
+                    )}
                   </div>
                 ) : null}
 
@@ -273,14 +290,23 @@ const Page = () => {
                       Use your password, then enter the code emailed to you.
                     </p>
                     {authConfig.googleEnabled && (
-                      <button
-                        type="button"
-                        className="btn btn-light w-100"
-                        disabled={loading}
-                        onClick={() => startCognitoLogin("Google")}
-                      >
-                        Continue with Google
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-light w-100"
+                          disabled={loading}
+                          onClick={() => startCognitoLogin("Google")}
+                          aria-describedby="google-signin-help"
+                        >
+                          Continue with Google
+                        </button>
+                        <p
+                          id="google-signin-help"
+                          className="gcp-login-help-text my-0"
+                        >
+                          Use the Google account with your Dashboard360 email.
+                        </p>
+                      </>
                     )}
                     {authConfig.mode === "hybrid" && (
                       <p className="gcp-login-help-text my-1">

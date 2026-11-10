@@ -6,6 +6,7 @@ import {
   loadAuthConfiguration,
   logoutRedirect,
   safeAuthRedirect,
+  shouldRedirectExistingSession,
   shouldRedirectToSignIn,
 } from "./authClient";
 import { proxyAuthHeaders } from "../api/proxyAuthHeaders";
@@ -117,6 +118,35 @@ test("provider details and unknown callback text never reach the rendered error"
     authErrorMessage("secret token or provider detail"),
     "We couldn't complete sign-in. Please try again.",
   );
+});
+
+test("Google ownership verification guides users to the password and email-code fallback", () => {
+  const expected =
+    "Sign in with your password and email code, then connect Google from your Account page.";
+  assert.equal(authErrorMessage("GOOGLE_VERIFICATION_REQUIRED"), expected);
+  assert.equal(authErrorMessage("google_verification_required"), expected);
+  assert.notEqual(
+    authErrorMessage("GOOGLE_VERIFICATION_REQUIRED"),
+    authErrorMessage("NOT_APPROVED"),
+  );
+});
+
+test("failed linking and reauthentication stay visible when the old session remains valid", () => {
+  assert.equal(shouldRedirectExistingSession(200, undefined), true);
+  assert.equal(shouldRedirectExistingSession(200, ""), true);
+  for (const callbackError of [
+    "GOOGLE_VERIFICATION_REQUIRED",
+    "ACCOUNT_MISMATCH",
+    "INVALID_TRANSACTION",
+    "unknown-error",
+    ["AUTH_FAILED", "ACCOUNT_MISMATCH"],
+  ]) {
+    assert.equal(shouldRedirectExistingSession(200, callbackError), false);
+    assert.notEqual(authErrorMessage(callbackError), "");
+  }
+  for (const status of [401, 403, 429, 503]) {
+    assert.equal(shouldRedirectExistingSession(status, undefined), false);
+  }
 });
 
 test("manual API proxies forward actual browser Origin and never invent one", () => {

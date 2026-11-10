@@ -334,10 +334,9 @@ export default function AccountPage() {
                         {loadingGoogleLink ? "Connecting..." : "Connect Google"}
                       </Button>
                       <p className="small text-muted mt-2 mb-0">
-                        Use the Google account with your approved email address.
-                        If asked to confirm your sign-in, use your password and
-                        the code emailed to you, then select Connect Google
-                        again.
+                        Sign in with Google using your Dashboard360 email. If
+                        you&apos;re asked to verify ownership, use your password
+                        and emailed code, then connect Google here.
                       </p>
                     </>
                   )}

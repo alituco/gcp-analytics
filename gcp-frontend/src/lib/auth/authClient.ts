@@ -37,8 +37,13 @@ export async function loadAuthConfiguration(): Promise<AuthConfiguration> {
 
 /** Provider errors can contain sensitive details. Only display our own messages. */
 export function authErrorMessage(code: unknown): string {
+  if (Array.isArray(code))
+    return "We couldn't complete sign-in. Please try again.";
   if (typeof code !== "string" || !code) return "";
   const normalized = code.toLowerCase();
+  if (normalized === "google_verification_required") {
+    return "Sign in with your password and email code, then connect Google from your Account page.";
+  }
   if (
     [
       "access_denied",
@@ -64,6 +69,17 @@ export function authErrorMessage(code: unknown): string {
     return "Sign-in is temporarily unavailable. Please try again shortly.";
   }
   return "We couldn't complete sign-in. Please try again.";
+}
+
+export function shouldRedirectExistingSession(
+  status: number,
+  callbackError: unknown,
+): boolean {
+  return (
+    status >= 200 &&
+    status < 300 &&
+    (callbackError === undefined || callbackError === "")
+  );
 }
 
 /** Only authentication routes and Cognito's hosted domain are navigation targets. */

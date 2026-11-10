@@ -18,6 +18,7 @@ import {
   randomToken,
 } from "./crypto";
 import { AuthService } from "./service";
+import { AuthError } from "./errors";
 
 function harness() {
   let now = Date.now();
@@ -50,6 +51,7 @@ function harness() {
     subject: identity.subject,
     email: identity.email,
     provider: "cognito",
+    googleEmailAuthoritative: false,
     authTime: new Date(now),
     accessExpiresAt: new Date(now + 15 * 60_000),
     refreshToken: "private-refresh",
@@ -61,6 +63,7 @@ function harness() {
   ]);
   const revoked: string[] = [];
   let exchanges = 0;
+  let automaticLinks = 0;
   const client: CognitoClient = {
     exchange: async () => {
       exchanges++;
@@ -92,6 +95,17 @@ function harness() {
       return row ? { ...row } : null;
     },
     findIdentity: async (_issuer, subject) => identities.get(subject) ?? null,
+    resolveApprovedGoogleIdentity: async (input) => {
+      automaticLinks++;
+      const mapped = {
+        ...identity,
+        id: "11",
+        subject: input.subject,
+        provider: "google" as const,
+      };
+      identities.set(input.subject, mapped);
+      return mapped;
+    },
     createSession: async (value: NewSession, replacingId?: string) => {
       let prior: SessionRecord | null = null;
       if (replacingId) {
@@ -101,6 +115,9 @@ function harness() {
             row.revoked_at = new Date(now);
           }
       }
+      const selectedIdentity = [...identities.values()].find(
+        (mapped) => mapped.id === value.identityId,
+      )!;
       rows.set(value.tokenHash, {
         id: value.id,
         token_hash: value.tokenHash,
@@ -114,12 +131,15 @@ function harness() {
         created_at: new Date(now),
         revoked_at: null,
         issuer: config.issuer,
-        subject: identity.subject,
-        provider: identity.provider,
+        subject: selectedIdentity.subject,
+        provider: selectedIdentity.provider,
         email: identity.email,
         is_active: true,
         auth_policy: "cognito",
-        google_linked: false,
+        google_linked: [...identities.values()].some(
+          (mapped) =>
+            mapped.user_id === value.userId && mapped.provider === "google",
+        ),
         remember_me: value.rememberMe === true,
       });
       return prior;
@@ -174,6 +194,7 @@ function harness() {
     service,
     login,
     exchanges: () => exchanges,
+    automaticLinks: () => automaticLinks,
     advance: (milliseconds: number) => {
       now += milliseconds;
     },
@@ -545,4 +566,170 @@ test("refreshing a remembered session never extends its original 30-day deadline
   );
   h.advance(29 * 24 * 60 * 60_000);
   assert.equal(await h.service.authenticateSession(login.sessionToken), null);
+});
+
+test("first authoritative Google login resolves the existing approved account and preserves remembered sessions", async () => {
+  for (const rememberMe of [false, true]) {
+    const h = harness();
+    h.tokens.subject = "new-google-subject";
+    h.tokens.provider = "google";
+    h.tokens.googleEmailAuthoritative = true;
+    const started = h.now();
+    const login = await h.login(rememberMe);
+    assert.equal(h.automaticLinks(), 1);
+    assert.equal(login.userId, 20);
+    assert.equal(login.provider, "google");
+    assert.equal(login.rememberMe, rememberMe);
+    assert.equal(
+      login.expiresAt.getTime() - started,
+      (rememberMe ? 30 : 7) * 24 * 60 * 60_000,
+    );
+    const session = await h.service.authenticateSession(login.sessionToken);
+    assert.equal(session?.userId, 20);
+    assert.equal(session?.googleLinked, true);
+    assert.equal(session?.nativeAuthenticatedAt, null);
+  }
+});
+
+test("Google email verification without authoritative ownership proof never looks up account approval", async () => {
+  for (const authority of [false, undefined, "true"]) {
+    const h = harness();
+    h.tokens.subject = "new-google-subject";
+    h.tokens.provider = "google";
+    h.tokens.googleEmailAuthoritative = authority as unknown as boolean;
+    await assert.rejects(() => h.login(), {
+      code: "GOOGLE_VERIFICATION_REQUIRED",
+      status: 403,
+    });
+    assert.equal(h.automaticLinks(), 0);
+    assert.equal(h.rows.size, 0);
+    assert.ok(h.revoked.includes("private-refresh"));
+  }
+});
+
+test("an existing manually connected Google subject can sign in without automatic-link authority", async () => {
+  const h = harness();
+  h.identities.set("manual-google-subject", {
+    ...h.identity,
+    id: "11",
+    subject: "manual-google-subject",
+    provider: "google",
+  });
+  h.tokens.subject = "manual-google-subject";
+  h.tokens.provider = "google";
+  h.tokens.googleEmailAuthoritative = false;
+  const login = await h.login();
+  assert.equal(login.userId, 20);
+  assert.equal(login.provider, "google");
+  assert.equal(h.automaticLinks(), 0);
+});
+
+test("an existing subject with mismatched account email cannot be moved by the automatic path", async () => {
+  const h = harness();
+  h.identities.set("existing-google-subject", {
+    ...h.identity,
+    id: "11",
+    subject: "existing-google-subject",
+    provider: "google",
+    email: "someone-else@example.com",
+  });
+  h.tokens.subject = "existing-google-subject";
+  h.tokens.provider = "google";
+  h.tokens.googleEmailAuthoritative = true;
+  await assert.rejects(() => h.login(), { code: "ACCOUNT_NOT_APPROVED" });
+  assert.equal(h.automaticLinks(), 0);
+  assert.equal(h.rows.size, 0);
+});
+
+test("native login, manual Google linking, and native reauthentication cannot invoke automatic email linking", async () => {
+  const h = harness();
+  h.tokens.subject = "unknown-native";
+  h.tokens.googleEmailAuthoritative = true;
+  await assert.rejects(() => h.login(), { code: "ACCOUNT_NOT_APPROVED" });
+  assert.equal(h.automaticLinks(), 0);
+  h.tokens.subject = h.identity.subject;
+  const login = await h.login();
+  const start = await h.service.beginGoogleLink(login.sessionToken);
+  h.tokens.subject = "manual-google";
+  h.tokens.provider = "google";
+  h.tokens.googleEmailAuthoritative = false;
+  await h.service.completeLogin({
+    code: "code",
+    state: start.state,
+    bindingToken: start.bindingToken,
+    currentSessionToken: login.sessionToken,
+  });
+  assert.equal(h.automaticLinks(), 0);
+  const stepUp = await h.service.beginReauthentication(login.sessionToken);
+  h.tokens.googleEmailAuthoritative = true;
+  await assert.rejects(
+    () =>
+      h.service.completeLogin({
+        code: "code",
+        state: stepUp.state,
+        bindingToken: stepUp.bindingToken,
+        currentSessionToken: login.sessionToken,
+      }),
+    { code: "INVALID_AUTH" },
+  );
+  assert.equal(h.automaticLinks(), 0);
+});
+
+test("fresh Google ownership verification is used only for an unknown subject's first login", async () => {
+  const h = harness();
+  h.tokens.subject = "new-google-subject";
+  h.tokens.provider = "google";
+  h.tokens.googleEmailAuthoritative = false;
+  let proofs = 0;
+  h.client.verifyGoogleEmailAuthority = async (tokens) => {
+    proofs++;
+    assert.equal(tokens.subject, "new-google-subject");
+    return true;
+  };
+  const first = await h.login(true);
+  assert.equal(proofs, 1);
+  assert.equal(h.automaticLinks(), 1);
+  await h.login();
+  assert.equal(proofs, 1);
+  assert.equal(h.automaticLinks(), 1);
+  h.advance(15 * 60_000);
+  h.tokens.accessExpiresAt = new Date(h.now() + 15 * 60_000);
+  assert.equal(
+    (await h.service.authenticateSession(first.sessionToken))?.userId,
+    20,
+  );
+  assert.equal(proofs, 1);
+});
+
+test("failed or unavailable current Google proof cannot create mappings or sessions", async () => {
+  for (const unavailable of [false, true]) {
+    const h = harness();
+    h.tokens.subject = "new-google-subject";
+    h.tokens.provider = "google";
+    h.client.verifyGoogleEmailAuthority = async () => {
+      if (unavailable) throw new AuthError("AUTH_UNAVAILABLE", 503);
+      return false;
+    };
+    await assert.rejects(() => h.login(), {
+      code: unavailable ? "AUTH_UNAVAILABLE" : "GOOGLE_VERIFICATION_REQUIRED",
+    });
+    assert.equal(h.automaticLinks(), 0);
+    assert.equal(h.rows.size, 0);
+    assert.ok(h.revoked.includes("private-refresh"));
+  }
+});
+
+test("trusted Google mailbox proof still cannot bypass local account approval or identity conflicts", async () => {
+  for (const code of ["ACCOUNT_NOT_APPROVED", "IDENTITY_CONFLICT"] as const) {
+    const h = harness();
+    h.tokens.subject = "new-google-subject";
+    h.tokens.provider = "google";
+    h.tokens.googleEmailAuthoritative = true;
+    h.repository.resolveApprovedGoogleIdentity = async () => {
+      throw new AuthError(code, code === "IDENTITY_CONFLICT" ? 409 : 403);
+    };
+    await assert.rejects(() => h.login(), { code });
+    assert.equal(h.rows.size, 0);
+    assert.ok(h.revoked.includes("private-refresh"));
+  }
 });

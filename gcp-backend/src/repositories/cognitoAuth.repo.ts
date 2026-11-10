@@ -272,6 +272,65 @@ export class CognitoAuthRepository {
         throw new AuthError("IDENTITY_CONFLICT", 409);
     });
   }
+  /** Called only after current Google email authority has been verified.
+   * Resolves approval; it never creates a user, changes policy, or grants access.
+   */
+  async resolveApprovedGoogleIdentity(input: {
+    issuer: string;
+    subject: string;
+    email: string;
+  }): Promise<IdentityRecord> {
+    const email = input.email.trim().toLowerCase();
+    if (!email || !input.issuer || !input.subject) {
+      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    }
+    return this.transaction(async (client) => {
+      // Include inactive and legacy matches when detecting ambiguity. Two rows
+      // sharing a normalized email must never be resolved with an arbitrary LIMIT 1.
+      // Lock the approved user so concurrent first sign-ins serialize, including
+      // attempts to attach two different Google identities to the same account.
+      const matches = await client.query<{
+        id: string;
+        email: string;
+        is_active: boolean;
+        auth_policy: string;
+      }>(
+        `SELECT id,email,is_active,auth_policy FROM public.users
+          WHERE lower(trim(email))=$1 ORDER BY id FOR UPDATE`,
+        [email],
+      );
+      const user = matches.rows[0];
+      if (
+        matches.rowCount !== 1 ||
+        !user?.is_active ||
+        user.auth_policy !== "cognito"
+      ) {
+        throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+      }
+      await client.query(
+        `INSERT INTO public.user_auth_identities(user_id,issuer,subject,provider,verified_email)
+        VALUES ($1,$2,$3,'google',$4) ON CONFLICT DO NOTHING`,
+        [user.id, input.issuer, input.subject, email],
+      );
+      const { rows } = await client.query<IdentityRecord>(
+        `SELECT i.*,u.email,u.is_active,u.auth_policy
+        FROM public.user_auth_identities i JOIN public.users u ON u.id=i.user_id
+        WHERE i.issuer=$1 AND i.subject=$2`,
+        [input.issuer, input.subject],
+      );
+      const identity = rows[0];
+      // Idempotence permits only the identical existing mapping. Never move a
+      // subject to another account or replace this user's previously linked Google ID.
+      if (
+        !identity ||
+        identity.user_id !== String(user.id) ||
+        identity.provider !== "google"
+      ) {
+        throw new AuthError("IDENTITY_CONFLICT", 409);
+      }
+      return identity;
+    });
+  }
   // Operator-only helper. Never call this from a public login callback.
   async provisionNativeIdentity(input: {
     userId: number;
@@ -322,4 +381,5 @@ export type AuthRepository = Pick<
   | "createSession"
   | "revokeSession"
   | "linkGoogleIdentity"
+  | "resolveApprovedGoogleIdentity"
 >;

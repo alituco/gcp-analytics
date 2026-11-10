@@ -144,6 +144,7 @@ describe(
         subject: person.subject,
         email: person.email,
         provider: "cognito",
+        googleEmailAuthoritative: false,
         authTime: new Date(),
         accessExpiresAt: new Date(Date.now() + 15 * 60_000),
         refreshToken: randomToken(),
@@ -279,6 +280,7 @@ describe(
             subject: s.subject,
             email: s.email,
             provider: "cognito",
+            googleEmailAuthoritative: false,
             authTime: new Date(),
             accessExpiresAt: new Date(Date.now() + 15 * 60_000),
             refreshToken: "rotated-test-refresh-token",
@@ -314,6 +316,7 @@ describe(
           subject: person.subject,
           email: person.email,
           provider: "cognito",
+          googleEmailAuthoritative: false,
           authTime: new Date(now),
           accessExpiresAt: new Date(now + 15 * 60_000),
           refreshToken: randomToken(),
@@ -524,6 +527,7 @@ describe(
               subject: s.subject,
               email: s.email,
               provider: "cognito",
+              googleEmailAuthoritative: false,
               authTime: new Date(),
               accessExpiresAt: new Date(Date.now() + 15 * 60_000),
               refreshToken: randomToken(),
@@ -593,7 +597,7 @@ describe(
       assert.equal(count.rows[0].n, 1);
     });
 
-    test("a verified Google email matching an existing account never automatically grants access", async () => {
+    test("a verified Google email without authoritative ownership proof does not automatically grant access", async () => {
       const person = await identity();
       const service = new AuthService(
         config,
@@ -603,6 +607,7 @@ describe(
             subject: `google-${randomUUID()}`,
             email: person.email,
             provider: "google",
+            googleEmailAuthoritative: false,
             authTime: new Date(),
             accessExpiresAt: new Date(Date.now() + 15 * 60_000),
             refreshToken: randomToken(),
@@ -617,13 +622,292 @@ describe(
           state: start.state,
           bindingToken: start.bindingToken,
         }),
-        { code: "ACCOUNT_NOT_APPROVED", status: 403 },
+        { code: "GOOGLE_VERIFICATION_REQUIRED", status: 403 },
       );
       const count = await db.query(
         "SELECT count(*)::int AS n FROM public.auth_sessions WHERE user_id=$1",
         [person.userId],
       );
       assert.equal(count.rows[0].n, 0);
+    });
+
+    test("authoritative first Google login preserves the approved user's permissions, policy, and remembered session", async () => {
+      const person = await identity();
+      await db.query(
+        "INSERT INTO public.dbac_access_grants(user_id,access_level) VALUES ($1,'read')",
+        [person.userId],
+      );
+      const beforeUser = await db.query(
+        "SELECT * FROM public.users WHERE id=$1",
+        [person.userId],
+      );
+      const beforeGrant = await db.query(
+        "SELECT * FROM public.dbac_access_grants WHERE user_id=$1",
+        [person.userId],
+      );
+      const googleSubject = `google-${randomUUID()}`;
+      const tokens: VerifiedTokens = {
+        subject: googleSubject,
+        email: person.email,
+        provider: "google",
+        googleEmailAuthoritative: true,
+        authTime: new Date(),
+        accessExpiresAt: new Date(Date.now() + 15 * 60_000),
+        refreshToken: randomToken(),
+      };
+      const provider = fakeProvider(person, { exchange: async () => tokens });
+      const service = new AuthService(config, repository, provider);
+      const before = Date.now();
+      const start = await service.startLogin({
+        provider: "google",
+        rememberMe: true,
+      });
+      transactionHashes.push(hashToken(start.state));
+      const result = await service.completeLogin({
+        code: "google-code",
+        state: start.state,
+        bindingToken: start.bindingToken,
+      });
+      assert.equal(result.userId, Number(person.userId));
+      assert.equal(result.provider, "google");
+      assert.equal(result.rememberMe, true);
+      const saved = await repository.getSession(hashToken(result.sessionToken));
+      assert.ok(saved);
+      assert.equal(saved.native_authenticated_at, null);
+      assert.equal(saved.google_linked, true);
+      assert.equal(saved.remember_me, true);
+      assert.ok(saved.expires_at.getTime() >= before + 30 * 24 * 60 * 60_000);
+      assert.ok(
+        saved.expires_at.getTime() <= Date.now() + 30 * 24 * 60 * 60_000,
+      );
+      const afterUser = await db.query(
+        "SELECT * FROM public.users WHERE id=$1",
+        [person.userId],
+      );
+      const afterGrant = await db.query(
+        "SELECT * FROM public.dbac_access_grants WHERE user_id=$1",
+        [person.userId],
+      );
+      assert.deepEqual(afterUser.rows, beforeUser.rows);
+      assert.deepEqual(afterGrant.rows, beforeGrant.rows);
+      assert.equal(
+        (await repository.findIdentity(config.issuer, googleSubject))?.user_id,
+        person.userId,
+      );
+      assert.equal(
+        (await repository.findIdentity(config.issuer, person.subject))
+          ?.provider,
+        "cognito",
+      );
+      // Once linked, the durable subject mapping supports ordinary login without
+      // repeating automatic email approval or requiring the provider proof again.
+      tokens.googleEmailAuthoritative = false;
+      const returning = await service.startLogin({ provider: "google" });
+      transactionHashes.push(hashToken(returning.state));
+      const second = await service.completeLogin({
+        code: "returning-code",
+        state: returning.state,
+        bindingToken: returning.bindingToken,
+      });
+      assert.equal(second.userId, Number(person.userId));
+      assert.equal(second.rememberMe, false);
+    });
+
+    test("automatic Google linking rejects unknown, inactive, legacy, and ambiguous normalized emails without creating or upgrading users", async () => {
+      const unknown = `cognito-integration-unknown-${randomUUID()}@example.invalid`;
+      await assert.rejects(
+        repository.resolveApprovedGoogleIdentity({
+          issuer: config.issuer,
+          subject: randomUUID(),
+          email: unknown,
+        }),
+        { code: "ACCOUNT_NOT_APPROVED", status: 403 },
+      );
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.users WHERE email=$1",
+            [unknown],
+          )
+        ).rows[0].n,
+        0,
+      );
+      for (const change of ["is_active=false", "auth_policy='legacy'"]) {
+        const person = await identity();
+        await db.query(`UPDATE public.users SET ${change} WHERE id=$1`, [
+          person.userId,
+        ]);
+        const before = await db.query(
+          "SELECT * FROM public.users WHERE id=$1",
+          [person.userId],
+        );
+        await assert.rejects(
+          repository.resolveApprovedGoogleIdentity({
+            issuer: config.issuer,
+            subject: randomUUID(),
+            email: person.email,
+          }),
+          { code: "ACCOUNT_NOT_APPROVED", status: 403 },
+        );
+        assert.deepEqual(
+          (
+            await db.query("SELECT * FROM public.users WHERE id=$1", [
+              person.userId,
+            ])
+          ).rows,
+          before.rows,
+        );
+        assert.equal(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.user_auth_identities WHERE user_id=$1 AND provider='google'",
+              [person.userId],
+            )
+          ).rows[0].n,
+          0,
+        );
+      }
+      const duplicate = await identity();
+      // Case-sensitive database uniqueness permits this legacy duplicate. Even an
+      // inactive second row must block arbitrary selection by normalized email.
+      const other = await db.query(
+        "INSERT INTO public.users(email,password_hash,role,is_active,auth_policy) VALUES ($1,NULL,'viewer',false,'legacy') RETURNING id",
+        [duplicate.email.toUpperCase()],
+      );
+      userIds.push(String(other.rows[0].id));
+      await assert.rejects(
+        repository.resolveApprovedGoogleIdentity({
+          issuer: config.issuer,
+          subject: randomUUID(),
+          email: duplicate.email,
+        }),
+        { code: "ACCOUNT_NOT_APPROVED", status: 403 },
+      );
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.user_auth_identities WHERE user_id=$1 AND provider='google'",
+            [duplicate.userId],
+          )
+        ).rows[0].n,
+        0,
+      );
+    });
+
+    test("automatic Google linking matches only exact normalized email, not domain, aliases, or plus-address variants", async () => {
+      const person = await identity();
+      const normalized = await repository.resolveApprovedGoogleIdentity({
+        issuer: config.issuer,
+        subject: `google-${randomUUID()}`,
+        email: `  ${person.email.toUpperCase()}  `,
+      });
+      assert.equal(normalized.user_id, person.userId);
+      assert.equal(normalized.verified_email, person.email);
+      const [local, domain] = person.email.split("@");
+      for (const email of [
+        `${local}+alias@${domain}`,
+        `other-${local}@${domain}`,
+        `${local}@different.invalid`,
+      ]) {
+        await assert.rejects(
+          repository.resolveApprovedGoogleIdentity({
+            issuer: config.issuer,
+            subject: randomUUID(),
+            email,
+          }),
+          { code: "ACCOUNT_NOT_APPROVED" },
+        );
+      }
+    });
+
+    test("concurrent first Google linking is idempotent for one subject and refuses different subjects for one approved user", async () => {
+      const person = await identity();
+      const subject = `google-${randomUUID()}`;
+      const results = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          repository.resolveApprovedGoogleIdentity({
+            issuer: config.issuer,
+            subject,
+            email: person.email,
+          }),
+        ),
+      );
+      assert.equal(new Set(results.map((row) => row.id)).size, 1);
+      assert.equal(results[0].user_id, person.userId);
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.user_auth_identities WHERE user_id=$1 AND provider='google'",
+            [person.userId],
+          )
+        ).rows[0].n,
+        1,
+      );
+      const second = await identity();
+      const subjects = [`google-${randomUUID()}`, `google-${randomUUID()}`];
+      const races = await Promise.allSettled(
+        subjects.map((candidate) =>
+          repository.resolveApprovedGoogleIdentity({
+            issuer: config.issuer,
+            subject: candidate,
+            email: second.email,
+          }),
+        ),
+      );
+      assert.equal(
+        races.filter((result) => result.status === "fulfilled").length,
+        1,
+      );
+      const rejected = races.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === "rejected",
+      );
+      assert.equal(rejected?.reason.code, "IDENTITY_CONFLICT");
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.user_auth_identities WHERE user_id=$1 AND provider='google'",
+            [second.userId],
+          )
+        ).rows[0].n,
+        1,
+      );
+    });
+
+    test("automatic Google linking cannot reassign a linked subject or overwrite a native identity", async () => {
+      const first = await identity();
+      const second = await identity();
+      const subject = `google-${randomUUID()}`;
+      await repository.resolveApprovedGoogleIdentity({
+        issuer: config.issuer,
+        subject,
+        email: first.email,
+      });
+      await assert.rejects(
+        repository.resolveApprovedGoogleIdentity({
+          issuer: config.issuer,
+          subject,
+          email: second.email,
+        }),
+        { code: "IDENTITY_CONFLICT", status: 409 },
+      );
+      assert.equal(
+        (await repository.findIdentity(config.issuer, subject))?.user_id,
+        first.userId,
+      );
+      await assert.rejects(
+        repository.resolveApprovedGoogleIdentity({
+          issuer: config.issuer,
+          subject: second.subject,
+          email: second.email,
+        }),
+        { code: "IDENTITY_CONFLICT", status: 409 },
+      );
+      assert.equal(
+        (await repository.findIdentity(config.issuer, second.subject))
+          ?.provider,
+        "cognito",
+      );
     });
 
     test("Google linking requires a live, recently native-authenticated session and prevents identity reassignment", async () => {

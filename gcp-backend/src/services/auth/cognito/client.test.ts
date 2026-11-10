@@ -127,6 +127,180 @@ test("federated identities are recognized from signed provider claims", async ()
   assert.equal(result.provider, "google");
 });
 
+test("upstream Google proof is bound to the signed Google subject and is not itself an ownership decision", async () => {
+  const subject = client();
+  const proof = {
+    identities: [{ providerName: "Google", userId: "google-subject" }],
+    "custom:google_access_token": "upstream-private-token",
+    "custom:google_hd": "stale-workspace.example",
+  };
+  const result = await subject.client.validateTokens(tokens(proof), "nonce");
+  assert.deepEqual(result.googleProof, {
+    subject: "google-subject",
+    accessToken: "upstream-private-token",
+  });
+  assert.equal(result.googleEmailAuthoritative, false);
+  // Refresh validation never calls Google. Its upstream token may have expired.
+  await subject.client.validateTokens(tokens(proof));
+  assert.equal(subject.requests(), 1);
+  const native = await subject.client.validateTokens(
+    tokens({ "custom:google_access_token": "forged" }),
+  );
+  assert.equal(native.googleProof, undefined);
+  for (const attributes of [
+    {
+      identities: [{ providerName: "Google" }],
+      "custom:google_access_token": "token",
+    },
+    { ...proof, "custom:google_access_token": "token\r\ninjection" },
+    { ...proof, "custom:google_access_token": "x".repeat(2049) },
+  ]) {
+    assert.equal(
+      (await subject.client.validateTokens(tokens(attributes))).googleProof,
+      undefined,
+    );
+  }
+});
+
+async function proofTokens(email = "alice@example.com") {
+  return client().client.validateTokens(
+    tokens({
+      email,
+      identities: [{ providerName: "Google", userId: "google-subject" }],
+      "custom:google_access_token": "upstream-private-token",
+    }),
+    "nonce",
+  );
+}
+
+test("automatic linking trusts current Gmail or Workspace ownership from the pinned Google endpoint", async () => {
+  for (const [email, hd] of [
+    ["alice@gmail.com", undefined],
+    ["alice@example.com", "parent-company.example"],
+  ]) {
+    let requests = 0;
+    const verifier = new HttpCognitoClient(config, (async (url, options) => {
+      assert.equal(
+        String(url),
+        "https://openidconnect.googleapis.com/v1/userinfo",
+      );
+      assert.equal(
+        (options?.headers as Record<string, string>).Authorization,
+        "Bearer upstream-private-token",
+      );
+      assert.equal(options?.redirect, "error");
+      assert.ok(options?.signal instanceof AbortSignal);
+      requests++;
+      return Response.json({
+        sub: "google-subject",
+        email,
+        email_verified: true,
+        ...(hd ? { hd } : {}),
+      });
+    }) as typeof fetch);
+    assert.equal(
+      await verifier.verifyGoogleEmailAuthority(await proofTokens(email)),
+      true,
+    );
+    assert.equal(requests, 1);
+  }
+});
+
+test("automatic linking rejects other subjects, changed/unverified emails, and non-authoritative Google accounts", async () => {
+  for (const profile of [
+    {
+      sub: "attacker-subject",
+      email: "alice@example.com",
+      email_verified: true,
+      hd: "example.com",
+    },
+    {
+      sub: "google-subject",
+      email: "other@example.com",
+      email_verified: true,
+      hd: "example.com",
+    },
+    {
+      sub: "google-subject",
+      email: "alice@example.com",
+      email_verified: false,
+      hd: "example.com",
+    },
+    {
+      sub: "google-subject",
+      email: "alice@example.com",
+      email_verified: "true",
+      hd: "example.com",
+    },
+    { sub: "google-subject", email: "alice@example.com", email_verified: true },
+    {
+      sub: "google-subject",
+      email: "alice@example.com",
+      email_verified: true,
+      hd: "   ",
+    },
+    {
+      sub: "google-subject",
+      email: "alice@example.com",
+      email_verified: true,
+      hd: true,
+    },
+  ]) {
+    const verifier = new HttpCognitoClient(config, (async () =>
+      Response.json(profile)) as typeof fetch);
+    assert.equal(
+      await verifier.verifyGoogleEmailAuthority(await proofTokens()),
+      false,
+    );
+  }
+  const verifier = new HttpCognitoClient(config, (async () =>
+    Response.json({
+      sub: "google-subject",
+      email: "alice@notgmail.com",
+      email_verified: true,
+    })) as typeof fetch);
+  assert.equal(
+    await verifier.verifyGoogleEmailAuthority(
+      await proofTokens("alice@notgmail.com"),
+    ),
+    false,
+  );
+});
+
+test("missing or expired Google proof requires verification; Google outages remain retryable without leaking credentials", async () => {
+  const unavailable = new HttpCognitoClient(config, (async () => {
+    throw new Error("sensitive upstream-private-token");
+  }) as typeof fetch);
+  const signed = await proofTokens();
+  assert.equal(
+    await unavailable.verifyGoogleEmailAuthority({
+      ...signed,
+      googleProof: undefined,
+    }),
+    false,
+  );
+  assert.equal(
+    await unavailable.verifyGoogleEmailAuthority({
+      ...signed,
+      provider: "cognito",
+    }),
+    false,
+  );
+  await assert.rejects(() => unavailable.verifyGoogleEmailAuthority(signed), {
+    code: "AUTH_UNAVAILABLE",
+    message: "AUTH_UNAVAILABLE",
+  });
+  for (const status of [401, 403, 503]) {
+    const verifier = new HttpCognitoClient(config, (async () =>
+      Response.json({ error: "token expired" }, { status })) as typeof fetch);
+    if (status === 503)
+      await assert.rejects(() => verifier.verifyGoogleEmailAuthority(signed), {
+        code: "AUTH_UNAVAILABLE",
+      });
+    else assert.equal(await verifier.verifyGoogleEmailAuthority(signed), false);
+  }
+});
+
 test("rejects tokens from another pool, algorithm downgrade, and expired tokens", async () => {
   const set = tokens();
   set.id_token = jwt.sign(

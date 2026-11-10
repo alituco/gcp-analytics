@@ -257,8 +257,8 @@ export class AuthService {
     );
     try {
       // Managed login can display both approved providers even when launched with COGNITO.
-      // Regular login still requires an existing issuer+subject mapping; linking and
-      // native reauthentication must use the exact provider bound into the transaction.
+      // Linking and native reauthentication must use the exact provider bound into
+      // the transaction. Ordinary Google login may resolve an approved existing user.
       if (tx.purpose !== "login" && tokens.provider !== tx.expected_provider)
         throw new AuthError("INVALID_AUTH", 401);
       if (tx.purpose === "link") {
@@ -283,10 +283,28 @@ export class AuthService {
           rememberMe: bound.remember_me === true,
         };
       }
-      const identity = await this.repository.findIdentity(
+      let identity = await this.repository.findIdentity(
         this.config.issuer,
         tokens.subject,
       );
+      // Already-linked subjects remain authoritative for identity lookup. Only a
+      // missing Google mapping can use email, and only with fresh trusted proof
+      // that Google controls that mailbox. An email_verified flag alone is not enough.
+      if (!identity && tx.purpose === "login" && tokens.provider === "google") {
+        const authoritative =
+          tokens.googleEmailAuthoritative === true ||
+          (await this.client.verifyGoogleEmailAuthority?.(tokens)) === true;
+        if (!authoritative) {
+          // Do not reveal whether an email matches a registered account before
+          // mailbox authority has been proved; manual connection remains available.
+          throw new AuthError("GOOGLE_VERIFICATION_REQUIRED", 403);
+        }
+        identity = await this.repository.resolveApprovedGoogleIdentity({
+          issuer: this.config.issuer,
+          subject: tokens.subject,
+          email: tokens.email,
+        });
+      }
       this.checkIdentity(identity, tokens);
       if (
         tx.purpose === "reauth" &&

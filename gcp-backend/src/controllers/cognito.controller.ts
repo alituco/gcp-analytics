@@ -26,6 +26,8 @@ function publicError(error: unknown): { code: string; status: number } {
   switch (error.code) {
     case "ACCOUNT_NOT_APPROVED":
       return { code: "NOT_APPROVED", status: 403 };
+    case "GOOGLE_VERIFICATION_REQUIRED":
+      return { code: "GOOGLE_VERIFICATION_REQUIRED", status: 403 };
     case "INVALID_TRANSACTION":
       return { code: "INVALID_TRANSACTION", status: 400 };
     case "IDENTITY_CONFLICT":

@@ -9,6 +9,10 @@ export type VerifiedTokens = {
   subject: string;
   email: string;
   provider: Provider;
+  googleEmailAuthoritative: boolean;
+  // Ephemeral in our app; Cognito stores the mapped upstream credential.
+  // Never persist in PostgreSQL, log, or expose in an app response.
+  googleProof?: { subject: string; accessToken: string };
   authTime: Date;
   accessExpiresAt: Date;
   refreshToken?: string;
@@ -28,6 +32,7 @@ export interface CognitoClient {
   ): Promise<VerifiedTokens>;
   refresh(refreshToken: string): Promise<VerifiedTokens>;
   revoke(refreshToken: string): Promise<void>;
+  verifyGoogleEmailAuthority?(tokens: VerifiedTokens): Promise<boolean>;
 }
 
 function invalid(): never {
@@ -206,10 +211,31 @@ export class HttpCognitoClient implements CognitoClient {
         provider = "google";
       }
     }
+    let googleProof: VerifiedTokens["googleProof"];
+    if (
+      provider === "google" &&
+      Array.isArray(id.identities) &&
+      id.identities.length === 1
+    ) {
+      const subject = object(id.identities[0]).userId;
+      const accessToken = id["custom:google_access_token"];
+      if (
+        typeof subject === "string" &&
+        subject.length > 0 &&
+        subject.length <= 255 &&
+        typeof accessToken === "string" &&
+        accessToken.length > 0 &&
+        accessToken.length <= 2048 &&
+        !/\s/.test(accessToken)
+      )
+        googleProof = { subject, accessToken };
+    }
     return {
       subject: id.sub!,
       email: id.email.trim().toLowerCase(),
       provider,
+      googleEmailAuthoritative: false,
+      ...(googleProof ? { googleProof } : {}),
       authTime: new Date(id.auth_time * 1000),
       accessExpiresAt: new Date(Math.min(id.exp!, access.exp!) * 1000),
       refreshToken:
@@ -217,6 +243,37 @@ export class HttpCognitoClient implements CognitoClient {
           ? tokens.refresh_token
           : undefined,
     };
+  }
+
+  async verifyGoogleEmailAuthority(tokens: VerifiedTokens): Promise<boolean> {
+    if (tokens.provider !== "google" || !tokens.googleProof) return false;
+    // Read current Google account claims, rather than a possibly stale mapped
+    // hd/email attribute. The signed Cognito identity pins the upstream subject.
+    // Called only before the first automatic link, never on session refresh.
+    const response = await this.request(
+      "https://openidconnect.googleapis.com/v1/userinfo",
+      {
+        headers: {
+          Authorization: `Bearer ${tokens.googleProof.accessToken}`,
+          Accept: "application/json",
+        },
+      },
+    );
+    if (response.status === 401 || response.status === 403) return false;
+    if (!response.ok) throw new AuthError("AUTH_UNAVAILABLE", 503);
+    const profile = await this.readJson(response);
+    if (
+      profile.sub !== tokens.googleProof.subject ||
+      profile.email_verified !== true ||
+      typeof profile.email !== "string" ||
+      profile.email.trim().toLowerCase() !== tokens.email
+    )
+      return false;
+    const domain = tokens.email.split("@");
+    const gmail = domain.length === 2 && domain[1] === "gmail.com";
+    const workspace =
+      typeof profile.hd === "string" && profile.hd.trim().length > 0;
+    return gmail || workspace;
   }
 
   private async tokenRequest(params: URLSearchParams): Promise<TokenSet> {
