@@ -57,7 +57,7 @@ CHECK_COLUMNS = (
     "silver_quality_status",
 )
 
-ITEM_COLUMNS = (
+ITEM_SOURCE_COLUMNS = (
     "brand_key",
     "store_id",
     "business_date",
@@ -94,6 +94,19 @@ ITEM_COLUMNS = (
     "registry_snapshot_date",
     "silver_quality_status",
 )
+
+# Additive output only: these fields do not exist on the logical source view
+# and must never participate in the original occurrence ordering.
+ITEM_CONTEXT_COLUMNS = (
+    "combo_context_status",
+    "parent_item_id",
+    "parent_item_name",
+)
+# Core provenance, not enrichment output: every item carries the fingerprint
+# of its complete logical check snapshot (including raw parent/sibling claims).
+ITEM_SNAPSHOT_COLUMNS = ("item_context_snapshot_id",)
+ITEM_SCHEMA_COLUMNS = (*ITEM_CONTEXT_COLUMNS, *ITEM_SNAPSHOT_COLUMNS)
+ITEM_COLUMNS = (*ITEM_SOURCE_COLUMNS, *ITEM_CONTEXT_COLUMNS, *ITEM_SNAPSHOT_COLUMNS)
 
 AGGREGATE_COLUMNS = (
     "brand_key",
@@ -225,7 +238,7 @@ def items_bootstrap_sql(
     config.validated()
     target = qualified_name(config.target_items_table)
     location = s3_location(config.items_location)
-    source = items_normalized_source_sql(config, start_date, end_date)
+    source = items_normalized_source_sql(config, start_date, end_date, include_context=False)
     return f"""
 CREATE TABLE {target}
 WITH (
@@ -294,7 +307,8 @@ def checks_merge_sql(
 
 
 def _item_source_ctes(
-    config: MaterializationConfig, start_date: str, end_date: str
+    config: MaterializationConfig, start_date: str, end_date: str,
+    *, current_packets_only: bool = False, include_context: bool = True,
 ) -> str:
     """Preserve every source occurrence without exporting its raw JSON.
 
@@ -309,7 +323,9 @@ def _item_source_ctes(
     config.validated()
     source = qualified_name(config.source_items_view)
     predicate = _date_predicate(start_date, end_date)
-    selected = _select_columns(ITEM_COLUMNS)
+    if current_packets_only:
+        predicate += " AND source_dataset = 'plum_current_packets'"
+    selected = _select_columns(ITEM_SOURCE_COLUMNS)
     normalized = ",\n  ".join(
         (
             "CASE WHEN source_dataset = 'plum_current_packets' "
@@ -317,9 +333,15 @@ def _item_source_ctes(
             "CAST(_occurrence AS VARCHAR)) ELSE item_key END AS item_key"
         )
         if column == "item_key" else column
-        for column in ITEM_COLUMNS
+        for column in ITEM_SOURCE_COLUMNS
     )
-    return f"""
+    # Explicit text casts support DATE/TIMESTAMP fields in Athena's JSON cast;
+    # ROW preserves nulls and field boundaries before hashing.
+    snapshot_fields = ", ".join(
+        f"CAST({column} AS VARCHAR)"
+        for column in (*ITEM_SOURCE_COLUMNS, "_identity_raw_json")
+    )
+    identity_ctes = f"""
 item_source_rows AS (
   SELECT
     {selected},
@@ -338,22 +360,233 @@ item_source_ranked AS (
     ) AS _occurrence
   FROM item_source_rows
 ),
+item_snapshot_rows AS (
+  SELECT *, to_hex(sha256(to_utf8(json_format(CAST(
+    ROW({snapshot_fields}) AS JSON
+  ))))) AS _snapshot_row_hash
+  FROM item_source_ranked
+),
+item_snapshot_fingerprints AS (
+  SELECT *, to_hex(sha256(to_utf8(array_join(array_sort(array_agg(
+    _snapshot_row_hash
+  ) OVER (PARTITION BY brand_key, store_id, business_date, check_key)), ''))))
+    AS item_context_snapshot_id
+  FROM item_snapshot_rows
+)
+""".strip()
+    if not include_context:
+        placeholders = ",\n    ".join(
+            ("CAST('unknown' AS VARCHAR)" if column == "combo_context_status"
+             else "CAST(NULL AS VARCHAR)") + f" AS {column}"
+            for column in ITEM_CONTEXT_COLUMNS
+        )
+        return f"""{identity_ctes},
 desired_items AS (
+  SELECT {normalized},
+    {placeholders},
+    item_context_snapshot_id,
+    CAST(current_timestamp AS timestamp(3)) AS materialized_at
+  FROM item_snapshot_fingerprints
+)
+""".strip()
+    return f"""{identity_ctes},
+item_source_occurrences AS (
   SELECT
     {normalized},
+    _occurrence,
+    item_context_snapshot_id,
+    TRY(json_parse(_identity_raw_json)) AS _context_json
+  FROM item_snapshot_fingerprints
+),
+{_item_context_ctes()},
+desired_items AS (
+  SELECT
+    {_select_columns(ITEM_SOURCE_COLUMNS)},
+    _context_status AS combo_context_status,
+    CASE WHEN _context_status = 'linked' THEN _parent_item_id END AS parent_item_id,
+    CASE WHEN _context_status = 'linked' THEN _parent_item_name END AS parent_item_name,
+    item_context_snapshot_id,
     CAST(current_timestamp AS timestamp(3)) AS materialized_at
-  FROM item_source_ranked
+  FROM item_context_resolved
+)
+""".strip()
+
+
+def _item_context_ctes() -> str:
+    """Immediate receipt parents, without changing item identity or cardinality.
+
+    Verified current packets use positive native jn references (not array
+    positions). An absent pjn means no parent only for this supported object
+    shape, with no contrary cjn claim. Other source formats remain unknown.
+    """
+    scope = "brand_key, store_id, business_date, check_key, source_dataset, source_s3_uri"
+    return rf"""
+item_context_parsed AS (
+  SELECT *,
+    TRY_CAST(json_extract_scalar(_context_json, '$.jn') AS BIGINT) AS _context_jn,
+    TRY_CAST(json_extract_scalar(_context_json, '$.pjn') AS BIGINT) AS _context_pjn,
+    json_extract(_context_json, '$.pjn') IS NOT NULL AS _context_pjn_present,
+    COALESCE(json_extract_scalar(_context_json, '$.cjn'),
+      json_format(json_extract(_context_json, '$.cjn'))) AS _context_children,
+    COALESCE(NULLIF(TRIM(pos_id), ''), NULLIF(TRIM(item_id), '')) AS _context_item_id,
+    COALESCE(source_dataset = 'plum_current_packets'
+      AND NULLIF(source_s3_uri, '') IS NOT NULL
+      AND json_extract_scalar(_context_json, '$.buttonName') = item_name
+      AND COALESCE(NULLIF(TRIM(json_extract_scalar(_context_json, '$.posID')), ''),
+        NULLIF(TRIM(json_extract_scalar(_context_json, '$.itemID')), ''))
+        = COALESCE(NULLIF(TRIM(pos_id), ''), NULLIF(TRIM(item_id), ''))
+      AND NULLIF(TRIM(item_name), '') IS NOT NULL, false) AS _context_supported
+  FROM item_source_occurrences
+),
+item_context_metadata AS (
+  SELECT *,
+    _context_children IS NULL OR regexp_like(_context_children,
+      '^\[\s*([1-9][0-9]*\s*(,\s*[1-9][0-9]*\s*)*)?\]$') AS _context_children_valid,
+    concat(',', regexp_replace(_context_children, '[\[\]\s]', ''), ',') AS _context_child_list
+  FROM item_context_parsed
+),
+item_context_rows AS (
+  SELECT *,
+    count(*) OVER (PARTITION BY {scope}, _context_jn) AS _context_jn_count,
+    min(CASE WHEN _context_supported AND _context_children_valid
+      AND (NOT _context_pjn_present OR (_context_pjn > 0 AND _context_pjn < _context_jn))
+      THEN 1 ELSE 0 END) OVER (PARTITION BY {scope}) AS _context_check_valid
+  FROM item_context_metadata
+),
+item_context_receipts AS (
+  SELECT *, array_agg(CAST(ROW(
+    _context_jn, _context_pjn, _context_jn_count, _context_item_id,
+    item_name, _context_children, _context_child_list, is_deleted,
+    _context_supported, _context_children_valid
+  ) AS ROW(jn BIGINT, pjn BIGINT, jn_count BIGINT, item_id VARCHAR,
+    item_name VARCHAR, children VARCHAR, child_list VARCHAR, deleted BOOLEAN,
+    supported BOOLEAN, children_valid BOOLEAN))) OVER (PARTITION BY {scope})
+    AS _context_receipt_items
+  FROM item_context_rows
+),
+item_context_candidates AS (
+  SELECT *, filter(_context_receipt_items, parent ->
+    _context_supported AND parent.supported AND _context_jn > 0
+    AND (_context_pjn = parent.jn
+      OR (parent.children_valid AND strpos(parent.child_list,
+        concat(',', CAST(_context_jn AS VARCHAR), ',')) > 0))
+  ) AS _context_parents
+  FROM item_context_receipts
+),
+item_context_parent AS (
+  SELECT *, cardinality(_context_parents) AS _context_parent_count,
+    element_at(_context_parents, 1).jn AS _parent_jn,
+    element_at(_context_parents, 1).pjn AS _parent_pjn,
+    element_at(_context_parents, 1).jn_count AS _parent_jn_count,
+    element_at(_context_parents, 1).item_id AS _parent_item_id,
+    element_at(_context_parents, 1).item_name AS _parent_item_name,
+    element_at(_context_parents, 1).children AS _parent_children,
+    element_at(_context_parents, 1).child_list AS _parent_child_list,
+    element_at(_context_parents, 1).deleted AS _parent_deleted
+  FROM item_context_candidates
+),
+item_context_resolved AS (
+  SELECT *, CASE
+    WHEN NOT _context_supported OR _context_check_valid <> 1
+      OR _context_jn IS NULL OR _context_jn <= 0 OR _context_jn_count <> 1
+      OR COALESCE(is_deleted, false) THEN 'unknown'
+    WHEN NOT _context_pjn_present AND _context_parent_count = 0 THEN 'standalone'
+    WHEN _context_pjn_present AND _context_pjn > 0 AND _context_pjn <> _context_jn
+      AND _context_parent_count = 1 AND _parent_jn = _context_pjn AND _parent_jn_count = 1
+      AND _parent_pjn IS DISTINCT FROM _context_jn
+      AND NOT COALESCE(_parent_deleted, false)
+      AND NULLIF(_parent_item_id, '') IS NOT NULL AND NULLIF(TRIM(_parent_item_name), '') IS NOT NULL
+      AND (_parent_children IS NULL OR strpos(_parent_child_list,
+        concat(',', CAST(_context_jn AS VARCHAR), ',')) > 0) THEN 'linked'
+    ELSE 'unknown' END AS _context_status
+  FROM item_context_parent
 )
 """.strip()
 
 
 def items_normalized_source_sql(
-    config: MaterializationConfig, start_date: str, end_date: str
+    config: MaterializationConfig, start_date: str, end_date: str,
+    *, include_context: bool = True,
 ) -> str:
     """The exact item contract shared by bootstrap, merge and validation."""
-    ctes = _item_source_ctes(config, start_date, end_date)
+    ctes = _item_source_ctes(config, start_date, end_date, include_context=include_context)
     selected = _select_columns((*ITEM_COLUMNS, "materialized_at"))
     return f"WITH {ctes}\nSELECT\n  {selected}\nFROM desired_items"
+
+
+def items_context_schema_sql(target_table: str, columns: tuple[str, ...]) -> str:
+    """Explicit additive DDL; never called by a scheduled refresh."""
+    target = qualified_name(target_table)
+    if not columns or any(column not in ITEM_SCHEMA_COLUMNS for column in columns):
+        raise ValueError("Choose only missing item context columns")
+    if len(set(columns)) != len(columns):
+        raise ValueError("Duplicate context columns")
+    definitions = ", ".join(f"{column} string" for column in columns)
+    return f"ALTER TABLE {target} ADD COLUMNS ({definitions})"
+
+
+# Enrichment never replaces a sale, changes its snapshot, or advances fact
+# freshness. A changed upstream row waits for an ordinary validated refresh.
+ITEM_CONTEXT_GUARD_COLUMNS = (
+    "check_key", "source_system", "source_dataset", "ingestion_mode",
+    "source_check_id", "source_item_id", "item_sequence", "item_array",
+    "item_id", "pos_id", "item_name", "quantity", "price_cents", "amount_cents",
+    "item_discount_cents", "ticket_discount_cents", "is_deleted", "is_edited",
+    "source_s3_uri", "source_record_key", "source_record_updated_at", "ingested_at",
+)
+
+
+def items_context_enrichment_sql(
+    config: MaterializationConfig, start_date: str, end_date: str,
+) -> str:
+    config.validated()
+    ctes = _item_source_ctes(config, start_date, end_date, current_packets_only=True)
+    keys = ("brand_key", "store_id", "business_date", "item_key")
+    match = " AND ".join(f"target.{key} = source.{key}" for key in keys)
+    guard = "\n  AND ".join(
+        f"target.{column} IS NOT DISTINCT FROM source.{column}"
+        for column in ITEM_CONTEXT_GUARD_COLUMNS
+    )
+    guard += ("\n  AND target.item_context_snapshot_id = source.item_context_snapshot_id"
+              "\n  AND source.item_context_snapshot_id IS NOT NULL")
+    changed = " OR ".join(
+        f"target.{column} IS DISTINCT FROM source.{column}"
+        for column in ITEM_CONTEXT_COLUMNS
+    )
+    updates = ",\n  ".join(f"{column} = source.{column}" for column in ITEM_CONTEXT_COLUMNS)
+    return f"""
+MERGE INTO {config.target_items_table} AS target
+USING (
+  WITH {ctes}
+  SELECT * FROM desired_items
+) AS source
+ON {match}
+WHEN MATCHED AND {guard}
+  AND ({changed})
+THEN UPDATE SET
+  {updates}
+""".strip()
+
+
+def items_context_fingerprint_sql(
+    config: MaterializationConfig, start_date: str, end_date: str,
+) -> str:
+    """Order-independent preservation check of every pre-existing item field."""
+    config.validated()
+    core = ", ".join((*ITEM_SOURCE_COLUMNS, *ITEM_SNAPSHOT_COLUMNS, "materialized_at"))
+    return f"""
+SELECT count(*) AS row_count,
+  count(DISTINCT ROW(brand_key, store_id, business_date, item_key)) AS key_count,
+  to_hex(checksum(ROW({core}))) AS core_checksum,
+  count(CASE WHEN source_dataset = 'plum_current_packets'
+    AND item_context_snapshot_id IS NULL THEN 1 END) AS missing_snapshot_items,
+  count(CASE WHEN combo_context_status = 'linked' THEN 1 END) AS linked_context_items,
+  count(CASE WHEN combo_context_status = 'standalone' THEN 1 END) AS standalone_context_items,
+  count(CASE WHEN COALESCE(combo_context_status, 'unknown') = 'unknown'
+    THEN 1 END) AS unknown_context_items
+FROM {config.target_items_table}
+WHERE {_date_predicate(start_date, end_date)}
+""".strip()
 
 
 def _packet_check_metadata_ctes(
@@ -420,7 +653,7 @@ def items_source_preflight_sql(
     original JSON items array length, not an inferred sales count.
     """
     config.validated()
-    source = _item_source_ctes(config, start_date, end_date)
+    source = _item_source_ctes(config, start_date, end_date, include_context=False)
     checks = _packet_check_metadata_ctes(config, start_date, end_date)
     return f"""
 WITH {source},
@@ -495,7 +728,7 @@ def items_merge_sql(
     """
     config.validated()
     target = qualified_name(config.target_items_table)
-    source = _item_source_ctes(config, start_date, end_date)
+    source = _item_source_ctes(config, start_date, end_date, include_context=False)
     checks = _packet_check_metadata_ctes(config, start_date, end_date)
     predicate = _date_predicate(start_date, end_date)
     all_columns = (*ITEM_COLUMNS, "materialized_at")
@@ -503,7 +736,11 @@ def items_merge_sql(
     match = " AND ".join(f"target.{key} = source.{key}" for key in key_columns)
     desired_columns = ",\n  ".join(
         f"COALESCE(desired.{column}, existing.{column}) AS {column}"
-        if column in (*key_columns, "check_key") else f"desired.{column}"
+        if column in (*key_columns, "check_key") else
+        (f"CASE WHEN existing._existing_key_count = 1 AND "
+         f"existing.item_context_snapshot_id = desired.item_context_snapshot_id "
+         f"THEN existing.{column} ELSE desired.{column} END AS {column}")
+        if column in ITEM_CONTEXT_COLUMNS else f"desired.{column}"
         for column in all_columns
     )
     selected = _select_columns(all_columns)
@@ -521,7 +758,12 @@ WITH {source},
 existing_item_keys AS (
   SELECT brand_key, store_id, business_date, item_key,
     min(check_key) AS check_key,
-    min(source_dataset) AS source_dataset
+    min(source_dataset) AS source_dataset,
+    count(*) AS _existing_key_count,
+    min(item_context_snapshot_id) AS item_context_snapshot_id,
+    min(combo_context_status) AS combo_context_status,
+    min(parent_item_id) AS parent_item_id,
+    min(parent_item_name) AS parent_item_name
   FROM {target}
   WHERE {predicate}
   GROUP BY 1, 2, 3, 4
@@ -894,7 +1136,7 @@ def items_validation_sql(
         item_sales,
         start_date,
         end_date,
-        source_sql=items_normalized_source_sql(config, start_date, end_date),
+        source_sql=items_normalized_source_sql(config, start_date, end_date, include_context=False),
         compare_quantity=True,
     )
 
