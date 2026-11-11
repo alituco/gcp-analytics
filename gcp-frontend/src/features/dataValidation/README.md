@@ -169,6 +169,47 @@ fleet reporting but are outside this independent validation comparison.
 - The report runs through yesterday in `America/Los_Angeles` and is cached for
   six hours by default.
 
+### Missing, partial, and stale sales comparisons
+
+The Rusty API reports `availability` independently from numeric totals for both
+checks and items: `complete`, `partial`, `unavailable`, or `no_reference`.
+`expectedStoreDays` counts reference days with nonzero sales or transactions;
+`coveredPositiveStoreDays` is the matched count from that required set, and
+`missingStoreDays` is their difference. `comparableStoreDays` also includes
+observed sources on inactive reference days and can exceed the required count.
+A valid source with zero adjusted sales remains `$0.00`;
+missing check/item facts return nullable sales and appear as **Unavailable**.
+An aggregate row for the other dataset does not establish source availability.
+
+Partial daily, monthly, and overall totals are labelled **Partial total** with
+`N / M active store-days matched`. Inactive reference days without source facts
+do not create coverage gaps; periods with no required activity say **No activity
+expected**, while absent facts remain unavailable rather than observed zeros.
+Actual source observations on inactive days still contribute to totals and
+can reveal unexpected activity. Full-reference sales difference, accuracy, and
+exact/within-1% rates are unavailable until comparison coverage is complete.
+Historical periods without an independent reference retain their observed
+historical totals and omit comparison metrics. Store breakdowns list unavailable
+sources for active reference stores separately; they never infer sales or transaction shortfalls for those
+stores. Measured shortfalls use matched source records only.
+
+The publication notice always shows the last publication time, target date,
+and **latest fully covered date** for both datasets. That date is not a claim
+that every earlier date is complete. The recent missing-store-day count covers
+the latest five reported comparison dates and counts an active store/day once if either
+checks or items are unavailable. The notice remains stale when those recent
+comparisons are missing or the latest fully covered date precedes the target.
+Refreshing reloads published data; it does not run the materialization job.
+
+Deploy the backend availability/freshness contract before this frontend. Verify
+presentation rules and rendered availability notices with:
+
+```bash
+cd gcp-frontend
+npm run test:data-validation
+npm run typecheck
+```
+
 ## Dunn sales validation
 
 The Dunn report reads `gcp_silver.dunn_check_validation_store_day_v1`. Source

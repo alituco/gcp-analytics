@@ -70,6 +70,8 @@ jobs:
       - run: npm run typecheck
       - name: Daily sales filter scope tests
         run: npm run test:daily-sales
+      - name: Rusty data validation presentation tests
+        run: npm run test:data-validation
       - run: npm run test:ezcater-portal
       - name: Dunn hot/cold analysis tests
         run: npm run test:dunn-hot-cold
