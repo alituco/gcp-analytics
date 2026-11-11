@@ -4,6 +4,9 @@ import {
   AuthError,
   beginGoogleLink,
   beginReauthentication,
+  beginNativeLogin,
+  continueNativeLogin,
+  cancelNativeLogin,
   completeLogin,
   getAuthMode,
   isOpaqueSession,
@@ -14,6 +17,9 @@ import {
   clearOAuthBindingCookie,
   oauthBindingCookieName,
   setOAuthBindingCookie,
+  clearNativeBindingCookie,
+  nativeBindingCookieName,
+  setNativeBindingCookie,
 } from "../services/auth/authHttp";
 
 function single(value: unknown): string | undefined {
@@ -36,6 +42,14 @@ function publicError(error: unknown): { code: string; status: number } {
       return { code: "REAUTH_REQUIRED", status: 403 };
     case "AUTH_UNAVAILABLE":
       return { code: "TEMPORARILY_UNAVAILABLE", status: 503 };
+    case "INVALID_AUTH":
+      return { code: "INVALID_AUTH", status: 401 };
+    case "INVALID_CODE":
+    case "PASSWORD_POLICY":
+    case "CHALLENGE_EXPIRED":
+      return { code: error.code, status: 400 };
+    case "RATE_LIMITED":
+      return { code: "RATE_LIMITED", status: 429 };
     default:
       return { code: "AUTH_FAILED", status: 401 };
   }
@@ -47,6 +61,7 @@ export function authConfiguration(_req: Request, res: Response) {
     mode,
     cognitoEnabled: mode !== "legacy",
     googleEnabled: mode !== "legacy",
+    nativePasswordEnabled: mode !== "legacy",
   });
 }
 
@@ -114,7 +129,7 @@ export async function googleLink(req: Request, res: Response) {
   if (!isOpaqueSession(token))
     return res.status(403).json({
       code: "REAUTH_REQUIRED",
-      reauthUrl: "/api/auth/cognito/login?returnTo=%2Fapp%2Faccount",
+      reauthUrl: "/?reauth=1",
     });
   try {
     const started = await beginGoogleLink(token);
@@ -125,11 +140,115 @@ export async function googleLink(req: Request, res: Response) {
     if (detail.code === "REAUTH_REQUIRED") {
       return res.status(detail.status).json({
         code: detail.code,
-        reauthUrl: "/api/auth/cognito/login?reauth=1",
+        reauthUrl: "/?reauth=1",
       });
     }
     return res
       .status(detail.status)
       .json({ error: "Unable to connect Google", code: detail.code });
+  }
+}
+
+function nativeError(res: Response, error: unknown) {
+  const detail = publicError(error);
+  if (detail.code === "INVALID_TRANSACTION") detail.code = "CHALLENGE_EXPIRED";
+  if (["CHALLENGE_EXPIRED", "INVALID_TRANSACTION"].includes(detail.code))
+    clearNativeBindingCookie(res);
+  if (detail.status === 429) res.setHeader("Retry-After", "60");
+  return res.status(detail.status).json({ code: detail.code });
+}
+
+function nativeChallengeResponse(
+  res: Response,
+  result: {
+    transactionId: string;
+    bindingToken: string;
+    challenge: string;
+    expiresAt: Date;
+    deliveryDestination?: string;
+  },
+) {
+  setNativeBindingCookie(res, result.bindingToken, result.expiresAt);
+  return res.json({
+    status: "challenge",
+    transactionId: result.transactionId,
+    challenge: result.challenge,
+    expiresAt: result.expiresAt.toISOString(),
+    ...(result.deliveryDestination
+      ? { deliveryDestination: result.deliveryDestination }
+      : {}),
+  });
+}
+
+export async function nativePasswordLogin(req: Request, res: Response) {
+  if (getAuthMode() === "legacy")
+    return res.status(404).json({ error: "not_found" });
+  try {
+    const email = single(req.body?.email);
+    const password = single(req.body?.password);
+    if (
+      !email ||
+      !password ||
+      email.length > 320 ||
+      password.length > 256 ||
+      (req.body.rememberMe !== undefined &&
+        typeof req.body.rememberMe !== "boolean") ||
+      (req.body.reauth !== undefined && typeof req.body.reauth !== "boolean")
+    )
+      throw new AuthError("INVALID_AUTH", 401);
+    const result = await beginNativeLogin({
+      email,
+      password,
+      rememberMe: req.body.rememberMe === true,
+      purpose: req.body.reauth === true ? "reauth" : "login",
+      bindingToken: req.cookies?.[nativeBindingCookieName()],
+      currentSessionToken: req.cookies?.[env.COOKIE_NAME],
+    });
+    return nativeChallengeResponse(res, result);
+  } catch (error) {
+    return nativeError(res, error);
+  }
+}
+
+export async function nativeChallenge(req: Request, res: Response) {
+  if (getAuthMode() === "legacy")
+    return res.status(404).json({ error: "not_found" });
+  try {
+    const transactionId = single(req.body?.transactionId);
+    if (!transactionId) throw new AuthError("INVALID_TRANSACTION", 400);
+    const result = await continueNativeLogin({
+      transactionId,
+      bindingToken: req.cookies?.[nativeBindingCookieName()] ?? "",
+      currentSessionToken: req.cookies?.[env.COOKIE_NAME],
+      code: single(req.body?.code),
+      newPassword: single(req.body?.newPassword),
+    });
+    if (result.type === "challenge")
+      return nativeChallengeResponse(res, result);
+    clearNativeBindingCookie(res);
+    res.cookie(env.COOKIE_NAME, result.sessionToken, {
+      ...authCookieOptions(),
+      ...(result.rememberMe
+        ? { maxAge: Math.max(0, result.expiresAt.getTime() - Date.now()) }
+        : {}),
+    });
+    return res.json({ status: "authenticated", returnTo: result.returnTo });
+  } catch (error) {
+    return nativeError(res, error);
+  }
+}
+
+export async function nativeCancel(req: Request, res: Response) {
+  if (getAuthMode() === "legacy")
+    return res.status(404).json({ error: "not_found" });
+  try {
+    await cancelNativeLogin({
+      transactionId: single(req.body?.transactionId) ?? "",
+      bindingToken: req.cookies?.[nativeBindingCookieName()] ?? "",
+    });
+    clearNativeBindingCookie(res);
+    return res.status(204).end();
+  } catch (error) {
+    return nativeError(res, error);
   }
 }

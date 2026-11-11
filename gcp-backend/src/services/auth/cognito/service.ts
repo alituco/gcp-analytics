@@ -5,12 +5,15 @@ import {
   type IdentityRecord,
   type SessionRecord,
   type TransactionRecord,
+  type NewSession,
 } from "../../../repositories/cognitoAuth.repo";
 import {
   HttpCognitoClient,
   type CognitoClient,
   type Provider,
   type VerifiedTokens,
+  type NativeAuthChallenge,
+  type NativeAuthResponse,
 } from "./client";
 import { getCognitoConfig, type CognitoConfig } from "./config";
 import {
@@ -28,6 +31,7 @@ import { AuthError } from "./errors";
 const SESSION_MILLISECONDS = 7 * 24 * 60 * 60_000;
 const REMEMBERED_SESSION_MILLISECONDS = 30 * 24 * 60 * 60_000;
 const TRANSACTION_MILLISECONDS = 10 * 60_000;
+const NATIVE_TRANSACTION_MILLISECONDS = 5 * 60_000;
 const RECENT_NATIVE_MILLISECONDS = 5 * 60_000;
 export type AuthenticatedSession = {
   userId: number;
@@ -59,6 +63,32 @@ export type StartLoginInput = {
   bindingToken?: string;
   rememberMe?: boolean;
 };
+
+export type NativeLoginInput = {
+  email: string;
+  password: string;
+  rememberMe?: boolean;
+  purpose?: "login" | "reauth";
+  bindingToken?: string;
+  currentSessionToken?: string;
+  returnTo?: string;
+};
+export type NativeContinueInput = {
+  transactionId: string;
+  bindingToken: string;
+  code?: string;
+  newPassword?: string;
+  currentSessionToken?: string;
+};
+export type NativeChallengeResult = {
+  type: "challenge";
+  transactionId: string;
+  bindingToken: string;
+  challenge: NativeAuthChallenge;
+  deliveryDestination?: string;
+  expiresAt: Date;
+};
+export type NativeLoginResult = LoginResult & { type: "authenticated" };
 
 export class AuthService {
   constructor(
@@ -316,71 +346,403 @@ export class AuthService {
       ) {
         throw new AuthError("INVALID_AUTH", 401);
       }
-      if (!tokens.refreshToken) throw new AuthError("AUTH_UNAVAILABLE", 503);
-      const token = `s1.${randomToken()}`;
-      const tokenHash = hashToken(token);
-      // The choice is bound to server-side state at login start, never read from
-      // callback parameters. Step-up reauthentication preserves the old deadline.
-      const rememberMe =
-        tx.purpose === "reauth"
-          ? bound!.remember_me === true
-          : tx.remember_me === true;
-      const expiresAt =
-        tx.purpose === "reauth"
-          ? bound!.expires_at
-          : new Date(
-              this.clock() +
-                (rememberMe
-                  ? REMEMBERED_SESSION_MILLISECONDS
-                  : SESSION_MILLISECONDS),
-            );
+      const prepared = this.prepareLoginSession(tokens, identity, {
+        rememberMe:
+          tx.purpose === "reauth"
+            ? bound!.remember_me === true
+            : tx.remember_me === true,
+        returnTo: tx.return_to,
+        ...(tx.purpose === "reauth" ? { expiresAt: bound!.expires_at } : {}),
+      });
       const replaced = await this.repository.createSession(
-        {
-          id: randomUUID(),
-          tokenHash,
-          userId: identity.user_id,
-          identityId: identity.id,
-          refreshTokenEnc: encryptSecret(
-            tokens.refreshToken,
-            `session:${tokenHash}`,
-            this.config,
-          ),
-          accessExpiresAt: tokens.accessExpiresAt,
-          expiresAt,
-          rememberMe,
-          nativeAuthenticatedAt:
-            tokens.provider === "cognito" ? tokens.authTime : null,
-          email: tokens.email,
-        },
+        prepared.value,
         tx.purpose === "reauth" ? bound!.id : undefined,
       );
-      // Reauthentication rotates the app token and invalidates the old app session atomically.
-      if (replaced) {
-        try {
-          await this.client.revoke(
-            decryptSecret(
-              replaced.refresh_token_enc,
-              `session:${replaced.token_hash}`,
-              this.config,
-            ),
-          );
-        } catch {
-          /* Old local session is already revoked. */
-        }
-      }
-      return {
-        sessionToken: token,
-        expiresAt,
-        returnTo: tx.return_to,
-        userId: Number(identity.user_id),
-        provider: tokens.provider,
-        rememberMe,
-      };
+      await this.revokeReplacedSession(replaced);
+      return prepared.result;
     } catch (error) {
       if (tokens.refreshToken)
         await this.client.revoke(tokens.refreshToken).catch(() => undefined);
       throw error;
     }
+  }
+
+  private prepareLoginSession(
+    tokens: VerifiedTokens,
+    identity: IdentityRecord,
+    options: {
+      rememberMe: boolean;
+      returnTo: string;
+      expiresAt?: Date;
+    },
+  ): { value: NewSession; result: LoginResult } {
+    if (!tokens.refreshToken) throw new AuthError("AUTH_UNAVAILABLE", 503);
+    const token = `s1.${randomToken()}`;
+    const tokenHash = hashToken(token);
+    const expiresAt =
+      options.expiresAt ??
+      new Date(
+        this.clock() +
+          (options.rememberMe
+            ? REMEMBERED_SESSION_MILLISECONDS
+            : SESSION_MILLISECONDS),
+      );
+    return {
+      value: {
+        id: randomUUID(),
+        tokenHash,
+        userId: identity.user_id,
+        identityId: identity.id,
+        refreshTokenEnc: encryptSecret(
+          tokens.refreshToken,
+          `session:${tokenHash}`,
+          this.config,
+        ),
+        accessExpiresAt: tokens.accessExpiresAt,
+        expiresAt,
+        rememberMe: options.rememberMe,
+        nativeAuthenticatedAt:
+          tokens.provider === "cognito" ? tokens.authTime : null,
+        email: tokens.email,
+      },
+      result: {
+        sessionToken: token,
+        expiresAt,
+        returnTo: options.returnTo,
+        userId: Number(identity.user_id),
+        provider: tokens.provider,
+        rememberMe: options.rememberMe,
+      },
+    };
+  }
+
+  private async revokeReplacedSession(
+    replaced: SessionRecord | null,
+  ): Promise<void> {
+    if (!replaced) return;
+    try {
+      await this.client.revoke(
+        decryptSecret(
+          replaced.refresh_token_enc,
+          `session:${replaced.token_hash}`,
+          this.config,
+        ),
+      );
+    } catch {
+      /* The prior local session is already revoked. */
+    }
+  }
+
+  async beginNativeLogin(
+    input: NativeLoginInput,
+  ): Promise<NativeChallengeResult> {
+    if (
+      !this.client.initiatePassword ||
+      typeof input.email !== "string" ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()) ||
+      input.email.length > 320 ||
+      typeof input.password !== "string" ||
+      !input.password ||
+      input.password.length > 256
+    ) {
+      throw new AuthError(
+        this.client.initiatePassword ? "INVALID_AUTH" : "AUTH_UNAVAILABLE",
+        this.client.initiatePassword ? 401 : 503,
+      );
+    }
+    const email = input.email.trim().toLowerCase();
+    const purpose = input.purpose ?? "login";
+    if (purpose !== "login" && purpose !== "reauth")
+      throw new AuthError("INVALID_TRANSACTION", 400);
+    let bound: SessionRecord | null = null;
+    if (purpose === "reauth") {
+      if (!isOpaqueSession(input.currentSessionToken))
+        throw new AuthError("REAUTH_REQUIRED", 403);
+      await this.authenticateSession(input.currentSessionToken);
+      bound = await this.repository.getSession(
+        hashToken(input.currentSessionToken),
+      );
+      if (!this.validSession(bound))
+        throw new AuthError("REAUTH_REQUIRED", 403);
+      if (bound.email.trim().toLowerCase() !== email)
+        throw new AuthError("INVALID_AUTH", 401);
+    }
+    const createdAt = new Date(this.clock());
+    const response = await this.client.initiatePassword(email, input.password);
+    if (response.type === "authenticated") {
+      // Password-only success must never silently bypass our required email MFA.
+      if (response.tokens.refreshToken)
+        await this.client
+          .revoke(response.tokens.refreshToken)
+          .catch(() => undefined);
+      throw new AuthError("AUTH_UNAVAILABLE", 503);
+    }
+    const transactionId = randomToken();
+    const transactionHash = hashToken(transactionId);
+    const bindingToken = isRandomToken(input.bindingToken)
+      ? input.bindingToken
+      : randomToken();
+    const expiresAt = new Date(
+      createdAt.getTime() + NATIVE_TRANSACTION_MILLISECONDS,
+    );
+    if (expiresAt.getTime() <= this.clock())
+      throw new AuthError("CHALLENGE_EXPIRED", 400);
+    await this.repository.saveNativeTransaction({
+      transaction_hash: transactionHash,
+      browser_binding_hash: hashToken(bindingToken),
+      challenge: response.challenge,
+      challenge_payload_enc: this.encryptNativeChallenge(
+        transactionHash,
+        response,
+        email,
+      ),
+      delivery_destination: response.deliveryDestination ?? null,
+      purpose,
+      bound_user_id: bound?.user_id ?? null,
+      bound_session_id: bound?.id ?? null,
+      remember_me: bound ? bound.remember_me : input.rememberMe === true,
+      return_to: safeReturnTo(
+        input.returnTo ?? (purpose === "reauth" ? "/app/account" : "/app"),
+      ),
+      created_at: createdAt,
+      expires_at: expiresAt,
+      attempts: 0,
+      consumed_at: null,
+    });
+    return {
+      type: "challenge",
+      transactionId,
+      bindingToken,
+      challenge: response.challenge,
+      ...(response.deliveryDestination
+        ? { deliveryDestination: response.deliveryDestination }
+        : {}),
+      expiresAt,
+    };
+  }
+
+  private encryptNativeChallenge(
+    transactionHash: string,
+    response: Extract<NativeAuthResponse, { type: "challenge" }>,
+    email: string,
+  ): string {
+    if (
+      !["EMAIL_OTP", "NEW_PASSWORD_REQUIRED"].includes(response.challenge) ||
+      typeof response.username !== "string" ||
+      !response.username ||
+      response.username.length > 320 ||
+      typeof response.session !== "string" ||
+      !response.session ||
+      response.session.length > 4096
+    ) {
+      throw new AuthError("AUTH_UNAVAILABLE", 503);
+    }
+    return encryptSecret(
+      JSON.stringify({
+        username: response.username,
+        session: response.session,
+        email,
+      }),
+      `native:${transactionHash}`,
+      this.config,
+    );
+  }
+
+  async continueNativeLogin(
+    input: NativeContinueInput,
+  ): Promise<NativeChallengeResult | NativeLoginResult> {
+    if (
+      !isRandomToken(input.transactionId) ||
+      !isRandomToken(input.bindingToken)
+    )
+      throw new AuthError("INVALID_TRANSACTION", 400);
+    if (!this.client.respondNativeChallenge)
+      throw new AuthError("AUTH_UNAVAILABLE", 503);
+    const transactionHash = hashToken(input.transactionId);
+    let issuedTokens: VerifiedTokens | undefined;
+    let replaced: SessionRecord | null = null;
+    try {
+      const outcome = await this.repository.withLockedNativeTransaction<
+        | { result: NativeChallengeResult | NativeLoginResult }
+        | { error: AuthError }
+      >(transactionHash, hashToken(input.bindingToken), async (tx, writer) => {
+        if (
+          !tx ||
+          tx.consumed_at ||
+          tx.expires_at.getTime() <= this.clock() ||
+          tx.attempts >= 5
+        ) {
+          return { error: new AuthError("CHALLENGE_EXPIRED", 400) };
+        }
+        try {
+          let bound: SessionRecord | null = null;
+          if (tx.purpose === "reauth") {
+            if (!isOpaqueSession(input.currentSessionToken))
+              throw new AuthError("REAUTH_REQUIRED", 403);
+            bound = await writer.getSession(
+              hashToken(input.currentSessionToken),
+            );
+            if (
+              !this.validSession(bound) ||
+              bound.user_id !== tx.bound_user_id ||
+              bound.id !== tx.bound_session_id
+            )
+              throw new AuthError("REAUTH_REQUIRED", 403);
+          }
+          const payload: unknown = JSON.parse(
+            decryptSecret(
+              tx.challenge_payload_enc,
+              `native:${transactionHash}`,
+              this.config,
+            ),
+          );
+          if (
+            !payload ||
+            typeof payload !== "object" ||
+            typeof (payload as Record<string, unknown>).username !== "string" ||
+            typeof (payload as Record<string, unknown>).session !== "string" ||
+            typeof (payload as Record<string, unknown>).email !== "string"
+          )
+            throw new AuthError("AUTH_UNAVAILABLE", 503);
+          const challenge = payload as {
+            username: string;
+            session: string;
+            email: string;
+          };
+          if (
+            tx.challenge === "EMAIL_OTP" &&
+            (typeof input.code !== "string" || !/^\d{6}$/.test(input.code))
+          )
+            throw new AuthError("INVALID_CODE", 400);
+          if (
+            tx.challenge === "NEW_PASSWORD_REQUIRED" &&
+            (typeof input.newPassword !== "string" ||
+              !input.newPassword ||
+              input.newPassword.length > 256)
+          )
+            throw new AuthError("PASSWORD_POLICY", 400);
+          const response = await this.client.respondNativeChallenge!({
+            challenge: tx.challenge,
+            ...challenge,
+            ...(tx.challenge === "EMAIL_OTP"
+              ? { code: input.code }
+              : { newPassword: input.newPassword }),
+          });
+          if (response.type === "authenticated") issuedTokens = response.tokens;
+          if (tx.expires_at.getTime() <= this.clock())
+            throw new AuthError("CHALLENGE_EXPIRED", 400);
+          if (response.type === "challenge") {
+            if (
+              tx.challenge !== "NEW_PASSWORD_REQUIRED" ||
+              response.challenge !== "EMAIL_OTP"
+            )
+              throw new AuthError("AUTH_UNAVAILABLE", 503);
+            await writer.advance(
+              response.challenge,
+              this.encryptNativeChallenge(
+                transactionHash,
+                response,
+                challenge.email,
+              ),
+              response.deliveryDestination,
+            );
+            return {
+              result: {
+                type: "challenge",
+                transactionId: input.transactionId,
+                bindingToken: input.bindingToken,
+                challenge: response.challenge,
+                ...(response.deliveryDestination
+                  ? { deliveryDestination: response.deliveryDestination }
+                  : {}),
+                expiresAt: tx.expires_at,
+              },
+            };
+          }
+          // Only completion of this exact server-held email OTP challenge can mint
+          // a session; password/new-password results and federated tokens fail closed.
+          const tokens = response.tokens;
+          if (
+            tx.challenge !== "EMAIL_OTP" ||
+            tokens.provider !== "cognito" ||
+            tokens.email !== challenge.email ||
+            tokens.authTime.getTime() <
+              Math.floor(tx.created_at.getTime() / 1000) * 1000
+          ) {
+            await writer.consume();
+            return { error: new AuthError("INVALID_AUTH", 401) };
+          }
+          const identity = await writer.findIdentity(
+            this.config.issuer,
+            tokens.subject,
+          );
+          this.checkIdentity(identity, tokens);
+          if (
+            tx.purpose === "reauth" &&
+            (!bound || identity.user_id !== bound.user_id)
+          )
+            throw new AuthError("INVALID_AUTH", 401);
+          const prepared = this.prepareLoginSession(tokens, identity, {
+            rememberMe: bound ? bound.remember_me : tx.remember_me,
+            returnTo: tx.return_to,
+            ...(bound ? { expiresAt: bound.expires_at } : {}),
+          });
+          replaced = await writer.finish(prepared.value, bound?.id);
+          return { result: { type: "authenticated", ...prepared.result } };
+        } catch (error) {
+          // Returning an error value commits invalid-attempt counters. Throwing a
+          // transient/provider/database failure rolls back so a retry is possible.
+          if (
+            !(error instanceof AuthError) ||
+            error.status === 503 ||
+            error.code === "RATE_LIMITED"
+          )
+            throw error;
+          if (
+            error.code === "INVALID_CODE" ||
+            error.code === "PASSWORD_POLICY"
+          ) {
+            const attempts = await writer.failAttempt();
+            return {
+              error:
+                attempts >= 5 ? new AuthError("CHALLENGE_EXPIRED", 400) : error,
+            };
+          }
+          await writer.consume();
+          return { error };
+        }
+      });
+      if ("error" in outcome) throw outcome.error;
+      if (outcome.result.type === "authenticated") {
+        issuedTokens = undefined;
+        await this.revokeReplacedSession(replaced);
+      }
+      return outcome.result;
+    } catch (error) {
+      if (issuedTokens?.refreshToken)
+        await this.client
+          .revoke(issuedTokens.refreshToken)
+          .catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async cancelNativeLogin(input: {
+    transactionId: string;
+    bindingToken: string;
+  }): Promise<void> {
+    if (
+      !isRandomToken(input.transactionId) ||
+      !isRandomToken(input.bindingToken)
+    )
+      throw new AuthError("INVALID_TRANSACTION", 400);
+    await this.repository.withLockedNativeTransaction(
+      hashToken(input.transactionId),
+      hashToken(input.bindingToken),
+      async (tx, writer) => {
+        if (tx && !tx.consumed_at) await writer.consume();
+      },
+    );
   }
 
   async authenticateSession(
@@ -486,3 +848,11 @@ export const beginReauthentication = (
 ) => getAuthService().beginReauthentication(token, returnTo, binding);
 export const revokeSession = (token: string) =>
   getAuthService().revokeSession(token);
+
+export const beginNativeLogin = (input: NativeLoginInput) =>
+  getAuthService().beginNativeLogin(input);
+export const continueNativeLogin = (input: NativeContinueInput) =>
+  getAuthService().continueNativeLogin(input);
+export const cancelNativeLogin = (
+  input: Parameters<AuthService["cancelNativeLogin"]>[0],
+) => getAuthService().cancelNativeLogin(input);

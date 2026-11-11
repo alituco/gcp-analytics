@@ -133,6 +133,8 @@ test("Google ownership verification guides users to the password and email-code 
 
 test("failed linking and reauthentication stay visible when the old session remains valid", () => {
   assert.equal(shouldRedirectExistingSession(200, undefined), true);
+  assert.equal(shouldRedirectExistingSession(200, undefined, true), false);
+  assert.equal(shouldRedirectExistingSession(200, "", true), false);
   assert.equal(shouldRedirectExistingSession(200, ""), true);
   for (const callbackError of [
     "GOOGLE_VERIFICATION_REQUIRED",

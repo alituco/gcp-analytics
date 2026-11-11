@@ -1,4 +1,9 @@
-import { createHash, createPublicKey, type KeyObject } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  createPublicKey,
+  type KeyObject,
+} from "node:crypto";
 import jwt, { type JwtPayload } from "jsonwebtoken";
 import type { CognitoConfig } from "./config";
 import { AuthError } from "./errors";
@@ -24,6 +29,23 @@ export type TokenSet = {
   token_type: string;
   expires_in: number;
 };
+export type NativeAuthChallenge = "EMAIL_OTP" | "NEW_PASSWORD_REQUIRED";
+export type NativeAuthResponse =
+  | {
+      type: "challenge";
+      challenge: NativeAuthChallenge;
+      username: string;
+      session: string;
+      deliveryDestination?: string;
+    }
+  | { type: "authenticated"; tokens: VerifiedTokens };
+export type NativeChallengeInput = {
+  challenge: NativeAuthChallenge;
+  username: string;
+  session: string;
+  code?: string;
+  newPassword?: string;
+};
 export interface CognitoClient {
   exchange(
     code: string,
@@ -33,6 +55,13 @@ export interface CognitoClient {
   refresh(refreshToken: string): Promise<VerifiedTokens>;
   revoke(refreshToken: string): Promise<void>;
   verifyGoogleEmailAuthority?(tokens: VerifiedTokens): Promise<boolean>;
+  initiatePassword?(
+    email: string,
+    password: string,
+  ): Promise<NativeAuthResponse>;
+  respondNativeChallenge?(
+    input: NativeChallengeInput,
+  ): Promise<NativeAuthResponse>;
 }
 
 function invalid(): never {
@@ -274,6 +303,188 @@ export class HttpCognitoClient implements CognitoClient {
     const workspace =
       typeof profile.hd === "string" && profile.hd.trim().length > 0;
     return gmail || workspace;
+  }
+
+  private secretHash(username: string): string {
+    return createHmac("sha256", this.config.clientSecret)
+      .update(username + this.config.clientId)
+      .digest("base64");
+  }
+
+  private async nativeRequest(
+    operation: "InitiateAuth" | "RespondToAuthChallenge",
+    body: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    // Cognito public authentication API: the confidential client secret stays
+    // server-side. Neither IAM credentials nor an administrative API are used.
+    const response = await this.request(
+      `https://cognito-idp.${this.config.region}.amazonaws.com/`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-amz-json-1.1",
+          "X-Amz-Target": `AWSCognitoIdentityProviderService.${operation}`,
+        },
+        body: JSON.stringify({ ClientId: this.config.clientId, ...body }),
+      },
+    );
+    const result = await this.readJson(response);
+    if (!response.ok) {
+      const type = String(result.__type ?? result.code ?? "")
+        .split(/[#:]/)
+        .pop();
+      if (
+        type === "TooManyRequestsException" ||
+        type === "LimitExceededException"
+      )
+        throw new AuthError("RATE_LIMITED", 429);
+      if (operation === "RespondToAuthChallenge") {
+        if (type === "CodeMismatchException")
+          throw new AuthError("INVALID_CODE", 400);
+        if (
+          type === "ExpiredCodeException" ||
+          type === "NotAuthorizedException"
+        )
+          throw new AuthError("CHALLENGE_EXPIRED", 400);
+        if (
+          type === "InvalidPasswordException" ||
+          type === "PasswordHistoryPolicyViolationException"
+        )
+          throw new AuthError("PASSWORD_POLICY", 400);
+      }
+      if (
+        [
+          "NotAuthorizedException",
+          "UserNotFoundException",
+          "UserNotConfirmedException",
+          "PasswordResetRequiredException",
+        ].includes(type ?? "")
+      )
+        throw new AuthError("INVALID_AUTH", 401);
+      // Never log or forward provider messages, bodies, passwords, or sessions.
+      throw new AuthError("AUTH_UNAVAILABLE", 503);
+    }
+    return result;
+  }
+
+  private async nativeResponse(
+    body: Record<string, unknown>,
+    fallbackUsername: string,
+  ): Promise<NativeAuthResponse> {
+    if (body.AuthenticationResult && !body.ChallengeName) {
+      const result = object(body.AuthenticationResult);
+      const tokens = await this.validateTokens({
+        id_token: result.IdToken as string,
+        access_token: result.AccessToken as string,
+        refresh_token: result.RefreshToken as string | undefined,
+        token_type: result.TokenType as string,
+        expires_in: result.ExpiresIn as number,
+      });
+      return { type: "authenticated", tokens };
+    }
+    if (
+      body.ChallengeName !== "EMAIL_OTP" &&
+      body.ChallengeName !== "NEW_PASSWORD_REQUIRED"
+    )
+      throw new AuthError("AUTH_UNAVAILABLE", 503);
+    const parameters = body.ChallengeParameters
+      ? object(body.ChallengeParameters)
+      : {};
+    const username =
+      parameters.USERNAME ?? parameters.USER_ID_FOR_SRP ?? fallbackUsername;
+    if (
+      typeof username !== "string" ||
+      !username ||
+      username.length > 320 ||
+      typeof body.Session !== "string" ||
+      body.Session.length < 20 ||
+      body.Session.length > 4096
+    )
+      throw new AuthError("AUTH_UNAVAILABLE", 503);
+    if (
+      body.ChallengeName === "NEW_PASSWORD_REQUIRED" &&
+      parameters.requiredAttributes !== undefined
+    ) {
+      // Required email is pre-provisioned; never allow arbitrary attribute changes
+      // through a password setup screen (especially approval or identity claims).
+      let required: unknown;
+      try {
+        required = JSON.parse(String(parameters.requiredAttributes));
+      } catch {
+        throw new AuthError("AUTH_UNAVAILABLE", 503);
+      }
+      if (!Array.isArray(required) || required.length !== 0)
+        throw new AuthError("AUTH_UNAVAILABLE", 503);
+    }
+    const destination = parameters.CODE_DELIVERY_DESTINATION;
+    return {
+      type: "challenge",
+      challenge: body.ChallengeName,
+      username,
+      session: body.Session,
+      ...(typeof destination === "string" && destination.length <= 320
+        ? { deliveryDestination: destination }
+        : {}),
+    };
+  }
+
+  async initiatePassword(
+    email: string,
+    password: string,
+  ): Promise<NativeAuthResponse> {
+    const username = email.trim().toLowerCase();
+    if (
+      !username ||
+      username.length > 320 ||
+      typeof password !== "string" ||
+      !password ||
+      password.length > 256
+    )
+      throw new AuthError("INVALID_AUTH", 401);
+    const response = await this.nativeRequest("InitiateAuth", {
+      AuthFlow: "USER_PASSWORD_AUTH",
+      AuthParameters: {
+        USERNAME: username,
+        PASSWORD: password,
+        SECRET_HASH: this.secretHash(username),
+      },
+    });
+    return this.nativeResponse(response, username);
+  }
+
+  async respondNativeChallenge(
+    input: NativeChallengeInput,
+  ): Promise<NativeAuthResponse> {
+    if (
+      !input.username ||
+      input.username.length > 320 ||
+      !input.session ||
+      input.session.length > 4096
+    )
+      throw new AuthError("CHALLENGE_EXPIRED", 400);
+    const answers: Record<string, string> = {
+      USERNAME: input.username,
+      SECRET_HASH: this.secretHash(input.username),
+    };
+    if (input.challenge === "EMAIL_OTP") {
+      if (typeof input.code !== "string" || !/^\d{6}$/.test(input.code))
+        throw new AuthError("INVALID_CODE", 400);
+      answers.EMAIL_OTP_CODE = input.code;
+    } else if (input.challenge === "NEW_PASSWORD_REQUIRED") {
+      if (
+        typeof input.newPassword !== "string" ||
+        !input.newPassword ||
+        input.newPassword.length > 256
+      )
+        throw new AuthError("PASSWORD_POLICY", 400);
+      answers.NEW_PASSWORD = input.newPassword;
+    } else throw new AuthError("CHALLENGE_EXPIRED", 400);
+    const response = await this.nativeRequest("RespondToAuthChallenge", {
+      ChallengeName: input.challenge,
+      Session: input.session,
+      ChallengeResponses: answers,
+    });
+    return this.nativeResponse(response, input.username);
   }
 
   private async tokenRequest(params: URLSearchParams): Promise<TokenSet> {

@@ -28,8 +28,13 @@ passwordless email sign-in is not enabled. Google sign-in remains federated.
 
 Email verification messages use the existing SES configuration, from
 `Dashboard360 <no-reply@dashboard360.cloud>`. Code lifetime follows the app client's
-five-minute authentication session. The website redirects to Cognito's managed
-login for password/code entry; passwords and email codes never go to our backend.
+five-minute authentication session. The website hosts the email/password, email
+code and initial-password-setup screens in its existing design. Its backend calls
+Cognito's public `InitiateAuth` (`USER_PASSWORD_AUTH`) and
+`RespondToAuthChallenge` APIs over TLS with a server-only confidential client hash.
+Passwords and codes pass through the backend in memory but are never persisted,
+placed in URLs, logged, or returned in responses. Google continues to use the
+existing authorization-code/PKCE redirect flow.
 
 Account recovery is `admin_only`: users contact an administrator for password
 resets. Cognito does not permit the same email destination for both email MFA and
@@ -42,8 +47,9 @@ References: [AWS email MFA](https://docs.aws.amazon.com/cognito/latest/developer
 
 ## Schema and rollout modes
 
-Migrations (in order): `gcp-backend/src/migrations/0070_cognito_authentication.sql`
-and `gcp-backend/src/migrations/0071_cognito_remembered_sessions.sql`.
+Migrations (in order): `gcp-backend/src/migrations/0070_cognito_authentication.sql`,
+`gcp-backend/src/migrations/0071_cognito_remembered_sessions.sql`, and
+`gcp-backend/src/migrations/0072_cognito_native_challenges.sql`.
 
 | Object                          | Purpose                                                                                                                           |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -53,6 +59,7 @@ and `gcp-backend/src/migrations/0071_cognito_remembered_sessions.sql`.
 | `user_auth_identities`          | Unique issuer/subject mapped to local user; one native and one Google identity per pool/user                                      |
 | `auth_sessions`                 | Hashed browser token, encrypted refresh token, fixed expiry, remembered-browser choice, revocation and refresh generation         |
 | `auth_transactions`             | One-use state, browser binding, encrypted PKCE verifier, nonce optional session/user binding and the server-bound remember choice |
+| `auth_native_transactions`      | Five-minute browser-bound native challenges, encrypted provider session/username, attempt count and fixed remember choice         |
 
 `AUTH_MODE=legacy` is the default and works without the migration. `hybrid` enables
 Cognito while allowing unmigrated accounts to use legacy login. `cognito` rejects
@@ -66,7 +73,7 @@ a deployed account. Production Cognito mode also requires an HTTPS public origin
 
 ## Request flow
 
-1. `GET /api/auth/config` returns public login availability only.
+1. `GET /api/auth/config` returns public login availability, including `nativePasswordEnabled`.
 2. `GET /api/auth/cognito/login` creates a ten-minute OAuth transaction and a
    callback-scoped HttpOnly browser-binding cookie. `provider=Google` goes directly
    to Google; the native option uses `prompt=login`.
@@ -139,10 +146,10 @@ References: [Google email ownership](https://developers.google.com/identity/gsi/
 ### Manual verification fallback
 
 Account settings POST `/api/auth/google/link`. Linking needs a native password
-authentication within five minutes. Otherwise the endpoint returns a URL for
-native reauthentication; its callback must match the same local user and bound
-session, demonstrate a fresh `auth_time`, rotate the app session and revoke the
-old one. Reauthentication keeps the existing remember choice and absolute
+and email-code authentication within five minutes. Otherwise the endpoint returns
+`/?reauth=1` for onsite native reauthentication. Completion must match the same
+local user and bound session, demonstrate a fresh `auth_time`, rotate the app
+session and revoke the old one. Reauthentication keeps the existing remember choice and absolute
 expiry; it does not start another 30-day window. Return to account settings and
 select Connect Google again.
 
@@ -152,6 +159,46 @@ retains the native app session and revokes the unused Google refresh grant.
 Subsequent Google sign-in uses the explicit saved issuer/subject mapping. DBAC
 users receive only exact self-service auth exceptions, not a general `/auth/*`
 authorization bypass.
+
+## Onsite native authentication
+
+- `POST /api/auth/cognito/password` accepts email, password, the boolean remember
+  choice, and optional `reauth`. It starts Cognito password authentication, then
+  stores only an encrypted provider challenge with a hashed browser binding.
+- `POST /api/auth/cognito/challenge` accepts a transaction ID and either the email
+  code or initial new password. The provider session, canonical username, purpose,
+  session binding and remember choice come from server-side state. A new password
+  can only advance to email MFA; password-only token success is rejected/revoked.
+- `POST /api/auth/cognito/cancel` consumes the browser-bound attempt when the user
+  starts over. A new code requires starting a fresh password flow; the browser
+  never retains the password to implement an automatic resend.
+
+Each attempt has an absolute five-minute deadline and at most five incorrect
+answers. Row locks serialize responses, and consuming a successful email
+challenge and creating its app session happen in one transaction. Passwords and
+codes never enter PostgreSQL. Successful reauthentication also locks/replaces the
+prior session, retaining its original expiry and remember choice.
+
+The binding cookie is HttpOnly, SameSite=Lax, scoped to `/api/auth/cognito`, and
+Secure on HTTPS. All native POSTs require the exact configured browser Origin and
+have abuse limits. Public responses contain only a random transaction ID,
+challenge kind, masked destination/deadline, or safe success route. Codes, provider
+sessions, tokens and client secrets are never exposed in responses. Authentication
+JSON parser errors are sanitized before logging so malformed request bodies
+cannot leak a password into error logs. Temporary upstream errors allow retry;
+expired or exhausted challenges require starting over.
+
+The TEST client enables `ALLOW_USER_PASSWORD_AUTH` alongside SRP. There are no
+administrative Cognito API calls or additional runtime IAM permissions. Cognito
+device remembering stays disabled; our seven-/thirty-day app session is separate.
+The existing OAuth refresh endpoint supports tokens issued through `InitiateAuth`
+when Cognito remembered devices are disabled. Initial-password setup supports
+pre-provisioned accounts with no missing required attributes; other setup states
+fail closed and require administrator assistance.
+
+References: [InitiateAuth](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_InitiateAuth.html),
+[RespondToAuthChallenge](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_RespondToAuthChallenge.html),
+[refresh compatibility](https://docs.aws.amazon.com/cognito/latest/developerguide/token-endpoint.html).
 
 ## Local preview
 
@@ -196,9 +243,9 @@ that token attributes follow [client read permissions](https://docs.aws.amazon.c
 and describes the [identities claim](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-id-token.html).
 
 Ali's native test identity is mapped to existing test user 2, retaining its viewer
-role and grants. Initial password setup is complete. The user enters the emailed
-verification code in Cognito to finish sign-in. No authenticator enrollment is
-required. The Google project remains External/Testing;
+role and grants. Initial password setup and automatic Google linking are verified.
+The user now enters the emailed verification code on our website to finish native
+sign-in. No authenticator enrollment is required. The Google project remains External/Testing;
 finish its required branding and publication before a broader rollout.
 
 ## Operator provisioning
@@ -241,18 +288,23 @@ direct test URL, `AUTH_INTEGRATION_DATABASE_HOST` to its exact hostname, and
 Synthetic users and auth records are cleaned up. It tests actual row locks,
 concurrent refresh/callback replay, expiry, revocation, disabled users, safe
 failure recovery, automatic linking, duplicate email rejection and link collisions.
+Native password/code tests cover browser binding, five-attempt exhaustion,
+first-password setup, simultaneous submissions, persisted remember choices,
+exact-session reauthentication, and rollback of challenge/session writes together.
 Client tests cover current Google ownership, substituted subjects/emails, missing
 Workspace proof and Google outages. The ordinary test suite uses no live
 Cognito passwords or Google credentials.
 
 ## Before production
 
-- Native password/email-code sign-in and its remembered session are verified.
-  Finish the first-time automatic Google sign-in browser walkthrough.
+- Hosted native password/email-code sign-in, remembered sessions and automatic
+  Google linking are verified. Finish the new onsite native browser walkthrough.
 - Apply required email MFA, disabled TOTP and administrator-assisted recovery to
   the production pool; the current changes were applied only to the test pool.
 - Apply the upstream Google access-token mapping and client attribute permissions
   to the production pool, without changing its Google scopes or IAM policies.
+- Enable `ALLOW_USER_PASSWORD_AUTH` on the production client before enabling the
+  onsite form; preserve MFA, rotation and the existing OAuth configuration.
 - Apply the additive migration through a reviewed direct database connection,
   then deploy this compatible code with production credentials and pilot mode.
 - Keep client secrets and encryption keys in server-only deployment secrets.

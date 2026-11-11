@@ -6,6 +6,9 @@ import {
   cognitoCallback,
   cognitoLogin,
   googleLink,
+  nativePasswordLogin,
+  nativeChallenge,
+  nativeCancel,
 } from "../controllers/cognito.controller";
 import {
   authenticatedRateKey,
@@ -27,6 +30,25 @@ authRoutes.post(
   login,
 );
 authRoutes.get("/auth/cognito/login", createAuthRateLimit(), cognitoLogin);
+authRoutes.post(
+  "/auth/cognito/password",
+  requireAuthOrigin,
+  createAuthRateLimit(),
+  createAuthRateLimit(10, 15 * 60 * 1000, loginAccountRateKey),
+  nativePasswordLogin,
+);
+authRoutes.post(
+  "/auth/cognito/challenge",
+  requireAuthOrigin,
+  createAuthRateLimit(),
+  nativeChallenge,
+);
+authRoutes.post(
+  "/auth/cognito/cancel",
+  requireAuthOrigin,
+  createAuthRateLimit(),
+  nativeCancel,
+);
 authRoutes.get(
   "/auth/cognito/callback",
   createAuthRateLimit(),

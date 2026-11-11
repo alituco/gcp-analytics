@@ -5,11 +5,15 @@ export type AuthErrorCode =
   | "INVALID_TRANSACTION"
   | "REAUTH_REQUIRED"
   | "IDENTITY_CONFLICT"
-  | "AUTH_UNAVAILABLE";
+  | "AUTH_UNAVAILABLE"
+  | "INVALID_CODE"
+  | "PASSWORD_POLICY"
+  | "CHALLENGE_EXPIRED"
+  | "RATE_LIMITED";
 export class AuthError extends Error {
   constructor(
     public readonly code: AuthErrorCode,
-    public readonly status: 400 | 401 | 403 | 409 | 503 = 401,
+    public readonly status: 400 | 401 | 403 | 409 | 429 | 503 = 401,
   ) {
     super(code);
     this.name = "AuthError";

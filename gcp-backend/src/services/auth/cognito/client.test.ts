@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomBytes } from "node:crypto";
+import { createHmac, generateKeyPairSync, randomBytes } from "node:crypto";
 import test from "node:test";
 import jwt from "jsonwebtoken";
 import { HttpCognitoClient, type TokenSet } from "./client";
@@ -82,6 +82,197 @@ function client() {
 }
 const isUnauthorized = (error: unknown) =>
   error instanceof AuthError && error.status === 401;
+
+test("custom password authentication uses public Cognito API and keeps confidential credentials server-side", async () => {
+  const subject = new HttpCognitoClient(config, (async (url, options) => {
+    assert.equal(String(url), "https://cognito-idp.us-west-2.amazonaws.com/");
+    assert.equal(options?.redirect, "error");
+    assert.equal(
+      (options?.headers as Record<string, string>)["X-Amz-Target"],
+      "AWSCognitoIdentityProviderService.InitiateAuth",
+    );
+    const body = JSON.parse(String(options?.body));
+    assert.equal(body.AuthFlow, "USER_PASSWORD_AUTH");
+    assert.equal(body.ClientId, config.clientId);
+    assert.deepEqual(body.AuthParameters, {
+      USERNAME: "alice@example.com",
+      PASSWORD: "private-password",
+      SECRET_HASH: createHmac("sha256", config.clientSecret)
+        .update("alice@example.com" + config.clientId)
+        .digest("base64"),
+    });
+    assert.equal(
+      (options?.headers as Record<string, string>).Authorization,
+      undefined,
+    );
+    return Response.json({
+      ChallengeName: "EMAIL_OTP",
+      Session: "private-session-123456789",
+      ChallengeParameters: {
+        USERNAME: "canonical-user",
+        CODE_DELIVERY_DESTINATION: "a***@example.com",
+      },
+    });
+  }) as typeof fetch);
+  assert.deepEqual(
+    await subject.initiatePassword(" Alice@Example.com ", "private-password"),
+    {
+      type: "challenge",
+      challenge: "EMAIL_OTP",
+      username: "canonical-user",
+      session: "private-session-123456789",
+      deliveryDestination: "a***@example.com",
+    },
+  );
+});
+
+test("email challenge answers use the canonical username, secret hash and provider session; authenticated tokens are verified", async () => {
+  let apiCalls = 0;
+  const subject = new HttpCognitoClient(config, (async (url, options) => {
+    if (String(url).endsWith("/.well-known/jwks.json"))
+      return Response.json({
+        keys: [
+          {
+            ...publicKey.export({ format: "jwk" }),
+            kid: "test-key",
+            use: "sig",
+            alg: "RS256",
+          },
+        ],
+      });
+    apiCalls++;
+    const body = JSON.parse(String(options?.body));
+    assert.equal(
+      (options?.headers as Record<string, string>)["X-Amz-Target"],
+      "AWSCognitoIdentityProviderService.RespondToAuthChallenge",
+    );
+    assert.equal(body.Session, "private-session-123456789");
+    assert.deepEqual(body.ChallengeResponses, {
+      USERNAME: "canonical-user",
+      EMAIL_OTP_CODE: "123456",
+      SECRET_HASH: createHmac("sha256", config.clientSecret)
+        .update("canonical-user" + config.clientId)
+        .digest("base64"),
+    });
+    const value = tokens();
+    return Response.json({
+      AuthenticationResult: {
+        IdToken: value.id_token,
+        AccessToken: value.access_token,
+        RefreshToken: value.refresh_token,
+        TokenType: "Bearer",
+        ExpiresIn: 900,
+      },
+    });
+  }) as typeof fetch);
+  const value = await subject.respondNativeChallenge({
+    challenge: "EMAIL_OTP",
+    username: "canonical-user",
+    session: "private-session-123456789",
+    code: "123456",
+  });
+  assert.equal(value.type, "authenticated");
+  if (value.type === "authenticated")
+    assert.equal(value.tokens.subject, claims.sub);
+  assert.equal(apiCalls, 1);
+});
+
+test("first-time password setup advances to email MFA without forwarding arbitrary attributes", async () => {
+  const subject = new HttpCognitoClient(config, (async (_url, options) => {
+    const body = JSON.parse(String(options?.body));
+    if (body.AuthFlow)
+      return Response.json({
+        ChallengeName: "NEW_PASSWORD_REQUIRED",
+        Session: "first-session-1234567890",
+        ChallengeParameters: {
+          USER_ID_FOR_SRP: "canonical-user",
+          requiredAttributes: "[]",
+        },
+      });
+    assert.equal(body.ChallengeName, "NEW_PASSWORD_REQUIRED");
+    assert.equal(body.ChallengeResponses.NEW_PASSWORD, "NewPassword123!");
+    assert.deepEqual(Object.keys(body.ChallengeResponses).sort(), [
+      "NEW_PASSWORD",
+      "SECRET_HASH",
+      "USERNAME",
+    ]);
+    return Response.json({
+      ChallengeName: "EMAIL_OTP",
+      Session: "second-session-1234567890",
+      ChallengeParameters: {},
+    });
+  }) as typeof fetch);
+  const first = await subject.initiatePassword(
+    "alice@example.com",
+    "temporary-password",
+  );
+  assert.equal(first.type, "challenge");
+  if (first.type !== "challenge") throw Error("missing challenge");
+  assert.equal(first.username, "canonical-user");
+  const next = await subject.respondNativeChallenge({
+    ...first,
+    newPassword: "NewPassword123!",
+  });
+  assert.equal(next.type, "challenge");
+  if (next.type === "challenge") assert.equal(next.challenge, "EMAIL_OTP");
+});
+
+test("custom authentication sanitizes provider errors and rejects unsupported challenges", async () => {
+  for (const [providerCode, expected, operation] of [
+    ["NotAuthorizedException", "INVALID_AUTH", "start"],
+    ["UserNotFoundException", "INVALID_AUTH", "start"],
+    ["CodeMismatchException", "INVALID_CODE", "continue"],
+    ["ExpiredCodeException", "CHALLENGE_EXPIRED", "continue"],
+    ["NotAuthorizedException", "CHALLENGE_EXPIRED", "continue"],
+    ["InvalidPasswordException", "PASSWORD_POLICY", "continue"],
+    ["PasswordHistoryPolicyViolationException", "PASSWORD_POLICY", "continue"],
+    ["TooManyRequestsException", "RATE_LIMITED", "start"],
+    ["InternalErrorException", "AUTH_UNAVAILABLE", "start"],
+  ]) {
+    const subject = new HttpCognitoClient(config, (async () =>
+      Response.json(
+        {
+          __type: `aws#${providerCode}`,
+          message: "secret-password-and-session",
+        },
+        { status: 400 },
+      )) as typeof fetch);
+    await assert.rejects(
+      () =>
+        operation === "start"
+          ? subject.initiatePassword("alice@example.com", "password")
+          : subject.respondNativeChallenge({
+              challenge: "EMAIL_OTP",
+              username: "canonical",
+              session: "private-session-123456789",
+              code: "123456",
+            }),
+      (error: unknown) =>
+        error instanceof AuthError &&
+        error.code === expected &&
+        !error.message.includes("secret"),
+    );
+  }
+  for (const body of [
+    {
+      ChallengeName: "SOFTWARE_TOKEN_MFA",
+      Session: "private-session-123456789",
+    },
+    {
+      ChallengeName: "NEW_PASSWORD_REQUIRED",
+      Session: "private-session-123456789",
+      ChallengeParameters: { requiredAttributes: '["email"]' },
+    },
+    { ChallengeName: "EMAIL_OTP", Session: "too-short" },
+  ]) {
+    const subject = new HttpCognitoClient(config, (async () =>
+      Response.json(body)) as typeof fetch);
+    await assert.rejects(
+      () => subject.initiatePassword("alice@example.com", "password"),
+      { code: "AUTH_UNAVAILABLE" },
+    );
+  }
+});
 
 test("validates both token signatures, normalizes email, and caches only pinned issuer keys", async () => {
   const subject = client();

@@ -18,6 +18,9 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
   let linkNeedsReauth = false;
   let revoked = false;
   let remembered = false;
+  let nativeRemembered = false;
+  let nativeCalls = 0;
+  let nativeCancelled = false;
   const token = `s1.${"a".repeat(43)}`;
   const user = {
     id: 2,
@@ -46,6 +49,40 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
       return start;
     },
     beginReauthentication: async () => start,
+    beginNativeLogin: async (input: { rememberMe?: boolean }) => {
+      nativeCalls++;
+      nativeRemembered = input.rememberMe === true;
+      return {
+        type: "challenge",
+        transactionId: "native-transaction",
+        bindingToken: "native-binding",
+        challenge: "EMAIL_OTP",
+        deliveryDestination: "a***@example.test",
+        expiresAt: new Date(Date.now() + 300_000),
+        session: "private-provider-session",
+        username: "private-provider-username",
+      };
+    },
+    continueNativeLogin: async (input: {
+      bindingToken: string;
+      code?: string;
+    }) => {
+      if (input.bindingToken !== "native-binding")
+        throw new AuthError("INVALID_TRANSACTION", 400);
+      if (input.code !== "123456") throw new AuthError("INVALID_CODE", 400);
+      return {
+        type: "authenticated",
+        sessionToken: token,
+        expiresAt: new Date(Date.now() + 300_000),
+        returnTo: "/app",
+        userId: 2,
+        provider: "cognito",
+        rememberMe: nativeRemembered,
+      };
+    },
+    cancelNativeLogin: async () => {
+      nativeCancelled = true;
+    },
     completeLogin: async (input: { state: string; bindingToken: string }) => {
       if (input.state !== "valid" || input.bindingToken !== "binding")
         throw new AuthError("INVALID_TRANSACTION", 400);
@@ -120,7 +157,12 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
   const call = (
     path: string,
-    options: { method?: string; cookie?: string; origin?: string } = {},
+    options: {
+      method?: string;
+      cookie?: string;
+      origin?: string;
+      body?: unknown;
+    } = {},
   ) =>
     fetch(base + path, {
       method: options.method ?? "GET",
@@ -128,12 +170,19 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
       headers: {
         Cookie: options.cookie ?? `${env.COOKIE_NAME}=${token}`,
         ...(options.origin ? { Origin: options.origin } : {}),
+        ...(options.body !== undefined
+          ? { "Content-Type": "application/json" }
+          : {}),
       },
+      ...(options.body !== undefined
+        ? { body: JSON.stringify(options.body) }
+        : {}),
     });
   assert.deepEqual(await (await call("/auth/config")).json(), {
     mode: "hybrid",
     cognitoEnabled: true,
     googleEnabled: true,
+    nativePasswordEnabled: true,
   });
   const me = await call("/auth/me");
   assert.equal(me.status, 200);
@@ -214,16 +263,92 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
     "the server-bound choice determines cookie persistence",
   );
 
+  for (const path of [
+    "/auth/cognito/password",
+    "/auth/cognito/challenge",
+    "/auth/cognito/cancel",
+  ]) {
+    for (const origin of [undefined, "https://attacker.example"])
+      assert.equal(
+        (await call(path, { method: "POST", origin, body: {} })).status,
+        403,
+      );
+  }
+  assert.equal(nativeCalls, 0);
+  const nativeStart = await call("/auth/cognito/password", {
+    method: "POST",
+    origin: "http://localhost:3010",
+    body: {
+      email: "approved@example.test",
+      password: "private-password",
+      rememberMe: true,
+    },
+  });
+  assert.equal(nativeStart.status, 200);
+  const started = await nativeStart.json();
+  assert.equal(started.status, "challenge");
+  assert.equal(started.challenge, "EMAIL_OTP");
+  assert.doesNotMatch(JSON.stringify(started), /private|binding|sessionToken/);
+  assert.match(nativeStart.headers.get("set-cookie") ?? "", /HttpOnly/);
+  assert.match(
+    nativeStart.headers.get("set-cookie") ?? "",
+    /Path=\/api\/auth\/cognito/,
+  );
+  assert.equal(nativeStart.headers.get("cache-control"), "no-store");
+  const unbound = await call("/auth/cognito/challenge", {
+    method: "POST",
+    origin: "http://localhost:3010",
+    body: { transactionId: started.transactionId, code: "123456" },
+  });
+  assert.equal(unbound.status, 400);
+  const wrongCode = await call("/auth/cognito/challenge", {
+    method: "POST",
+    origin: "http://localhost:3010",
+    cookie: `${env.COOKIE_NAME}_native=native-binding`,
+    body: { transactionId: started.transactionId, code: "000000" },
+  });
+  assert.deepEqual(await wrongCode.json(), { code: "INVALID_CODE" });
+  assert.equal(
+    wrongCode.headers.get("set-cookie"),
+    null,
+    "a wrong code preserves its challenge binding",
+  );
+  const nativeComplete = await call("/auth/cognito/challenge", {
+    method: "POST",
+    origin: "http://localhost:3010",
+    cookie: `${env.COOKIE_NAME}_native=native-binding`,
+    body: {
+      transactionId: started.transactionId,
+      code: "123456",
+      rememberMe: false,
+    },
+  });
+  assert.deepEqual(await nativeComplete.json(), {
+    status: "authenticated",
+    returnTo: "/app",
+  });
+  assert.match(
+    nativeComplete.headers
+      .getSetCookie()
+      .find((v) => v.startsWith(`${env.COOKIE_NAME}=`)) ?? "",
+    /Max-Age=/,
+  );
+  const cancelled = await call("/auth/cognito/cancel", {
+    method: "POST",
+    origin: "http://localhost:3010",
+    cookie: `${env.COOKIE_NAME}_native=native-binding`,
+    body: { transactionId: started.transactionId },
+  });
+  assert.equal(cancelled.status, 204);
+  assert.equal(nativeCancelled, true);
+
   linkNeedsReauth = true;
   const link = await call("/auth/google/link", {
     method: "POST",
     origin: "http://localhost:3010",
   });
   assert.equal(link.status, 403);
-  assert.equal(
-    (await link.json()).reauthUrl,
-    "/api/auth/cognito/login?reauth=1",
-  );
+  assert.equal((await link.json()).reauthUrl, "/?reauth=1");
   user.access_profile = "dbac_reporting";
   assert.equal(
     (

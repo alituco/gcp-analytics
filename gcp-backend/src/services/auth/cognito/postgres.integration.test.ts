@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { Pool } from "pg";
-import { CognitoAuthRepository } from "../../../repositories/cognitoAuth.repo";
+import {
+  CognitoAuthRepository,
+  type NativeTransactionRecord,
+  type NativeTransactionWriter,
+} from "../../../repositories/cognitoAuth.repo";
 import type { CognitoClient, VerifiedTokens } from "./client";
 import type { CognitoConfig } from "./config";
-import { encryptSecret, hashToken, randomToken } from "./crypto";
+import { decryptSecret, encryptSecret, hashToken, randomToken } from "./crypto";
 import { AuthError } from "./errors";
 import { AuthService } from "./service";
 
@@ -35,6 +39,7 @@ describe(
     let repository: CognitoAuthRepository;
     const userIds: string[] = [];
     const transactionHashes: string[] = [];
+    const nativeTransactionHashes: string[] = [];
 
     before(async () => {
       const url = new URL(connectionString!);
@@ -60,17 +65,24 @@ describe(
       });
       repository = new CognitoAuthRepository(db);
       const migrated = await db.query(
-        "SELECT to_regclass('public.auth_sessions') AS sessions, to_regclass('public.auth_transactions') AS transactions",
+        "SELECT to_regclass('public.auth_sessions') AS sessions, to_regclass('public.auth_transactions') AS transactions, to_regclass('public.auth_native_transactions') AS native_transactions",
       );
       assert.ok(
-        migrated.rows[0].sessions && migrated.rows[0].transactions,
-        "Run migration 0070 on this isolated database first",
+        migrated.rows[0].sessions &&
+          migrated.rows[0].transactions &&
+          migrated.rows[0].native_transactions,
+        "Run migrations 0070 through 0072 on this isolated database first",
       );
     });
 
     after(async () => {
       if (!db) return;
       try {
+        if (nativeTransactionHashes.length)
+          await db.query(
+            "DELETE FROM public.auth_native_transactions WHERE transaction_hash=ANY($1::text[])",
+            [nativeTransactionHashes],
+          );
         if (transactionHashes.length)
           await db.query(
             "DELETE FROM public.auth_transactions WHERE state_hash=ANY($1::text[])",
@@ -156,6 +168,559 @@ describe(
         ...overrides,
       };
     }
+
+    async function nativeHarness(nativeRepository = repository) {
+      const person = await identity();
+      let now = Date.now();
+      let responses = 0;
+      const revoked: string[] = [];
+      const tokens = (): VerifiedTokens => ({
+        subject: person.subject,
+        email: person.email,
+        provider: "cognito",
+        googleEmailAuthoritative: false,
+        authTime: new Date(now),
+        accessExpiresAt: new Date(now + 15 * 60_000),
+        refreshToken: randomToken(),
+      });
+      const provider = fakeProvider(person, {
+        initiatePassword: async () => ({
+          type: "challenge",
+          challenge: "EMAIL_OTP",
+          username: person.subject,
+          session: "private-native-provider-session",
+          deliveryDestination: "a***@e***.invalid",
+        }),
+        respondNativeChallenge: async () => {
+          responses++;
+          return { type: "authenticated", tokens: tokens() };
+        },
+        refresh: async () => tokens(),
+        revoke: async (token) => {
+          revoked.push(token);
+        },
+      });
+      const service = new AuthService(
+        config,
+        nativeRepository,
+        provider,
+        () => now,
+      );
+      const begin = async (
+        options: Partial<Parameters<AuthService["beginNativeLogin"]>[0]> = {},
+      ) => {
+        const start = await service.beginNativeLogin({
+          email: person.email,
+          password: "NativeTestPassword1!",
+          ...options,
+        });
+        nativeTransactionHashes.push(hashToken(start.transactionId));
+        return start;
+      };
+      return {
+        person,
+        provider,
+        service,
+        begin,
+        tokens,
+        revoked,
+        responses: () => responses,
+        now: () => now,
+        advance: (milliseconds: number) => {
+          now += milliseconds;
+        },
+      };
+    }
+
+    async function nativeTransaction(transactionId: string) {
+      const result = await db.query<NativeTransactionRecord>(
+        "SELECT * FROM public.auth_native_transactions WHERE transaction_hash=$1",
+        [hashToken(transactionId)],
+      );
+      assert.equal(result.rowCount, 1);
+      return result.rows[0];
+    }
+
+    async function sessionCounts(userId: string) {
+      const result = await db.query<{ total: number; active: number }>(
+        `SELECT count(*)::int AS total,
+          (count(*) FILTER (WHERE revoked_at IS NULL))::int AS active
+          FROM public.auth_sessions WHERE user_id=$1`,
+        [userId],
+      );
+      return result.rows[0];
+    }
+
+    for (const rememberMe of [false, true]) {
+      test(`native ${rememberMe ? "remembered thirty-day" : "ordinary seven-day"} login and reauthentication preserve the persisted preference and absolute deadline`, async () => {
+        const h = await nativeHarness();
+        const start = await h.begin({ rememberMe });
+        const pending = await nativeTransaction(start.transactionId);
+        assert.equal(pending.remember_me, rememberMe);
+        assert.equal(
+          pending.browser_binding_hash,
+          hashToken(start.bindingToken),
+        );
+        assert.deepEqual(await sessionCounts(h.person.userId), {
+          total: 0,
+          active: 0,
+        });
+        for (const secret of [
+          "NativeTestPassword1!",
+          "private-native-provider-session",
+          start.transactionId,
+          start.bindingToken,
+        ])
+          assert.ok(!JSON.stringify(pending).includes(secret));
+
+        h.advance(1_000);
+        const initial = await h.service.continueNativeLogin({
+          ...start,
+          code: "123456",
+        });
+        assert.equal(initial.type, "authenticated");
+        if (initial.type !== "authenticated")
+          throw new Error("Expected completed native login");
+        const expectedExpiry =
+          h.now() + (rememberMe ? 30 : 7) * 24 * 60 * 60_000;
+        assert.equal(initial.rememberMe, rememberMe);
+        assert.equal(initial.expiresAt.getTime(), expectedExpiry);
+        const original = await repository.getSession(
+          hashToken(initial.sessionToken),
+        );
+        assert.ok(original);
+        assert.equal(original.remember_me, rememberMe);
+        assert.equal(original.expires_at.getTime(), expectedExpiry);
+        assert.ok((await nativeTransaction(start.transactionId)).consumed_at);
+        const previousRefresh = decryptSecret(
+          original.refresh_token_enc,
+          `session:${hashToken(initial.sessionToken)}`,
+          config,
+        );
+
+        h.advance(60_000);
+        const reauth = await h.begin({
+          purpose: "reauth",
+          currentSessionToken: initial.sessionToken,
+          rememberMe: !rememberMe,
+        });
+        const bound = await nativeTransaction(reauth.transactionId);
+        assert.equal(bound.bound_user_id, h.person.userId);
+        assert.equal(bound.bound_session_id, original.id);
+        assert.equal(bound.remember_me, rememberMe);
+        const replacement = await h.service.continueNativeLogin({
+          ...reauth,
+          code: "123456",
+          currentSessionToken: initial.sessionToken,
+        });
+        assert.equal(replacement.type, "authenticated");
+        if (replacement.type !== "authenticated")
+          throw new Error("Expected completed reauthentication");
+        assert.notEqual(replacement.sessionToken, initial.sessionToken);
+        assert.equal(replacement.returnTo, "/app/account");
+        assert.equal(replacement.rememberMe, rememberMe);
+        assert.equal(replacement.expiresAt.getTime(), expectedExpiry);
+        assert.ok(
+          (await repository.getSession(hashToken(initial.sessionToken)))
+            ?.revoked_at,
+        );
+        assert.equal(
+          await h.service.authenticateSession(initial.sessionToken),
+          null,
+        );
+        const active = await repository.getSession(
+          hashToken(replacement.sessionToken),
+        );
+        assert.ok(active);
+        assert.equal(active.remember_me, rememberMe);
+        assert.equal(active.expires_at.getTime(), expectedExpiry);
+        assert.equal(active.native_authenticated_at?.getTime(), h.now());
+        assert.deepEqual(await sessionCounts(h.person.userId), {
+          total: 2,
+          active: 1,
+        });
+        assert.ok((await nativeTransaction(reauth.transactionId)).consumed_at);
+        assert.ok(h.revoked.includes(previousRefresh));
+      });
+    }
+
+    test("native wrong-code counters commit through the fifth attempt while transient failures preserve the challenge for retry", async () => {
+      const h = await nativeHarness();
+      const complete = h.provider.respondNativeChallenge!;
+      const start = await h.begin();
+      let rejectedCodes = 0;
+      h.provider.respondNativeChallenge = async () => {
+        rejectedCodes++;
+        throw new AuthError("INVALID_CODE", 400);
+      };
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        await assert.rejects(
+          h.service.continueNativeLogin({ ...start, code: "123456" }),
+          { code: attempt === 5 ? "CHALLENGE_EXPIRED" : "INVALID_CODE" },
+        );
+        const stored = await nativeTransaction(start.transactionId);
+        assert.equal(stored.attempts, attempt);
+        assert.equal(Boolean(stored.consumed_at), attempt === 5);
+      }
+      await assert.rejects(
+        h.service.continueNativeLogin({ ...start, code: "123456" }),
+        { code: "CHALLENGE_EXPIRED" },
+      );
+      assert.equal(rejectedCodes, 5);
+      assert.deepEqual(await sessionCounts(h.person.userId), {
+        total: 0,
+        active: 0,
+      });
+
+      const retry = await h.begin();
+      const beforeFailure = await nativeTransaction(retry.transactionId);
+      for (const error of [
+        new AuthError("AUTH_UNAVAILABLE", 503),
+        new AuthError("RATE_LIMITED", 429),
+      ]) {
+        h.provider.respondNativeChallenge = async () => {
+          throw error;
+        };
+        await assert.rejects(
+          h.service.continueNativeLogin({ ...retry, code: "123456" }),
+          { code: error.code, status: error.status },
+        );
+        assert.deepEqual(
+          await nativeTransaction(retry.transactionId),
+          beforeFailure,
+        );
+        assert.deepEqual(await sessionCounts(h.person.userId), {
+          total: 0,
+          active: 0,
+        });
+      }
+      h.provider.respondNativeChallenge = complete;
+      assert.equal(
+        (await h.service.continueNativeLogin({ ...retry, code: "123456" }))
+          .type,
+        "authenticated",
+      );
+      assert.equal((await nativeTransaction(retry.transactionId)).attempts, 0);
+      assert.deepEqual(await sessionCounts(h.person.userId), {
+        total: 1,
+        active: 1,
+      });
+    });
+
+    test("simultaneous native challenge submissions in separate workers call the provider once and commit one session", async () => {
+      const h = await nativeHarness();
+      const complete = h.provider.respondNativeChallenge!;
+      h.provider.respondNativeChallenge = async (input) => {
+        // Hold the real PostgreSQL row lock while another worker submits the same code.
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return complete(input);
+      };
+      const start = await h.begin();
+      const results = await Promise.allSettled(
+        Array.from({ length: 2 }, () =>
+          new AuthService(
+            config,
+            repository,
+            h.provider,
+            h.now,
+          ).continueNativeLogin({ ...start, code: "123456" }),
+        ),
+      );
+      assert.equal(
+        results.filter((result) => result.status === "fulfilled").length,
+        1,
+      );
+      assert.equal(h.responses(), 1);
+      const denied = results.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === "rejected",
+      );
+      assert.equal(denied?.reason.code, "CHALLENGE_EXPIRED");
+      assert.ok((await nativeTransaction(start.transactionId)).consumed_at);
+      assert.deepEqual(await sessionCounts(h.person.userId), {
+        total: 1,
+        active: 1,
+      });
+    });
+
+    test("native first-password setup advances the stored transaction to email OTP without creating an early session", async () => {
+      const h = await nativeHarness();
+      h.provider.initiatePassword = async () => ({
+        type: "challenge",
+        challenge: "NEW_PASSWORD_REQUIRED",
+        username: h.person.subject,
+        session: "private-first-password-session",
+      });
+      const start = await h.begin({ rememberMe: true });
+      const pending = await nativeTransaction(start.transactionId);
+      assert.equal(start.challenge, "NEW_PASSWORD_REQUIRED");
+      assert.deepEqual(await sessionCounts(h.person.userId), {
+        total: 0,
+        active: 0,
+      });
+      h.advance(60_000);
+      h.provider.respondNativeChallenge = async (input) => {
+        assert.equal(input.challenge, "NEW_PASSWORD_REQUIRED");
+        assert.equal(input.session, "private-first-password-session");
+        assert.equal(input.newPassword, "ReplacementTestPassword1!");
+        assert.equal(input.code, undefined);
+        return {
+          type: "challenge",
+          challenge: "EMAIL_OTP",
+          username: h.person.subject,
+          session: "private-new-email-session",
+          deliveryDestination: "a***@e***.invalid",
+        };
+      };
+      const next = await h.service.continueNativeLogin({
+        ...start,
+        newPassword: "ReplacementTestPassword1!",
+      });
+      assert.equal(next.type, "challenge");
+      if (next.type !== "challenge")
+        throw new Error("Email verification must remain required");
+      assert.equal(next.challenge, "EMAIL_OTP");
+      assert.equal(next.transactionId, start.transactionId);
+      assert.equal(next.bindingToken, start.bindingToken);
+      assert.equal(next.expiresAt.getTime(), start.expiresAt.getTime());
+      assert.deepEqual(await sessionCounts(h.person.userId), {
+        total: 0,
+        active: 0,
+      });
+      const advanced = await nativeTransaction(start.transactionId);
+      assert.equal(advanced.challenge, "EMAIL_OTP");
+      assert.equal(advanced.consumed_at, null);
+      assert.equal(advanced.remember_me, true);
+      assert.equal(advanced.browser_binding_hash, pending.browser_binding_hash);
+      assert.equal(advanced.expires_at.getTime(), pending.expires_at.getTime());
+      assert.notEqual(
+        advanced.challenge_payload_enc,
+        pending.challenge_payload_enc,
+      );
+      assert.ok(
+        !JSON.stringify(advanced).includes("ReplacementTestPassword1!"),
+      );
+      const payload = JSON.parse(
+        decryptSecret(
+          advanced.challenge_payload_enc,
+          `native:${hashToken(start.transactionId)}`,
+          config,
+        ),
+      );
+      assert.equal(payload.session, "private-new-email-session");
+      assert.equal(payload.email, h.person.email);
+      h.provider.respondNativeChallenge = async (input) => {
+        assert.equal(input.challenge, "EMAIL_OTP");
+        assert.equal(input.session, "private-new-email-session");
+        assert.equal(input.code, "123456");
+        assert.equal(input.newPassword, undefined);
+        return { type: "authenticated", tokens: h.tokens() };
+      };
+      assert.equal(
+        (await h.service.continueNativeLogin({ ...start, code: "123456" }))
+          .type,
+        "authenticated",
+      );
+      assert.deepEqual(await sessionCounts(h.person.userId), {
+        total: 1,
+        active: 1,
+      });
+      assert.ok((await nativeTransaction(start.transactionId)).consumed_at);
+    });
+
+    test("native browser mismatch, cancellation and persisted expiry deny completion without contacting Cognito", async () => {
+      const h = await nativeHarness();
+      const start = await h.begin();
+      const original = await nativeTransaction(start.transactionId);
+      const otherBrowser = { ...start, bindingToken: randomToken() };
+      await assert.rejects(
+        h.service.continueNativeLogin({ ...otherBrowser, code: "123456" }),
+        { code: "CHALLENGE_EXPIRED" },
+      );
+      await h.service.cancelNativeLogin(otherBrowser);
+      assert.deepEqual(await nativeTransaction(start.transactionId), original);
+      await h.service.cancelNativeLogin(start);
+      await h.service.cancelNativeLogin(start);
+      assert.ok((await nativeTransaction(start.transactionId)).consumed_at);
+      await assert.rejects(
+        h.service.continueNativeLogin({ ...start, code: "123456" }),
+        { code: "CHALLENGE_EXPIRED" },
+      );
+
+      const expired = await h.begin();
+      await db.query(
+        "UPDATE public.auth_native_transactions SET created_at=now()-interval '6 minutes',expires_at=now()-interval '1 minute' WHERE transaction_hash=$1",
+        [hashToken(expired.transactionId)],
+      );
+      assert.ok(
+        (await nativeTransaction(expired.transactionId)).expires_at.getTime() <
+          h.now(),
+      );
+      await assert.rejects(
+        h.service.continueNativeLogin({ ...expired, code: "123456" }),
+        { code: "CHALLENGE_EXPIRED" },
+      );
+      assert.equal(h.responses(), 0);
+      assert.deepEqual(await sessionCounts(h.person.userId), {
+        total: 0,
+        active: 0,
+      });
+    });
+
+    test("native reauthentication rejects a different session for the same account and does not revoke either valid session", async () => {
+      const h = await nativeHarness();
+      const first = await h.service.continueNativeLogin({
+        ...(await h.begin()),
+        code: "123456",
+      });
+      const second = await h.service.continueNativeLogin({
+        ...(await h.begin()),
+        code: "123456",
+      });
+      assert.equal(first.type, "authenticated");
+      assert.equal(second.type, "authenticated");
+      if (first.type !== "authenticated" || second.type !== "authenticated")
+        throw new Error("Expected initial sessions");
+      const beforeResponses = h.responses();
+      for (const currentSessionToken of [undefined, second.sessionToken]) {
+        const reauth = await h.begin({
+          purpose: "reauth",
+          currentSessionToken: first.sessionToken,
+        });
+        await assert.rejects(
+          h.service.continueNativeLogin({
+            ...reauth,
+            code: "123456",
+            currentSessionToken,
+          }),
+          { code: "REAUTH_REQUIRED", status: 403 },
+        );
+        assert.ok((await nativeTransaction(reauth.transactionId)).consumed_at);
+        assert.equal(
+          (await repository.getSession(hashToken(first.sessionToken)))
+            ?.revoked_at,
+          null,
+        );
+        assert.equal(
+          (await repository.getSession(hashToken(second.sessionToken)))
+            ?.revoked_at,
+          null,
+        );
+        assert.deepEqual(await sessionCounts(h.person.userId), {
+          total: 2,
+          active: 2,
+        });
+      }
+      assert.equal(h.responses(), beforeResponses);
+    });
+
+    test("a failure after native session writes rolls back challenge consumption, insertion and old-session revocation together", async () => {
+      let failNextCompletion = false;
+      class FailAfterSessionWriteRepository extends CognitoAuthRepository {
+        override withLockedNativeTransaction<T>(
+          transactionHash: string,
+          bindingHash: string,
+          operation: (
+            record: NativeTransactionRecord | null,
+            writer: NativeTransactionWriter,
+          ) => Promise<T>,
+        ): Promise<T> {
+          return super.withLockedNativeTransaction(
+            transactionHash,
+            bindingHash,
+            (record, writer) =>
+              operation(record, {
+                ...writer,
+                finish: async (...args) => {
+                  const prior = await writer.finish(...args);
+                  if (failNextCompletion) {
+                    failNextCompletion = false;
+                    // Fail after all real SQL writes but before the transaction commits.
+                    throw new AuthError("AUTH_UNAVAILABLE", 503);
+                  }
+                  return prior;
+                },
+              }),
+          );
+        }
+      }
+      const h = await nativeHarness(new FailAfterSessionWriteRepository(db));
+      const initial = await h.service.continueNativeLogin({
+        ...(await h.begin({ rememberMe: true })),
+        code: "123456",
+      });
+      assert.equal(initial.type, "authenticated");
+      if (initial.type !== "authenticated")
+        throw new Error("Expected initial session");
+      const original = await repository.getSession(
+        hashToken(initial.sessionToken),
+      );
+      assert.ok(original);
+      const previousRefresh = decryptSecret(
+        original.refresh_token_enc,
+        `session:${hashToken(initial.sessionToken)}`,
+        config,
+      );
+      h.advance(60_000);
+      const reauth = await h.begin({
+        purpose: "reauth",
+        currentSessionToken: initial.sessionToken,
+        rememberMe: false,
+      });
+      const beforeFailure = await nativeTransaction(reauth.transactionId);
+      failNextCompletion = true;
+      await assert.rejects(
+        h.service.continueNativeLogin({
+          ...reauth,
+          code: "123456",
+          currentSessionToken: initial.sessionToken,
+        }),
+        { code: "AUTH_UNAVAILABLE", status: 503 },
+      );
+      assert.deepEqual(
+        await nativeTransaction(reauth.transactionId),
+        beforeFailure,
+      );
+      assert.deepEqual(await sessionCounts(h.person.userId), {
+        total: 1,
+        active: 1,
+      });
+      assert.equal(
+        (await repository.getSession(hashToken(initial.sessionToken)))
+          ?.revoked_at,
+        null,
+      );
+      assert.equal(
+        h.revoked.length,
+        1,
+        "New provider credentials are revoked after a failed commit",
+      );
+      assert.ok(
+        !h.revoked.includes(previousRefresh),
+        "The still-valid original provider credentials must survive rollback",
+      );
+
+      const retried = await h.service.continueNativeLogin({
+        ...reauth,
+        code: "123456",
+        currentSessionToken: initial.sessionToken,
+      });
+      assert.equal(retried.type, "authenticated");
+      if (retried.type !== "authenticated")
+        throw new Error("Expected completed reauthentication");
+      assert.equal(retried.rememberMe, true);
+      assert.equal(retried.expiresAt.getTime(), initial.expiresAt.getTime());
+      assert.ok((await nativeTransaction(reauth.transactionId)).consumed_at);
+      assert.ok(
+        (await repository.getSession(hashToken(initial.sessionToken)))
+          ?.revoked_at,
+      );
+      assert.deepEqual(await sessionCounts(h.person.userId), {
+        total: 2,
+        active: 1,
+      });
+      assert.ok(h.revoked.includes(previousRefresh));
+    });
 
     test("operator provisioning changes only the intended account's authentication policy", async () => {
       const person = await identity();

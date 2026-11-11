@@ -7,6 +7,7 @@ import type {
   NewSession,
   SessionRecord,
   TransactionRecord,
+  NativeTransactionRecord,
 } from "../../../repositories/cognitoAuth.repo";
 import type { CognitoClient, VerifiedTokens } from "./client";
 import type { CognitoConfig } from "./config";
@@ -58,6 +59,8 @@ function harness() {
   };
   const rows = new Map<string, SessionRecord>();
   const transactions = new Map<string, TransactionRecord>();
+  const nativeTransactions = new Map<string, NativeTransactionRecord>();
+  const nativeLocks = new Map<string, Promise<void>>();
   const identities = new Map<string, IdentityRecord>([
     [identity.subject, identity],
   ]);
@@ -75,6 +78,57 @@ function harness() {
     },
   };
   const repository: AuthRepository = {
+    saveNativeTransaction: async (transaction) => {
+      nativeTransactions.set(transaction.transaction_hash, { ...transaction });
+    },
+    withLockedNativeTransaction: async (hash, binding, operation) => {
+      const priorLock = nativeLocks.get(hash) ?? Promise.resolve();
+      let release!: () => void;
+      const thisLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      nativeLocks.set(
+        hash,
+        priorLock.then(() => thisLock),
+      );
+      await priorLock;
+      const row = nativeTransactions.get(hash);
+      const tx = row?.browser_binding_hash === binding ? row : null;
+      const original = tx ? { ...tx } : null;
+      try {
+        return await operation(tx, {
+          getSession: (tokenHash) => repository.getSession(tokenHash),
+          findIdentity: (issuer, subject) =>
+            repository.findIdentity(issuer, subject),
+          failAttempt: async () => {
+            if (!tx) throw new Error("missing transaction");
+            tx.attempts++;
+            if (tx.attempts >= 5) tx.consumed_at = new Date(now);
+            return tx.attempts;
+          },
+          advance: async (challenge, payload, destination) => {
+            if (!tx) throw new Error("missing transaction");
+            tx.challenge = challenge;
+            tx.challenge_payload_enc = payload;
+            tx.delivery_destination = destination ?? null;
+          },
+          consume: async () => {
+            if (tx) tx.consumed_at = new Date(now);
+          },
+          finish: async (value, replacingId) => {
+            if (!tx || tx.consumed_at || tx.expires_at.getTime() <= now)
+              throw new AuthError("CHALLENGE_EXPIRED", 400);
+            tx.consumed_at = new Date(now);
+            return repository.createSession(value, replacingId);
+          },
+        });
+      } catch (error) {
+        if (original) nativeTransactions.set(hash, original);
+        throw error;
+      } finally {
+        release();
+      }
+    },
     saveTransaction: async (transaction) => {
       transactions.set(transaction.state_hash, { ...transaction });
     },
@@ -187,6 +241,7 @@ function harness() {
     tokens,
     rows,
     transactions,
+    nativeTransactions,
     identities,
     revoked,
     client,
@@ -732,4 +787,361 @@ test("trusted Google mailbox proof still cannot bypass local account approval or
     assert.equal(h.rows.size, 0);
     assert.ok(h.revoked.includes("private-refresh"));
   }
+});
+
+function nativeHarness() {
+  const h = harness();
+  let responses = 0;
+  h.client.initiatePassword = async () => ({
+    type: "challenge",
+    challenge: "EMAIL_OTP",
+    username: h.identity.subject,
+    session: "private-provider-session",
+    deliveryDestination: "a***@e***.com",
+  });
+  h.client.respondNativeChallenge = async () => {
+    responses++;
+    return { type: "authenticated", tokens: { ...h.tokens } };
+  };
+  const begin = (
+    options: Partial<Parameters<AuthService["beginNativeLogin"]>[0]> = {},
+  ) =>
+    h.service.beginNativeLogin({
+      email: h.identity.email,
+      password: "TestPassword1!",
+      ...options,
+    });
+  return { ...h, begin, responses: () => responses };
+}
+
+test("native challenges bind the browser and encrypt username, requested email, and provider Session without storing the password", async () => {
+  const h = nativeHarness();
+  const start = await h.begin({
+    rememberMe: true,
+    email: "  ALICE@EXAMPLE.COM  ",
+  });
+  const tx = h.nativeTransactions.get(hashToken(start.transactionId))!;
+  assert.equal(start.type, "challenge");
+  assert.equal(tx.browser_binding_hash, hashToken(start.bindingToken));
+  assert.equal(tx.remember_me, true);
+  assert.equal(tx.expires_at.getTime() - tx.created_at.getTime(), 5 * 60_000);
+  const stored = JSON.stringify(tx);
+  for (const secret of [
+    "TestPassword1!",
+    h.identity.subject,
+    "private-provider-session",
+    h.identity.email,
+    start.transactionId,
+    start.bindingToken,
+  ])
+    assert.ok(!stored.includes(secret));
+  const payload = JSON.parse(
+    decryptSecret(
+      tx.challenge_payload_enc,
+      `native:${hashToken(start.transactionId)}`,
+      h.config,
+    ),
+  );
+  assert.equal(payload.username, h.identity.subject);
+  assert.equal(payload.email, h.identity.email);
+  assert.equal(payload.session, "private-provider-session");
+  assert.equal(h.rows.size, 0);
+});
+
+test("native email OTP completes a fixed seven or thirty-day session and ignores continuation remember tampering", async () => {
+  for (const rememberMe of [false, true]) {
+    const h = nativeHarness();
+    const start = await h.begin({ rememberMe });
+    const input = {
+      transactionId: start.transactionId,
+      bindingToken: start.bindingToken,
+      code: "123456",
+      rememberMe: !rememberMe,
+    };
+    const result = await h.service.continueNativeLogin(input);
+    assert.equal(result.type, "authenticated");
+    if (result.type !== "authenticated")
+      throw new Error("expected authenticated result");
+    assert.equal(result.rememberMe, rememberMe);
+    assert.equal(
+      result.expiresAt.getTime() - h.now(),
+      (rememberMe ? 30 : 7) * 24 * 60 * 60_000,
+    );
+    assert.equal(result.userId, 20);
+    assert.ok(
+      h.nativeTransactions.get(hashToken(start.transactionId))?.consumed_at,
+    );
+    assert.equal(h.rows.size, 1);
+    assert.equal(h.responses(), 1);
+    assert.ok(
+      !JSON.stringify([...h.nativeTransactions.values()]).includes("123456"),
+    );
+  }
+});
+
+test("password-only success and new-password success cannot bypass the required email OTP", async () => {
+  const immediate = nativeHarness();
+  immediate.client.initiatePassword = async () => ({
+    type: "authenticated",
+    tokens: { ...immediate.tokens },
+  });
+  await assert.rejects(immediate.begin(), { code: "AUTH_UNAVAILABLE" });
+  assert.equal(immediate.nativeTransactions.size, 0);
+  assert.equal(immediate.rows.size, 0);
+  assert.ok(immediate.revoked.includes("private-refresh"));
+  const h = nativeHarness();
+  h.client.initiatePassword = async () => ({
+    type: "challenge",
+    challenge: "NEW_PASSWORD_REQUIRED",
+    username: h.identity.subject,
+    session: "new-password-session",
+  });
+  const start = await h.begin();
+  await assert.rejects(
+    h.service.continueNativeLogin({
+      ...start,
+      newPassword: "NewTestPassword1!",
+    }),
+    { code: "INVALID_AUTH" },
+  );
+  assert.ok(
+    h.nativeTransactions.get(hashToken(start.transactionId))?.consumed_at,
+  );
+  assert.equal(h.rows.size, 0);
+  assert.ok(h.revoked.includes("private-refresh"));
+});
+
+test("new password advances to email OTP while preserving the original browser binding, email and expiry", async () => {
+  const h = nativeHarness();
+  h.client.initiatePassword = async () => ({
+    type: "challenge",
+    challenge: "NEW_PASSWORD_REQUIRED",
+    username: h.identity.subject,
+    session: "password-session",
+  });
+  const start = await h.begin({ rememberMe: true });
+  h.advance(60_000);
+  h.client.respondNativeChallenge = async (input) => {
+    assert.equal(input.challenge, "NEW_PASSWORD_REQUIRED");
+    assert.equal(input.newPassword, "NewTestPassword1!");
+    return {
+      type: "challenge",
+      challenge: "EMAIL_OTP",
+      username: h.identity.subject,
+      session: "otp-session",
+    };
+  };
+  const next = await h.service.continueNativeLogin({
+    ...start,
+    newPassword: "NewTestPassword1!",
+  });
+  assert.equal(next.type, "challenge");
+  assert.equal(next.expiresAt.getTime(), start.expiresAt.getTime());
+  assert.equal(h.rows.size, 0);
+  const tx = h.nativeTransactions.get(hashToken(start.transactionId))!;
+  assert.equal(tx.challenge, "EMAIL_OTP");
+  assert.equal(tx.remember_me, true);
+  const payload = JSON.parse(
+    decryptSecret(
+      tx.challenge_payload_enc,
+      `native:${hashToken(start.transactionId)}`,
+      h.config,
+    ),
+  );
+  assert.equal(payload.email, h.identity.email);
+  assert.equal(payload.session, "otp-session");
+  assert.ok(!JSON.stringify(tx).includes("NewTestPassword1!"));
+  h.client.respondNativeChallenge = async () => ({
+    type: "authenticated",
+    tokens: { ...h.tokens },
+  });
+  assert.equal(
+    (await h.service.continueNativeLogin({ ...start, code: "123456" })).type,
+    "authenticated",
+  );
+});
+
+test("native challenge wrong-browser, expiration, and cancellation do not reach the provider", async () => {
+  const h = nativeHarness();
+  const start = await h.begin();
+  await assert.rejects(
+    h.service.continueNativeLogin({
+      ...start,
+      bindingToken: randomToken(),
+      code: "123456",
+    }),
+    { code: "CHALLENGE_EXPIRED" },
+  );
+  await h.service.cancelNativeLogin({ ...start, bindingToken: randomToken() });
+  assert.equal(
+    h.nativeTransactions.get(hashToken(start.transactionId))?.consumed_at,
+    null,
+  );
+  await h.service.cancelNativeLogin(start);
+  await assert.rejects(
+    h.service.continueNativeLogin({ ...start, code: "123456" }),
+    { code: "CHALLENGE_EXPIRED" },
+  );
+  const second = await h.begin();
+  h.advance(5 * 60_000);
+  await assert.rejects(
+    h.service.continueNativeLogin({ ...second, code: "123456" }),
+    { code: "CHALLENGE_EXPIRED" },
+  );
+  assert.equal(h.responses(), 0);
+});
+
+test("invalid native codes commit attempts and the fifth failure consumes the flow", async () => {
+  const h = nativeHarness();
+  const start = await h.begin();
+  let attempts = 0;
+  h.client.respondNativeChallenge = async () => {
+    attempts++;
+    throw new AuthError("INVALID_CODE", 400);
+  };
+  for (let i = 1; i <= 5; i++) {
+    await assert.rejects(
+      h.service.continueNativeLogin({ ...start, code: "123456" }),
+      { code: i === 5 ? "CHALLENGE_EXPIRED" : "INVALID_CODE" },
+    );
+    assert.equal(
+      h.nativeTransactions.get(hashToken(start.transactionId))?.attempts,
+      i,
+    );
+  }
+  await assert.rejects(
+    h.service.continueNativeLogin({ ...start, code: "123456" }),
+    { code: "CHALLENGE_EXPIRED" },
+  );
+  assert.equal(attempts, 5);
+  assert.equal(h.rows.size, 0);
+});
+
+test("native provider unavailability preserves the challenge and attempt budget for retry", async () => {
+  const h = nativeHarness();
+  const start = await h.begin();
+  h.client.respondNativeChallenge = async () => {
+    throw new AuthError("AUTH_UNAVAILABLE", 503);
+  };
+  await assert.rejects(
+    h.service.continueNativeLogin({ ...start, code: "123456" }),
+    { code: "AUTH_UNAVAILABLE" },
+  );
+  const tx = h.nativeTransactions.get(hashToken(start.transactionId))!;
+  assert.equal(tx.attempts, 0);
+  assert.equal(tx.consumed_at, null);
+  h.client.respondNativeChallenge = async () => ({
+    type: "authenticated",
+    tokens: { ...h.tokens },
+  });
+  assert.equal(
+    (await h.service.continueNativeLogin({ ...start, code: "123456" })).type,
+    "authenticated",
+  );
+});
+
+test("concurrent native completion exchanges a challenge once and creates one session", async () => {
+  const h = nativeHarness();
+  const start = await h.begin();
+  const results = await Promise.allSettled(
+    Array.from({ length: 5 }, () =>
+      h.service.continueNativeLogin({ ...start, code: "123456" }),
+    ),
+  );
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(h.responses(), 1);
+  assert.equal(h.rows.size, 1);
+});
+
+test("native reauthentication is bound to the original account and session and preserves the deadline and remember choice", async () => {
+  const h = nativeHarness();
+  const existing = await h.login(true);
+  h.advance(60_000);
+  h.tokens.authTime = new Date(h.now());
+  const start = await h.begin({
+    purpose: "reauth",
+    rememberMe: false,
+    currentSessionToken: existing.sessionToken,
+  });
+  const result = await h.service.continueNativeLogin({
+    ...start,
+    code: "123456",
+    currentSessionToken: existing.sessionToken,
+  });
+  assert.equal(result.type, "authenticated");
+  if (result.type !== "authenticated") throw new Error("expected session");
+  assert.equal(result.rememberMe, true);
+  assert.equal(result.expiresAt.getTime(), existing.expiresAt.getTime());
+  assert.notEqual(result.sessionToken, existing.sessionToken);
+  assert.equal(result.returnTo, "/app/account");
+  assert.ok(h.rows.get(hashToken(existing.sessionToken))?.revoked_at);
+  assert.ok(h.revoked.includes("private-refresh"));
+});
+
+test("native reauthentication cannot switch its bound session or requested account", async () => {
+  const h = nativeHarness();
+  const existing = await h.login();
+  await assert.rejects(
+    h.begin({
+      purpose: "reauth",
+      currentSessionToken: existing.sessionToken,
+      email: "other@example.com",
+    }),
+    { code: "INVALID_AUTH" },
+  );
+  const start = await h.begin({
+    purpose: "reauth",
+    currentSessionToken: existing.sessionToken,
+  });
+  const different = await h.login();
+  await assert.rejects(
+    h.service.continueNativeLogin({
+      ...start,
+      code: "123456",
+      currentSessionToken: different.sessionToken,
+    }),
+    { code: "REAUTH_REQUIRED" },
+  );
+  assert.equal(h.responses(), 0);
+  assert.equal(h.rows.size, 2);
+});
+
+test("native completion rejects Google tokens, another approved email, stale authentication, and disabled users and revokes unused grants", async () => {
+  for (const changed of ["google", "email", "stale", "disabled"]) {
+    const h = nativeHarness();
+    const start = await h.begin();
+    if (changed === "google") h.tokens.provider = "google";
+    if (changed === "email") {
+      h.tokens.email = "different@example.com";
+      h.identity.email = h.tokens.email;
+    }
+    if (changed === "stale") h.tokens.authTime = new Date(h.now() - 60_000);
+    if (changed === "disabled") h.identity.is_active = false;
+    await assert.rejects(
+      h.service.continueNativeLogin({ ...start, code: "123456" }),
+      {
+        code: changed === "disabled" ? "ACCOUNT_NOT_APPROVED" : "INVALID_AUTH",
+      },
+    );
+    assert.equal(h.rows.size, 0);
+    assert.ok(h.revoked.includes("private-refresh"));
+    assert.ok(
+      h.nativeTransactions.get(hashToken(start.transactionId))?.consumed_at,
+    );
+  }
+});
+
+test("an OTP response arriving after expiry is rejected and its grant revoked", async () => {
+  const h = nativeHarness();
+  const start = await h.begin();
+  h.client.respondNativeChallenge = async () => {
+    h.advance(5 * 60_000);
+    return { type: "authenticated", tokens: { ...h.tokens } };
+  };
+  await assert.rejects(
+    h.service.continueNativeLogin({ ...start, code: "123456" }),
+    { code: "CHALLENGE_EXPIRED" },
+  );
+  assert.equal(h.rows.size, 0);
+  assert.ok(h.revoked.includes("private-refresh"));
 });

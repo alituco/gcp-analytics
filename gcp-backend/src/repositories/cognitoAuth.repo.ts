@@ -1,7 +1,10 @@
 import { pool } from "../config/db";
 import type { Pool, PoolClient } from "pg";
 import { AuthError } from "../services/auth/cognito/errors";
-import type { Provider } from "../services/auth/cognito/client";
+import type {
+  Provider,
+  NativeAuthChallenge,
+} from "../services/auth/cognito/client";
 
 export type IdentityRecord = {
   id: string;
@@ -61,6 +64,37 @@ export type NewSession = {
   nativeAuthenticatedAt: Date | null;
   rememberMe?: boolean;
   email: string;
+};
+export type NativeTransactionRecord = {
+  transaction_hash: string;
+  browser_binding_hash: string;
+  challenge: NativeAuthChallenge;
+  challenge_payload_enc: string;
+  delivery_destination: string | null;
+  purpose: "login" | "reauth";
+  bound_user_id: string | null;
+  bound_session_id: string | null;
+  remember_me: boolean;
+  return_to: string;
+  created_at: Date;
+  expires_at: Date;
+  attempts: number;
+  consumed_at: Date | null;
+};
+export type NativeTransactionWriter = {
+  getSession(tokenHash: string): Promise<SessionRecord | null>;
+  findIdentity(issuer: string, subject: string): Promise<IdentityRecord | null>;
+  failAttempt(): Promise<number>;
+  advance(
+    challenge: NativeAuthChallenge,
+    encryptedPayload: string,
+    destination?: string,
+  ): Promise<void>;
+  consume(): Promise<void>;
+  finish(
+    session: NewSession,
+    replacingSessionId?: string,
+  ): Promise<SessionRecord | null>;
 };
 export type SessionWriter = {
   refresh: (encryptedToken: string, accessExpiresAt: Date) => Promise<void>;
@@ -183,55 +217,170 @@ export class CognitoAuthRepository {
       return operation(record, writer);
     });
   }
-  async createSession(
+  private async createSessionWithClient(
+    client: PoolClient,
     value: NewSession,
     replacingSessionId?: string,
   ): Promise<SessionRecord | null> {
-    return this.transaction(async (client) => {
-      let prior: SessionRecord | null = null;
-      if (replacingSessionId) {
-        const old = await client.query<SessionRecord>(
-          `${SESSION_SELECT.replace("WHERE s.token_hash=$1", "WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now()")} FOR UPDATE OF s`,
-          [replacingSessionId, value.userId],
-        );
-        if (old.rowCount !== 1) throw new AuthError("INVALID_AUTH", 401);
-        prior = old.rows[0];
-        // A step-up rotates credentials without extending the original session
-        // horizon or changing whether the browser should persist its cookie.
-        if (
-          prior.remember_me !== (value.rememberMe === true) ||
-          prior.expires_at.getTime() !== value.expiresAt.getTime()
-        ) {
-          throw new AuthError("INVALID_AUTH", 401);
-        }
+    let prior: SessionRecord | null = null;
+    if (replacingSessionId) {
+      const old = await client.query<SessionRecord>(
+        `${SESSION_SELECT.replace("WHERE s.token_hash=$1", "WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()")} FOR UPDATE OF s`,
+        [replacingSessionId, value.userId],
+      );
+      if (old.rowCount !== 1) throw new AuthError("INVALID_AUTH", 401);
+      prior = old.rows[0];
+      // A step-up rotates credentials without extending the original session
+      // horizon or changing whether the browser should persist its cookie.
+      if (
+        prior.remember_me !== (value.rememberMe === true) ||
+        prior.expires_at.getTime() !== value.expiresAt.getTime()
+      ) {
+        throw new AuthError("INVALID_AUTH", 401);
       }
-      const inserted = await client.query(
-        `INSERT INTO public.auth_sessions
+    }
+    const inserted = await client.query(
+      `INSERT INTO public.auth_sessions
         (id,token_hash,user_id,identity_id,refresh_token_enc,access_expires_at,expires_at,native_authenticated_at,remember_me)
         SELECT $1,$2,u.id,i.id,$5,$6,$7,$8,$10 FROM public.users u JOIN public.user_auth_identities i ON i.user_id=u.id
         WHERE u.id=$3 AND i.id=$4 AND u.is_active=true AND u.auth_policy='cognito' AND lower(trim(u.email))=$9
         RETURNING id`,
-        [
-          value.id,
-          value.tokenHash,
-          value.userId,
-          value.identityId,
-          value.refreshTokenEnc,
-          value.accessExpiresAt,
-          value.expiresAt,
-          value.nativeAuthenticatedAt,
-          value.email,
-          value.rememberMe === true,
-        ],
+      [
+        value.id,
+        value.tokenHash,
+        value.userId,
+        value.identityId,
+        value.refreshTokenEnc,
+        value.accessExpiresAt,
+        value.expiresAt,
+        value.nativeAuthenticatedAt,
+        value.email,
+        value.rememberMe === true,
+      ],
+    );
+    if (inserted.rowCount !== 1)
+      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    if (replacingSessionId)
+      await client.query(
+        "UPDATE public.auth_sessions SET revoked_at=now() WHERE id=$1",
+        [replacingSessionId],
       );
-      if (inserted.rowCount !== 1)
-        throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
-      if (replacingSessionId)
-        await client.query(
-          "UPDATE public.auth_sessions SET revoked_at=now() WHERE id=$1",
-          [replacingSessionId],
-        );
-      return prior;
+    return prior;
+  }
+  async createSession(
+    value: NewSession,
+    replacingSessionId?: string,
+  ): Promise<SessionRecord | null> {
+    return this.transaction((client) =>
+      this.createSessionWithClient(client, value, replacingSessionId),
+    );
+  }
+  async saveNativeTransaction(value: NativeTransactionRecord): Promise<void> {
+    await this.db.query(
+      `WITH expired AS (
+      DELETE FROM public.auth_native_transactions WHERE transaction_hash IN (
+        SELECT transaction_hash FROM public.auth_native_transactions
+        WHERE expires_at<now()-interval '1 day' LIMIT 100 FOR UPDATE SKIP LOCKED
+      )
+    ) INSERT INTO public.auth_native_transactions
+      (transaction_hash,browser_binding_hash,challenge,challenge_payload_enc,delivery_destination,purpose,bound_user_id,bound_session_id,remember_me,return_to,created_at,expires_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [
+        value.transaction_hash,
+        value.browser_binding_hash,
+        value.challenge,
+        value.challenge_payload_enc,
+        value.delivery_destination,
+        value.purpose,
+        value.bound_user_id,
+        value.bound_session_id,
+        value.remember_me,
+        value.return_to,
+        value.created_at,
+        value.expires_at,
+      ],
+    );
+  }
+  async withLockedNativeTransaction<T>(
+    transactionHash: string,
+    bindingHash: string,
+    operation: (
+      record: NativeTransactionRecord | null,
+      writer: NativeTransactionWriter,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return this.transaction(async (client) => {
+      const { rows } = await client.query<NativeTransactionRecord>(
+        `SELECT * FROM public.auth_native_transactions
+        WHERE transaction_hash=$1 AND browser_binding_hash=$2 FOR UPDATE`,
+        [transactionHash, bindingHash],
+      );
+      const ensureRecord = () => {
+        if (!rows[0]) throw new AuthError("INVALID_TRANSACTION", 400);
+      };
+      const writer: NativeTransactionWriter = {
+        getSession: async (tokenHash) => {
+          ensureRecord();
+          const result = await client.query<SessionRecord>(SESSION_SELECT, [
+            tokenHash,
+          ]);
+          return result.rows[0] ?? null;
+        },
+        findIdentity: async (issuer, subject) => {
+          ensureRecord();
+          const result = await client.query<IdentityRecord>(
+            `SELECT i.*,u.email,u.is_active,u.auth_policy
+            FROM public.user_auth_identities i JOIN public.users u ON u.id=i.user_id WHERE i.issuer=$1 AND i.subject=$2`,
+            [issuer, subject],
+          );
+          return result.rows[0] ?? null;
+        },
+        failAttempt: async () => {
+          ensureRecord();
+          const result = await client.query<{ attempts: number }>(
+            `UPDATE public.auth_native_transactions
+            SET attempts=LEAST(attempts+1,5),consumed_at=CASE WHEN attempts+1>=5 THEN now() ELSE consumed_at END
+            WHERE transaction_hash=$1 AND consumed_at IS NULL RETURNING attempts`,
+            [transactionHash],
+          );
+          return result.rows[0]?.attempts ?? 5;
+        },
+        advance: async (challenge, payload, destination) => {
+          ensureRecord();
+          const result = await client.query(
+            `UPDATE public.auth_native_transactions
+            SET challenge=$2,challenge_payload_enc=$3,delivery_destination=$4
+            WHERE transaction_hash=$1 AND consumed_at IS NULL AND expires_at>clock_timestamp() AND attempts<5`,
+            [transactionHash, challenge, payload, destination ?? null],
+          );
+          if (result.rowCount !== 1)
+            throw new AuthError("CHALLENGE_EXPIRED", 400);
+        },
+        consume: async () => {
+          ensureRecord();
+          await client.query(
+            `UPDATE public.auth_native_transactions
+          SET consumed_at=COALESCE(consumed_at,now()) WHERE transaction_hash=$1`,
+            [transactionHash],
+          );
+        },
+        finish: async (session, replacingSessionId) => {
+          ensureRecord();
+          const result = await client.query(
+            `UPDATE public.auth_native_transactions SET consumed_at=now()
+            WHERE transaction_hash=$1 AND consumed_at IS NULL AND expires_at>clock_timestamp() AND attempts<5`,
+            [transactionHash],
+          );
+          if (result.rowCount !== 1)
+            throw new AuthError("CHALLENGE_EXPIRED", 400);
+          return this.createSessionWithClient(
+            client,
+            session,
+            replacingSessionId,
+          );
+        },
+      };
+      return operation(rows[0] ?? null, writer);
     });
   }
   async revokeSession(tokenHash: string): Promise<SessionRecord | null> {
@@ -250,7 +399,7 @@ export class CognitoAuthRepository {
     await this.transaction(async (client) => {
       const valid = await client.query(
         `SELECT s.id FROM public.auth_sessions s JOIN public.users u ON u.id=s.user_id
-        WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now()
+        WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
         AND s.native_authenticated_at>=now()-interval '5 minutes'
         AND u.is_active=true AND u.auth_policy='cognito' AND lower(trim(u.email))=$3 FOR UPDATE OF s,u`,
         [input.sessionId, input.userId, input.email],
@@ -382,4 +531,6 @@ export type AuthRepository = Pick<
   | "revokeSession"
   | "linkGoogleIdentity"
   | "resolveApprovedGoogleIdentity"
+  | "saveNativeTransaction"
+  | "withLockedNativeTransaction"
 >;

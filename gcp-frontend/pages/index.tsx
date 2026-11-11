@@ -8,6 +8,16 @@ import {
   type AuthConfiguration,
 } from "@/src/lib/auth/authClient";
 import {
+  answerPasswordChallenge,
+  cancelPasswordChallenge,
+  isEmailVerificationCode,
+  newPasswordError,
+  passwordAuthError,
+  startPasswordSignIn,
+  type PasswordAuthResult,
+  type PasswordChallenge,
+} from "@/src/lib/auth/cognitoPassword";
+import {
   getAuthLandingPath,
   selectAuthenticationBrand,
   type AuthLandingUser,
@@ -25,6 +35,15 @@ const Page = () => {
   const [configError, setConfigError] = useState(false);
   const [remember, setRemember] = useState(false);
   const [sessionAvailable, setSessionAvailable] = useState(false);
+  const [nativeEmail, setNativeEmail] = useState("");
+  const [nativePassword, setNativePassword] = useState("");
+  const [nativePasswordVisible, setNativePasswordVisible] = useState(false);
+  const [nativeCode, setNativeCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [challenge, setChallenge] = useState<PasswordChallenge | null>(null);
+  const [challengeExpired, setChallengeExpired] = useState(false);
+  const [requiresFreshSignIn, setRequiresFreshSignIn] = useState(false);
 
   const [data, setData] = useState({
     email: "",
@@ -33,6 +52,119 @@ const Page = () => {
 
   const { email, password } = data;
   const router = useRouter();
+  const reauth = router.query.reauth === "1";
+
+  useEffect(() => {
+    if (!challenge) return;
+    const expire = () => {
+      setChallengeExpired(true);
+      setNativeCode("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setError("This sign-in attempt has expired. Start over to continue.");
+    };
+    const remaining = Date.parse(challenge.expiresAt) - Date.now();
+    if (remaining <= 0) {
+      expire();
+      return;
+    }
+    const timer = window.setTimeout(expire, Math.min(remaining, 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [challenge]);
+
+  const acceptNativeResult = (result: PasswordAuthResult) => {
+    if (result.status === "authenticated") {
+      window.location.assign(result.returnTo);
+      return;
+    }
+    setChallenge(result);
+    setChallengeExpired(false);
+  };
+
+  const handleNativeFailure = (error: unknown) => {
+    const failure = passwordAuthError(error);
+    setError(failure.message);
+    if (failure.code === "CHALLENGE_EXPIRED") setChallengeExpired(true);
+    if (failure.code === "REAUTH_REQUIRED") setRequiresFreshSignIn(true);
+  };
+
+  const handleNativePassword = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const pending = startPasswordSignIn({
+        email: nativeEmail,
+        password: nativePassword,
+        rememberMe: !reauth && remember,
+        reauth,
+      });
+      setNativePassword("");
+      setNativePasswordVisible(false);
+      acceptNativeResult(await pending);
+    } catch (error) {
+      handleNativeFailure(error);
+    } finally {
+      setNativePassword("");
+      setLoading(false);
+    }
+  };
+
+  const handleNativeChallenge = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    if (!challenge || challengeExpired) return;
+    if (
+      challenge.challenge === "EMAIL_OTP" &&
+      !isEmailVerificationCode(nativeCode)
+    ) {
+      setError("Enter the six-digit code from your email.");
+      return;
+    }
+    if (challenge.challenge === "NEW_PASSWORD_REQUIRED") {
+      const validation = newPasswordError(newPassword, confirmPassword);
+      if (validation) {
+        setError(validation);
+        return;
+      }
+    }
+    setError("");
+    setLoading(true);
+    try {
+      const pending = answerPasswordChallenge({
+        transactionId: challenge.transactionId,
+        ...(challenge.challenge === "EMAIL_OTP"
+          ? { code: nativeCode }
+          : { newPassword }),
+      });
+      setNativeCode("");
+      setNewPassword("");
+      setConfirmPassword("");
+      acceptNativeResult(await pending);
+    } catch (error) {
+      handleNativeFailure(error);
+    } finally {
+      setNativeCode("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setLoading(false);
+    }
+  };
+
+  const startOver = () => {
+    const transactionId = challenge?.transactionId;
+    setChallenge(null);
+    setChallengeExpired(false);
+    setError("");
+    setNativePassword("");
+    setNativeCode("");
+    setNewPassword("");
+    setConfirmPassword("");
+    if (transactionId) void cancelPasswordChallenge(transactionId);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -104,13 +236,21 @@ const Page = () => {
           credentials: "include",
         });
         const payload = (await res.json().catch(() => ({}))) as {
-          user?: AuthLandingUser;
+          user?: AuthLandingUser & { email?: string };
         };
 
-        if (!cancelled && res.ok) setSessionAvailable(true);
+        if (!cancelled && res.ok) {
+          setSessionAvailable(true);
+          if (reauth && typeof payload.user?.email === "string")
+            setNativeEmail(payload.user.email);
+        }
         if (
           !cancelled &&
-          shouldRedirectExistingSession(res.status, router.query.auth_error)
+          shouldRedirectExistingSession(
+            res.status,
+            router.query.auth_error,
+            reauth,
+          )
         ) {
           const user = payload.user ?? {};
           const selectedBrand = selectAuthenticationBrand(
@@ -133,7 +273,7 @@ const Page = () => {
     return () => {
       cancelled = true;
     };
-  }, [router, router.isReady, router.query.auth_error]);
+  }, [router, router.isReady, router.query.auth_error, reauth]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -174,6 +314,7 @@ const Page = () => {
     } catch {
       setError("Unable to reach the sign-in service. Please try again.");
     } finally {
+      setData((current) => ({ ...current, password: "" }));
       setLoading(false);
     }
   }
@@ -213,21 +354,45 @@ const Page = () => {
                 </div>
 
                 <div className="gcp-login-card-head">
-                  <h2>Welcome back</h2>
-                  <p>Sign in to access your account</p>
+                  <h2>
+                    {challenge?.challenge === "EMAIL_OTP"
+                      ? "Check your email"
+                      : challenge?.challenge === "NEW_PASSWORD_REQUIRED"
+                        ? "Set your password"
+                        : reauth
+                          ? "Confirm sign-in"
+                          : "Welcome back"}
+                  </h2>
+                  <p>
+                    {challenge
+                      ? "Complete this step to continue"
+                      : reauth
+                        ? "Confirm access to your account"
+                        : "Sign in to access your account"}
+                  </p>
                 </div>
 
                 {err ? (
                   <div className="alert alert-danger py-2 mb-3" role="alert">
                     {err}
-                    {sessionAvailable && (
+                    {requiresFreshSignIn ? (
                       <button
                         type="button"
                         className="btn btn-sm btn-outline-secondary d-block mt-2"
-                        onClick={() => void router.push("/app/account")}
+                        onClick={() => window.location.assign("/")}
                       >
-                        Return to account
+                        Sign in again
                       </button>
+                    ) : (
+                      sessionAvailable && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-secondary d-block mt-2"
+                          onClick={() => void router.push("/app/account")}
+                        >
+                          Return to account
+                        </button>
+                      )
                     )}
                   </div>
                 ) : null}
@@ -249,47 +414,283 @@ const Page = () => {
 
                 {authConfig?.cognitoEnabled && (
                   <div className="d-grid gap-3 mb-3">
-                    <div>
-                      <div className="gcp-login-remember">
-                        <input
-                          id="remember-cognito-login"
-                          type="checkbox"
-                          className="form-check-input"
-                          checked={remember}
-                          onChange={(event) =>
-                            setRemember(event.target.checked)
-                          }
-                          disabled={loading}
-                          aria-describedby="remember-cognito-help"
-                        />
-                        <label htmlFor="remember-cognito-login">
-                          Remember me for 30 days
-                        </label>
+                    {!challenge && !reauth && (
+                      <div>
+                        <div className="gcp-login-remember">
+                          <input
+                            id="remember-cognito-login"
+                            type="checkbox"
+                            className="form-check-input"
+                            checked={remember}
+                            onChange={(event) =>
+                              setRemember(event.target.checked)
+                            }
+                            disabled={loading}
+                            aria-describedby="remember-cognito-help"
+                          />
+                          <label htmlFor="remember-cognito-login">
+                            Remember me for 30 days
+                          </label>
+                        </div>
+                        <p
+                          id="remember-cognito-help"
+                          className="gcp-login-help-text mt-2 mb-0"
+                        >
+                          Stay signed in on this browser for up to 30 days.
+                          Signing out ends access on this browser.
+                        </p>
                       </div>
-                      <p
-                        id="remember-cognito-help"
-                        className="gcp-login-help-text mt-2 mb-0"
+                    )}
+                    {authConfig.nativePasswordEnabled ? (
+                      <Form
+                        onSubmit={
+                          challenge
+                            ? handleNativeChallenge
+                            : handleNativePassword
+                        }
+                        className="gcp-login-form"
                       >
-                        Stay signed in on this browser for up to 30 days.
-                        Signing out ends access on this browser.
+                        {!challenge ? (
+                          <>
+                            <Form.Group
+                              controlId="cognito-email"
+                              className="mb-3"
+                            >
+                              <Form.Label
+                                className="gcp-login-field-label"
+                                style={{ color: "#E9EFF7" }}
+                              >
+                                Email address
+                              </Form.Label>
+                              <input
+                                id="cognito-email"
+                                className="gcp-login-input"
+                                type="email"
+                                name="email"
+                                required
+                                value={nativeEmail}
+                                onChange={(event) =>
+                                  setNativeEmail(event.target.value)
+                                }
+                                readOnly={reauth && sessionAvailable}
+                                disabled={loading}
+                                autoComplete="username"
+                                placeholder="you@company.com"
+                              />
+                            </Form.Group>
+                            <Form.Group
+                              controlId="cognito-password"
+                              className="mb-3"
+                            >
+                              <Form.Label
+                                className="gcp-login-field-label"
+                                style={{ color: "#E9EFF7" }}
+                              >
+                                Password
+                              </Form.Label>
+                              <div className="position-relative">
+                                <input
+                                  id="cognito-password"
+                                  className="gcp-login-input gcp-login-input--password"
+                                  type={
+                                    nativePasswordVisible ? "text" : "password"
+                                  }
+                                  name="password"
+                                  required
+                                  value={nativePassword}
+                                  onChange={(event) =>
+                                    setNativePassword(event.target.value)
+                                  }
+                                  disabled={loading}
+                                  autoComplete="current-password"
+                                  placeholder="Enter your password"
+                                />
+                                <button
+                                  type="button"
+                                  className="gcp-login-visibility-btn"
+                                  disabled={loading}
+                                  aria-label={
+                                    nativePasswordVisible
+                                      ? "Hide password"
+                                      : "Show password"
+                                  }
+                                  onClick={() =>
+                                    setNativePasswordVisible(
+                                      (visible) => !visible,
+                                    )
+                                  }
+                                >
+                                  <i
+                                    className={
+                                      nativePasswordVisible
+                                        ? "ri-eye-line"
+                                        : "ri-eye-off-line"
+                                    }
+                                    aria-hidden="true"
+                                  />
+                                </button>
+                              </div>
+                            </Form.Group>
+                            <p className="gcp-login-help-text mb-3">
+                              We&apos;ll email you a code after you enter your
+                              password.
+                            </p>
+                          </>
+                        ) : challenge.challenge === "EMAIL_OTP" ? (
+                          <>
+                            <p className="gcp-login-help-text mt-0 mb-3">
+                              Enter the six-digit code sent
+                              {challenge.deliveryDestination
+                                ? ` to ${challenge.deliveryDestination}`
+                                : " to your email"}
+                              .
+                            </p>
+                            <Form.Group
+                              controlId="cognito-email-code"
+                              className="mb-3"
+                            >
+                              <Form.Label
+                                className="gcp-login-field-label"
+                                style={{ color: "#E9EFF7" }}
+                              >
+                                Email verification code
+                              </Form.Label>
+                              <input
+                                id="cognito-email-code"
+                                className="gcp-login-input"
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                pattern="[0-9]{6}"
+                                maxLength={6}
+                                required
+                                autoFocus
+                                value={nativeCode}
+                                onChange={(event) =>
+                                  setNativeCode(event.target.value)
+                                }
+                                disabled={loading || challengeExpired}
+                                placeholder="000000"
+                              />
+                            </Form.Group>
+                          </>
+                        ) : (
+                          <>
+                            <p className="gcp-login-help-text mt-0 mb-3">
+                              Choose a new password to replace your temporary
+                              password.
+                            </p>
+                            <Form.Group
+                              controlId="cognito-new-password"
+                              className="mb-3"
+                            >
+                              <Form.Label
+                                className="gcp-login-field-label"
+                                style={{ color: "#E9EFF7" }}
+                              >
+                                New password
+                              </Form.Label>
+                              <input
+                                id="cognito-new-password"
+                                className="gcp-login-input"
+                                type="password"
+                                autoComplete="new-password"
+                                minLength={12}
+                                maxLength={256}
+                                required
+                                autoFocus
+                                value={newPassword}
+                                onChange={(event) =>
+                                  setNewPassword(event.target.value)
+                                }
+                                disabled={loading || challengeExpired}
+                                aria-describedby="cognito-password-policy"
+                              />
+                            </Form.Group>
+                            <Form.Group
+                              controlId="cognito-confirm-password"
+                              className="mb-3"
+                            >
+                              <Form.Label
+                                className="gcp-login-field-label"
+                                style={{ color: "#E9EFF7" }}
+                              >
+                                Confirm new password
+                              </Form.Label>
+                              <input
+                                id="cognito-confirm-password"
+                                className="gcp-login-input"
+                                type="password"
+                                autoComplete="new-password"
+                                minLength={12}
+                                maxLength={256}
+                                required
+                                value={confirmPassword}
+                                onChange={(event) =>
+                                  setConfirmPassword(event.target.value)
+                                }
+                                disabled={loading || challengeExpired}
+                              />
+                            </Form.Group>
+                            <p
+                              id="cognito-password-policy"
+                              className="gcp-login-help-text mb-3"
+                            >
+                              Use at least 12 characters, including uppercase
+                              and lowercase letters, a number and a symbol.
+                            </p>
+                          </>
+                        )}
+                        <button
+                          type="submit"
+                          className="btn gcp-login-submit w-100"
+                          disabled={loading || challengeExpired}
+                        >
+                          {loading
+                            ? "Please wait..."
+                            : challenge?.challenge === "EMAIL_OTP"
+                              ? "Verify and sign in"
+                              : challenge?.challenge === "NEW_PASSWORD_REQUIRED"
+                                ? "Set password and continue"
+                                : reauth
+                                  ? "Confirm with email code"
+                                  : "Continue with email"}
+                        </button>
+                        {challenge && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-outline-secondary w-100 mt-3"
+                              onClick={startOver}
+                              disabled={loading}
+                            >
+                              Start over
+                            </button>
+                            {challenge.challenge === "EMAIL_OTP" && (
+                              <p className="gcp-login-help-text mt-2 mb-0">
+                                Need a new code? Start over and enter your
+                                password again.
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </Form>
+                    ) : reauth ? (
+                      <p role="alert" className="gcp-login-help-text">
+                        Sign-in confirmation is unavailable. Please try again
+                        shortly.
                       </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn gcp-login-submit w-100"
-                      disabled={loading}
-                      onClick={() => startCognitoLogin()}
-                      aria-describedby="email-signin-help"
-                    >
-                      {loading ? "Opening sign-in..." : "Sign in with email"}
-                    </button>
-                    <p
-                      id="email-signin-help"
-                      className="gcp-login-help-text my-0"
-                    >
-                      Use your password, then enter the code emailed to you.
-                    </p>
-                    {authConfig.googleEnabled && (
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn gcp-login-submit w-100"
+                        disabled={loading}
+                        onClick={() => startCognitoLogin()}
+                      >
+                        Sign in with email
+                      </button>
+                    )}
+                    {!challenge && !reauth && authConfig.googleEnabled && (
                       <>
                         <button
                           type="button"
@@ -308,87 +709,95 @@ const Page = () => {
                         </p>
                       </>
                     )}
-                    {authConfig.mode === "hybrid" && (
+                    {!challenge && !reauth && authConfig.mode === "hybrid" && (
                       <p className="gcp-login-help-text my-1">
-                        Or use your existing password below
+                        Or use your existing account password below
                       </p>
                     )}
                   </div>
                 )}
 
-                {authConfig && authConfig.mode !== "cognito" && (
-                  <Form onSubmit={loginWithBackend} className="gcp-login-form">
-                    <Form.Group controlId="signin-email" className="mb-3">
-                      <Form.Label
-                        className="gcp-login-field-label"
-                        style={{ color: "#E9EFF7", opacity: 1 }}
-                      >
-                        <span style={{ color: "#E9EFF7", opacity: 1 }}>
-                          Email address
-                        </span>
-                      </Form.Label>
-                      <input
-                        id="signin-email"
-                        className="gcp-login-input"
-                        type="email"
-                        name="email"
-                        placeholder="you@company.com"
-                        value={email}
-                        onChange={changeHandler}
-                        autoComplete="email"
-                      />
-                    </Form.Group>
-
-                    <Form.Group controlId="signin-password" className="mb-3">
-                      <Form.Label
-                        className="gcp-login-field-label d-flex justify-content-between align-items-center"
-                        style={{ color: "#E9EFF7", opacity: 1 }}
-                      >
-                        <span style={{ color: "#E9EFF7", opacity: 1 }}>
-                          Password
-                        </span>
-                      </Form.Label>
-
-                      <div className="position-relative">
-                        <input
-                          id="signin-password"
-                          className="gcp-login-input gcp-login-input--password"
-                          name="password"
-                          type={passwordVisible ? "text" : "password"}
-                          value={password}
-                          onChange={changeHandler}
-                          placeholder="Enter your password"
-                          autoComplete="current-password"
-                        />
-                        <button
-                          type="button"
-                          className="gcp-login-visibility-btn"
-                          aria-label={
-                            passwordVisible ? "Hide password" : "Show password"
-                          }
-                          onClick={() => setPasswordVisible((prev) => !prev)}
-                        >
-                          <i
-                            className={
-                              passwordVisible
-                                ? "ri-eye-line align-middle"
-                                : "ri-eye-off-line align-middle"
-                            }
-                          ></i>
-                        </button>
-                      </div>
-                    </Form.Group>
-
-                    <button
-                      type="submit"
-                      className="btn gcp-login-submit w-100"
-                      disabled={loading}
+                {authConfig &&
+                  authConfig.mode !== "cognito" &&
+                  !challenge &&
+                  !reauth && (
+                    <Form
+                      onSubmit={loginWithBackend}
+                      className="gcp-login-form"
                     >
-                      <span>{loading ? "Signing in..." : "Sign In"}</span>
-                      <i className="ri-arrow-right-line" />
-                    </button>
-                  </Form>
-                )}
+                      <Form.Group controlId="signin-email" className="mb-3">
+                        <Form.Label
+                          className="gcp-login-field-label"
+                          style={{ color: "#E9EFF7", opacity: 1 }}
+                        >
+                          <span style={{ color: "#E9EFF7", opacity: 1 }}>
+                            Email address
+                          </span>
+                        </Form.Label>
+                        <input
+                          id="signin-email"
+                          className="gcp-login-input"
+                          type="email"
+                          name="email"
+                          placeholder="you@company.com"
+                          value={email}
+                          onChange={changeHandler}
+                          autoComplete="email"
+                        />
+                      </Form.Group>
+
+                      <Form.Group controlId="signin-password" className="mb-3">
+                        <Form.Label
+                          className="gcp-login-field-label d-flex justify-content-between align-items-center"
+                          style={{ color: "#E9EFF7", opacity: 1 }}
+                        >
+                          <span style={{ color: "#E9EFF7", opacity: 1 }}>
+                            Password
+                          </span>
+                        </Form.Label>
+
+                        <div className="position-relative">
+                          <input
+                            id="signin-password"
+                            className="gcp-login-input gcp-login-input--password"
+                            name="password"
+                            type={passwordVisible ? "text" : "password"}
+                            value={password}
+                            onChange={changeHandler}
+                            placeholder="Enter your password"
+                            autoComplete="current-password"
+                          />
+                          <button
+                            type="button"
+                            className="gcp-login-visibility-btn"
+                            aria-label={
+                              passwordVisible
+                                ? "Hide password"
+                                : "Show password"
+                            }
+                            onClick={() => setPasswordVisible((prev) => !prev)}
+                          >
+                            <i
+                              className={
+                                passwordVisible
+                                  ? "ri-eye-line align-middle"
+                                  : "ri-eye-off-line align-middle"
+                              }
+                            ></i>
+                          </button>
+                        </div>
+                      </Form.Group>
+
+                      <button
+                        type="submit"
+                        className="btn gcp-login-submit w-100"
+                        disabled={loading}
+                      >
+                        <span>{loading ? "Signing in..." : "Sign In"}</span>
+                        <i className="ri-arrow-right-line" />
+                      </button>
+                    </Form>
+                  )}
 
                 <p className="gcp-login-help-text">
                   Need help or a password reset? Contact your administrator.

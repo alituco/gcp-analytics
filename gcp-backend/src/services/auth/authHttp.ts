@@ -16,6 +16,26 @@ export function authCookieOptions(): CookieOptions {
 }
 
 export const oauthBindingCookieName = () => `${env.COOKIE_NAME}_oauth`;
+export const nativeBindingCookieName = () => `${env.COOKIE_NAME}_native`;
+
+export function setNativeBindingCookie(
+  res: Response,
+  token: string,
+  expiresAt: Date,
+): void {
+  res.cookie(nativeBindingCookieName(), token, {
+    ...authCookieOptions(),
+    path: "/api/auth/cognito",
+    maxAge: Math.max(0, expiresAt.getTime() - Date.now()),
+  });
+}
+
+export function clearNativeBindingCookie(res: Response): void {
+  res.clearCookie(nativeBindingCookieName(), {
+    ...authCookieOptions(),
+    path: "/api/auth/cognito",
+  });
+}
 
 export function setOAuthBindingCookie(res: Response, token: string): void {
   res.cookie(oauthBindingCookieName(), token, {

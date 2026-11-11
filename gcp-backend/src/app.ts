@@ -4,7 +4,7 @@ import cookieParser from "cookie-parser";
 
 import { routes } from "./routes";
 import { notFound } from "./middleware/notFound";
-import { errorHandler } from "./middleware/errorHandler";
+import { authErrorHandler, errorHandler } from "./middleware/errorHandler";
 import { getAuthMode, getCognitoConfig } from "./services/auth/cognito";
 import { env } from "./config/env";
 
@@ -43,6 +43,7 @@ export function createApp() {
   app.use("/api", routes);
 
   app.use(notFound);
+  app.use(authErrorHandler);
   app.use(errorHandler);
 
   return app;

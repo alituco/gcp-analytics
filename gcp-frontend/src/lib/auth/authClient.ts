@@ -4,6 +4,7 @@ export type AuthConfiguration = {
   mode: "legacy" | "hybrid" | "cognito";
   cognitoEnabled: boolean;
   googleEnabled: boolean;
+  nativePasswordEnabled?: boolean;
 };
 
 export function cognitoLoginPath(
@@ -28,7 +29,9 @@ export async function loadAuthConfiguration(): Promise<AuthConfiguration> {
   if (
     !["legacy", "hybrid", "cognito"].includes(config?.mode) ||
     typeof config?.cognitoEnabled !== "boolean" ||
-    typeof config?.googleEnabled !== "boolean"
+    typeof config?.googleEnabled !== "boolean" ||
+    (config.nativePasswordEnabled !== undefined &&
+      typeof config.nativePasswordEnabled !== "boolean")
   ) {
     throw new Error("Unable to load sign-in options. Please try again.");
   }
@@ -74,8 +77,10 @@ export function authErrorMessage(code: unknown): string {
 export function shouldRedirectExistingSession(
   status: number,
   callbackError: unknown,
+  reauth = false,
 ): boolean {
   return (
+    !reauth &&
     status >= 200 &&
     status < 300 &&
     (callbackError === undefined || callbackError === "")
