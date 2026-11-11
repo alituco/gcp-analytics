@@ -16,9 +16,11 @@ the 2026-08-05 read-only audit, the deployed `us-west-1` Lambda still had
 location. The backend validation service also reads v1 by default. V1 was
 current through 2026-08-04, while v2 was current only through 2026-08-03.
 
-Deploy this package before assuming the scheduled Lambda refreshes v2. This
-README describes the checked-in desired configuration except where it
-explicitly labels a live-state finding.
+The November 11, 2026 repair explicitly retained the deployed v1 target and
+location. Its code-only deployment does not promote the checked-in v2
+configuration. This README describes that desired configuration except where
+it explicitly labels a live-state finding; use `deploy-code.sh` to preserve
+the existing configuration when repairing the deployed writer.
 
 ## November 2026 refresh repair
 
@@ -30,13 +32,14 @@ during roughly 180 seconds of planning and zero bytes scanned. The preflight
 passed. A differential distributed EXPLAIN reproduced the failure with the
 receipt-context self-join and planned successfully with context disabled.
 
-This package prepares a repair; it does not represent a completed production
-rollout. Core reconciliation and aggregate publication no longer resolve parent
-context. A separate bounded enrichment mode uses one source branch and receipt
+The November 11 production repair added the nullable `item_context_snapshot_id`
+column and deployed the writer as a code-only update. Core reconciliation and
+aggregate publication no longer resolve parent context. A separate bounded
+enrichment mode uses one source branch and receipt
 arrays instead of repeating the nested source view through a self-join.
-No webhook endpoint, schedule, IAM policy, secret, source view, or aggregate target change is
-required. The existing item table needs one additional nullable string column,
-`item_context_snapshot_id`, before the repaired writer is deployed.
+No webhook endpoint, schedule, IAM policy, secret, source view, or aggregate
+target was changed. Future deployments must verify the nullable string column
+is present before deploying this writer.
 
 ### Native acceptance evidence — November 11, 2026
 
@@ -91,6 +94,63 @@ errors; `query_cancellation_requested` and `query_cancellation_failed` distingui
 successful cancellation requests from cleanup failures without hiding the
 original error. The three temporary Iceberg tables, report view and all 108
 remaining S3 object versions/delete markers were removed and absence verified.
+
+### Production verification — November 11, 2026
+
+[PR #343](https://github.com/alituco/gcp-analytics/pull/343) was squash-merged
+into `dev` as `0cb5c9eb3c45672e7387a82819d6079da2f20acc`. The deployed Lambda
+code hash is `/Q9799VHBbWLRhnxOTvJSTXFdbTQ7XqClXyPika5oJQ=`. The schema update
+added only the nullable string column; all three Iceberg data snapshots were
+unchanged by that schema operation. The code update preserved the environment,
+v1 targets, IAM role, Python 3.12 runtime, memory and 900-second timeout.
+Application code, deployment workflows and the `prod` branch were unchanged.
+
+The November 3–10 recovery completed in 588.604 seconds. All 24 validation
+guards passed across seven successful queries, restoring eight dates,
+167 store-days, 21,197 checks and 109,325 items (quantity 147,232). The unchanged
+application service read the recovered v1 aggregate: its November historical
+totals increased by exactly the published counts and $445,505.03 in adjusted
+sales, while every earlier monthly payload and all reference totals stayed
+unchanged. Recent five-day coverage is 100%; the POS differences above remain.
+
+The normal incremental canary covered October 7–November 11 inclusive. Its core
+publication passed all 24 guards in 598.779 seconds, validating 90,192 checks,
+477,215 items and quantity 634,165. This is measured production execution,
+separate from the earlier isolated planning-only result. Optional November 4–10
+context enrichment succeeded in 97.805 seconds, and the complete invocation
+finished in 696.584 seconds (203 seconds below the timeout). Independent
+before/after fingerprint reads confirmed all core fields unchanged across
+96,157 rows, with no missing snapshot IDs; context coverage was 51,453 linked,
+44,691 standalone and 13 unknown.
+
+Four serialized context-only batches then completed for October 7–13, 14–20,
+21–27 and October 28–November 3 in 107.859, 107.860, 107.857 and 99.723 seconds.
+Every batch preserved its complete core fingerprint, including financial fields
+and `materialized_at`. Together with the automatic recent batch, all 477,215
+rows across October 7–November 10 have snapshot provenance: 258,424 linked,
+218,730 standalone and 61 unknown. Unknown context was retained where the
+source does not establish a unique link.
+
+The normal window also recovered four additional November 2 checks and 82 item
+rows, adding $2,188.00 in adjusted sales compared with the pre-rollout Iceberg
+snapshot. November 1 and November 3–10 financial totals were unchanged by this
+second refresh. The final November adjusted total is $527,666.25 versus
+$529,914.85 POS; the $2,248.60 difference is confined to the November 9–10
+comparisons described above. Earlier monthly payloads remain unchanged.
+
+The backfill's client connection timed out after AWS completed the invocation.
+Its exact request, successful terminal logs and all seven Athena executions
+were independently checked; the backfill was not reinvoked. For long
+synchronous calls, verify AWS completion before retrying after a client
+timeout, and never overlap manual refreshes. Later calls used process-local
+TCP keepalive without changing system or AWS profile settings.
+
+The existing scheduler remains enabled at 06:00 `America/Los_Angeles`, targeting
+the unqualified Lambda function (`$LATEST`) with its existing retry policy.
+The next scheduled run is November 12 at 14:00 UTC (07:00 Phoenix). The manual
+canary verifies the scheduled code path; it does not establish that this future
+scheduled invocation has succeeded. The serving browser's existing refresh
+action or cache expiry is still needed to replace a previously cached report.
 
 ### Production rollout order for this repair
 
