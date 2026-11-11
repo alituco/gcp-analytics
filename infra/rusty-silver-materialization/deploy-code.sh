@@ -8,6 +8,7 @@ PROFILE="${AWS_PROFILE:-dev}"
 REGION="${AWS_REGION:-us-west-1}"
 FUNCTION_NAME="gcp-rusty-silver-materializer"
 EXPECTED_ACCOUNT_ID="377790490017"
+EXPECTED_CODE_SHA256="${EXPECTED_CODE_SHA256:?Set EXPECTED_CODE_SHA256 to the reviewed deployed Lambda code hash}"
 
 [[ "${REGION}" == "us-west-1" ]] || { printf 'Expected us-west-1.\n' >&2; exit 1; }
 ACTUAL_ACCOUNT_ID="$(aws sts get-caller-identity --profile "${PROFILE}" --query Account --output text)"
@@ -22,11 +23,27 @@ BUILD_DIR="$(mktemp -d)"
 trap 'rm -rf "${BUILD_DIR}"' EXIT
 aws lambda get-function --profile "${PROFILE}" --region "${REGION}" \
   --function-name "${FUNCTION_NAME}" > "${BACKUP_DIR}/before.json"
+jq -e --arg expected "${EXPECTED_CODE_SHA256}" '
+  .Configuration.CodeSha256 == $expected and
+  .Configuration.State == "Active" and
+  .Configuration.LastUpdateStatus == "Successful" and
+  (.Configuration.Environment.Variables.TARGET_ITEMS_TABLE //
+    "gcp_silver.rusty_items_materialized_v1") ==
+    "gcp_silver.rusty_items_materialized_v1"
+' "${BACKUP_DIR}/before.json" >/dev/null || {
+  printf 'Deployed code, state or item target differs from the reviewed release.\n' >&2
+  exit 1
+}
+python3 "${ROOT_DIR}/migrate-context-schema.py" --profile "${PROFILE}" \
+  --region "${REGION}" --require-ready
 python3 - "${BACKUP_DIR}" <<'PY'
-import json, pathlib, sys, urllib.request
+import base64, hashlib, json, pathlib, sys, urllib.request
 directory = pathlib.Path(sys.argv[1])
 before = json.loads((directory / "before.json").read_text())
-(directory / "before.zip").write_bytes(urllib.request.urlopen(before["Code"]["Location"]).read())
+archive = urllib.request.urlopen(before["Code"]["Location"]).read()
+if base64.b64encode(hashlib.sha256(archive).digest()).decode() != before["Configuration"]["CodeSha256"]:
+    raise SystemExit("Downloaded deployment backup does not match the reviewed code hash")
+(directory / "before.zip").write_bytes(archive)
 PY
 REVISION_ID="$(jq -r '.Configuration.RevisionId' "${BACKUP_DIR}/before.json")"
 (
@@ -41,11 +58,14 @@ aws lambda wait function-updated-v2 --profile "${PROFILE}" --region "${REGION}" 
   --function-name "${FUNCTION_NAME}"
 aws lambda get-function-configuration --profile "${PROFILE}" --region "${REGION}" \
   --function-name "${FUNCTION_NAME}" > "${BACKUP_DIR}/after.json"
-python3 - "${BACKUP_DIR}" <<'PY'
-import json, pathlib, sys
+python3 - "${BACKUP_DIR}" "${BUILD_DIR}/materializer.zip" <<'PY'
+import base64, hashlib, json, pathlib, sys
 directory = pathlib.Path(sys.argv[1])
 before = json.loads((directory / "before.json").read_text())["Configuration"]
 after = json.loads((directory / "after.json").read_text())
+expected = base64.b64encode(hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).digest()).decode()
+if after.get("CodeSha256") != expected or after.get("State") != "Active" or after.get("LastUpdateStatus") != "Successful":
+    raise SystemExit("Deployed code hash or Lambda state does not match the prepared package")
 for field in ("Environment", "Role", "Timeout", "Runtime", "Handler", "Architectures"):
     if before.get(field) != after.get(field):
         raise SystemExit(f"Deployment configuration changed unexpectedly: {field}")
