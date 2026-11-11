@@ -13,6 +13,12 @@ from materialization_sql import (  # noqa: E402
     checks_merge_sql,
     date_text,
     items_bootstrap_sql,
+    ITEM_CONTEXT_COLUMNS,
+    ITEM_SCHEMA_COLUMNS,
+    ITEM_CONTEXT_GUARD_COLUMNS,
+    items_context_enrichment_sql,
+    items_context_fingerprint_sql,
+    items_context_schema_sql,
     items_merge_sql,
     items_normalized_source_sql,
     items_source_preflight_sql,
@@ -68,15 +74,18 @@ class MaterializationSqlTests(unittest.TestCase):
         self.assertIn("COALESCE(_identity_raw_json, '')", normalized)
         self.assertIn("'|occurrence-v1:'", normalized)
         self.assertNotIn("SELECT DISTINCT", normalized)
-        self.assertIn(normalized, items_bootstrap_sql(
+        financial = items_normalized_source_sql(config(), "2026-10-12", "2026-10-15", include_context=False)
+        self.assertIn(financial, items_bootstrap_sql(
             config(), "2026-10-12", "2026-10-15"
         ))
-        self.assertIn(normalized, items_validation_sql(
+        self.assertIn(financial, items_validation_sql(
             config(), "2026-10-12", "2026-10-15"
         ))
+        self.assertNotIn("item_context_candidates", financial)
         preflight = items_source_preflight_sql(
             config(), "2026-10-12", "2026-10-15"
         )
+        self.assertNotIn("item_context_candidates", preflight)
         self.assertIn("checks.item_count <> COALESCE(items.item_rows, 0)", preflight)
         self.assertIn("checks.source_s3_uri = items.source_s3_uri", preflight)
         self.assertIn("captured.source_s3_uri = checks.source_s3_uri", preflight)
@@ -86,6 +95,8 @@ class MaterializationSqlTests(unittest.TestCase):
         self.assertEqual(preflight.count("FROM gcp_silver.rusty_items_clean_v6"), 1)
         self.assertEqual(preflight.count("FROM gcp_silver.rusty_checks_clean_v6"), 1)
         merge = items_merge_sql(config(), "2026-10-12", "2026-10-15")
+        self.assertNotIn("item_context_candidates", merge)
+        self.assertIn("existing.item_context_snapshot_id = desired.item_context_snapshot_id", merge)
         self.assertIn("WHEN MATCHED AND source._delete THEN DELETE", merge)
         self.assertIn("WHEN NOT MATCHED AND NOT source._delete THEN INSERT", merge)
         self.assertIn("GROUP BY 1, 2, 3, 4", merge)
@@ -156,6 +167,32 @@ class MaterializationSqlTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             checks_bootstrap_sql(invalid, "2024-06-01", "2026-07-30")
+
+    def test_context_schema_is_additive_and_enrichment_cannot_mutate_sales(self):
+        ddl = items_context_schema_sql(config().target_items_table, ITEM_CONTEXT_COLUMNS)
+        self.assertEqual(ddl, "ALTER TABLE gcp_silver.rusty_items_materialized_v1 ADD COLUMNS (combo_context_status string, parent_item_id string, parent_item_name string)")
+        with self.assertRaises(ValueError):
+            items_context_schema_sql(config().target_items_table, ("amount_cents",))
+        sql = items_context_enrichment_sql(config(), "2026-10-28", "2026-10-28")
+        self.assertNotIn("DELETE", sql)
+        self.assertNotIn("WHEN NOT MATCHED", sql)
+        self.assertIn("AND source_dataset = 'plum_current_packets'", sql)
+        self.assertIn("target.item_context_snapshot_id = source.item_context_snapshot_id", sql)
+        self.assertNotIn("JOIN item_context_rows", sql)
+        self.assertIn("filter(_context_receipt_items", sql)
+        for column in ITEM_CONTEXT_GUARD_COLUMNS:
+            self.assertIn(f"target.{column} IS NOT DISTINCT FROM source.{column}", sql)
+        mutation = sql.split("THEN UPDATE SET", 1)[1]
+        self.assertEqual(mutation.strip(), ",\n  ".join(f"{column} = source.{column}" for column in ITEM_CONTEXT_COLUMNS))
+        fingerprint = items_context_fingerprint_sql(config(), "2026-10-28", "2026-10-28")
+        self.assertIn("materialized_at", fingerprint)
+        self.assertIn("quantity", fingerprint)
+        self.assertIn("amount_cents", fingerprint)
+        self.assertNotIn("combo_context_status", fingerprint.split("AS core_checksum", 1)[0])
+        self.assertIn("missing_snapshot_items", fingerprint)
+        self.assertIn("unknown_context_items", fingerprint)
+        self.assertIn("item_context_snapshot_id", fingerprint)
+        self.assertIn("item_context_snapshot_id string", items_context_schema_sql(config().target_items_table, ITEM_SCHEMA_COLUMNS))
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,23 @@
+{
+  "description": "Sanitized current-packet relationship shapes observed on 2026-10-28. Nonessential financial fields are omitted. Array order deliberately differs from native jn in the pack example.",
+  "standalone": [
+    {"posID":"8790","itemID":"8790","buttonName":"CrispyChickenTaco","jn":1,"cjn":"[2]","quantity":3,"amount":1485},
+    {"posID":"4017","itemID":"4017","buttonName":"Corn","jn":2,"pjn":1,"quantity":3,"amount":0}
+  ],
+  "combo": [
+    {"posID":"9038","itemID":"9038","buttonName":"TheRustyCombo","jn":1,"cjn":"[2,4,6,7]","quantity":1,"amount":1533},
+    {"posID":"8976","itemID":"8976","buttonName":"CrispyChickenTaco","jn":2,"pjn":1,"cjn":"[3]","quantity":1,"amount":0},
+    {"posID":"4019","itemID":"4019","buttonName":"Flour","jn":3,"pjn":2,"quantity":1,"amount":0},
+    {"posID":"8968","itemID":"8968","buttonName":"#3SteakFajitaTaco","jn":4,"pjn":1,"cjn":"[5]","quantity":1,"amount":0},
+    {"posID":"4019","itemID":"4019","buttonName":"Flour","jn":5,"pjn":4,"quantity":1,"amount":0},
+    {"posID":"8466","itemID":"8466","buttonName":"Chips&QuesoRegular","jn":6,"pjn":1,"quantity":1,"amount":0},
+    {"posID":"4065","itemID":"4065","buttonName":"DrPepper","jn":7,"pjn":1,"quantity":1,"amount":0}
+  ],
+  "pack": [
+    {"posID":"9743","itemID":"9743","buttonName":"Bold6TacoPack","jn":1,"cjn":"[2,3,4,5]","quantity":1,"amount":2600},
+    {"posID":"9737","itemID":"9737","buttonName":"Churro","jn":5,"pjn":1,"quantity":1,"amount":0},
+    {"posID":"9714","itemID":"9714","buttonName":"CrispyChickenTaco","jn":2,"pjn":1,"quantity":1,"amount":0},
+    {"posID":"9719","itemID":"9719","buttonName":"#13TexicanTaco","jn":3,"pjn":1,"quantity":1,"amount":0},
+    {"posID":"9729","itemID":"9729","buttonName":"Chips&SalsaRegular","jn":4,"pjn":1,"quantity":1,"amount":0}
+  ]
+}
