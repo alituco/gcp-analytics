@@ -37,18 +37,6 @@ import type {
 import DataValidationBrandSwitch from "./DataValidationBrandSwitch";
 import MetricCoveragePanel from "./MetricCoveragePanel";
 import styles from "./DataValidationDashboard.module.css";
-import {
-  validationComparisonReason,
-  validationComparisonText,
-  validationHistoricalRows,
-  validationMoney,
-  validationSalesPresentation,
-  validationStoreBreakdown,
-} from "../rustyValidationPresentation";
-import {
-  RustyValidationFreshness,
-  RustyValidationSalesValue,
-} from "./RustyValidationValues";
 
 type ValidationDataset = "checks" | "items";
 type ViewMode = ValidationDataset | "operational";
@@ -198,12 +186,35 @@ function DifferenceBreakdown({
   const [showBreakdown, setShowBreakdown] = useState(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const metric = metricFor(day, mode);
-  const breakdown = validationStoreBreakdown(day.stores, mode);
-  const stores = breakdown.observed;
-  const unavailableStores = breakdown.unavailable;
-  const grossMissingSalesCents = breakdown.salesShortfallCents;
-  const grossMissingRows = breakdown.rowShortfall;
-  const excessSalesCents = breakdown.salesOverageCents;
+  const stores = day.stores
+    .map((store) => {
+      const storeMetric = store[mode];
+      return {
+        ...store,
+        storeMetric,
+        missingSalesCents: Math.max(0, -storeMetric.differenceCents),
+        missingRows: Math.max(0, -storeMetric.rowDifference),
+      };
+    })
+    .filter((store) => store.missingSalesCents > 0 || store.missingRows > 0)
+    .sort(
+      (a, b) =>
+        b.missingSalesCents - a.missingSalesCents ||
+        b.missingRows - a.missingRows ||
+        a.storeId.localeCompare(b.storeId),
+    );
+  const grossMissingSalesCents = stores.reduce(
+    (total, store) => total + store.missingSalesCents,
+    0,
+  );
+  const grossMissingRows = stores.reduce(
+    (total, store) => total + store.missingRows,
+    0,
+  );
+  const excessSalesCents = day.stores.reduce(
+    (total, store) => total + Math.max(0, store[mode].differenceCents),
+    0,
+  );
 
   const keepBreakdownOpen = () => {
     if (hideTimer.current) {
@@ -235,39 +246,14 @@ function DifferenceBreakdown({
       onMouseEnter={keepBreakdownOpen}
       onMouseLeave={scheduleBreakdownClose}
     >
-      <Popover.Header as="h3">Store comparison details</Popover.Header>
+      <Popover.Header as="h3">Estimated missing by store</Popover.Header>
       <Popover.Body>
-        {unavailableStores.length > 0 ? (
-          <div className="mb-3">
-            <strong>
-              Source data unavailable: {formatInteger(unavailableStores.length)}{" "}
-              active stores
-            </strong>
-            <div className={styles.differenceStoreList}>
-              {unavailableStores.map((store) => (
-                <div className={styles.differenceStoreRow} key={store.storeId}>
-                  <span className={styles.differenceStoreName}>
-                    {storeLabel(store.storeId, store.storeName)}
-                  </span>
-                  <span className={styles.differenceStoreValues}>
-                    Unavailable
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div className={styles.differenceNote}>
-              Sales and transaction differences cannot be calculated without
-              source data.
-            </div>
-          </div>
-        ) : null}
         {stores.length > 0 ? (
           <>
-            <div className="mb-1">Observed shortfalls at matched stores</div>
             <div className={styles.differenceTotals}>
               <strong>{formatMoney(grossMissingSalesCents)}</strong>
               <span>
-                {formatInteger(grossMissingRows)} fewer{" "}
+                {formatInteger(grossMissingRows)} missing{" "}
                 {mode === "checks" ? "checks" : "item checks"}
               </span>
             </div>
@@ -278,9 +264,9 @@ function DifferenceBreakdown({
                     {storeLabel(store.storeId, store.storeName)}
                   </span>
                   <span className={styles.differenceStoreValues}>
-                    {validationMoney(store.salesShortfallCents)} sales
+                    {formatMoney(store.missingSalesCents)} sales
                     <span aria-hidden="true"> · </span>
-                    {formatInteger(store.rowShortfall)}{" "}
+                    {formatInteger(store.missingRows)}{" "}
                     {mode === "checks" ? "checks" : "item checks"}
                   </span>
                 </div>
@@ -289,28 +275,14 @@ function DifferenceBreakdown({
           </>
         ) : (
           <span className={styles.differenceEmpty}>
-            No shortfall was identified in the available store comparisons.
+            No store-level shortfall was identified for this day.
           </span>
         )}
         <div className={styles.differenceNote}>
-          {metric.availability === "complete" ? (
-            <>
-              Net difference:{" "}
-              {validationComparisonText(
-                metric,
-                metric.differenceCents,
-                "money",
-              )}
-              .
-              {excessSalesCents > 0
-                ? ` ${formatMoney(excessSalesCents)} of sales overages at other matched stores offset the shortfalls above.`
-                : " Store comparisons use each reference sales row and its observed adjusted source sales."}
-            </>
-          ) : metric.expectedStoreDays === 0 ? (
-            "No activity expected. No source data was observed for comparison."
-          ) : (
-            "The full-day difference and accuracy are unavailable until all required store comparisons are present."
-          )}
+          Net difference: {formatMoney(metric.differenceCents)}.
+          {excessSalesCents > 0
+            ? ` ${formatMoney(excessSalesCents)} of sales overages at other stores offset the shortfalls above.`
+            : " Store estimates compare each reference sales row with its adjusted historical row."}
         </div>
       </Popover.Body>
     </Popover>
@@ -338,7 +310,7 @@ function DifferenceBreakdown({
             bg={differenceVariant(metric.differencePct)}
             className={styles.readableMetricBadge}
           >
-            {validationComparisonText(metric, metric.differenceCents, "money")}
+            {formatMoney(metric.differenceCents)}
           </Badge>
         </span>
       )}
@@ -592,7 +564,6 @@ export default function DataValidationDashboard() {
         </div>
       ) : report && summaryMetric && selectedDataset ? (
         <>
-          <RustyValidationFreshness report={report} />
           {hasComparisonScope && excludedScope.storeDays > 0 ? (
             <Alert variant="info">
               <div className="d-flex align-items-start gap-2">
@@ -721,32 +692,23 @@ export default function DataValidationDashboard() {
                             </span>
                           </td>
                           <td className={styles.numberCell}>
-                            <RustyValidationSalesValue
-                              metric={metric}
-                              captionClassName={styles.subValue}
-                            />
+                            {formatMoney(metric.adjustedSalesCents)}
+                            <span className={styles.subValue}>
+                              {formatInteger(metric.comparableStoreDays)}{" "}
+                              matched stores
+                            </span>
                           </td>
                           <td className={styles.numberCell}>
                             <DifferenceBreakdown
                               day={day}
                               mode={selectedDataset}
                             />
-                            {metric.differencePct !== null ? (
-                              <span className={styles.subValue}>
-                                {validationComparisonText(
-                                  metric,
-                                  metric.differencePct,
-                                  "percent",
-                                )}
-                              </span>
-                            ) : null}
+                            <span className={styles.subValue}>
+                              {formatPercent(metric.differencePct, 3)}
+                            </span>
                           </td>
                           <td className={styles.numberCell}>
-                            {validationComparisonText(
-                              metric,
-                              metric.accuracyPct,
-                              "percent",
-                            )}
+                            {formatPercent(metric.accuracyPct, 3)}
                           </td>
                           <td className={styles.numberCell}>
                             {formatPercent(metric.coveragePct, 1)}
@@ -756,7 +718,7 @@ export default function DataValidationDashboard() {
                             </span>
                           </td>
                           <td className={styles.numberCell}>
-                            {validationHistoricalRows(metric)}
+                            {formatInteger(metric.historicalRows)}
                           </td>
                         </tr>
                       );
@@ -790,38 +752,21 @@ export default function DataValidationDashboard() {
                 />
                 <SummaryCard
                   label={`${adjustedLabel} Sales`}
-                  value={validationSalesPresentation(summaryMetric).value}
-                  meta={validationSalesPresentation(summaryMetric).caption}
+                  value={formatMoney(summaryMetric.adjustedSalesCents)}
+                  meta={`Original ${formatMoney(summaryMetric.originalSalesCents)}`}
                 />
                 <SummaryCard
                   label="Difference"
-                  value={validationComparisonText(
-                    summaryMetric,
-                    summaryMetric.differenceCents,
-                    "money",
-                  )}
-                  meta={
-                    summaryMetric.availability === "complete"
-                      ? validationComparisonText(
-                          summaryMetric,
-                          summaryMetric.differencePct,
-                          "percent",
-                        )
-                      : validationComparisonReason(summaryMetric)
-                  }
+                  value={formatMoney(summaryMetric.differenceCents)}
+                  meta={formatPercent(summaryMetric.differencePct, 3)}
                 />
                 <SummaryCard
                   label="Accuracy"
-                  value={validationComparisonText(
-                    summaryMetric,
-                    summaryMetric.accuracyPct,
-                    "percent",
-                  )}
-                  meta={
-                    summaryMetric.availability === "complete"
-                      ? `${validationComparisonText(summaryMetric, summaryMetric.withinOnePctSalesStoreDayPct, "percent", 1)} of store-days within 1%`
-                      : validationComparisonReason(summaryMetric)
-                  }
+                  value={formatPercent(summaryMetric.accuracyPct, 3)}
+                  meta={`${formatPercent(
+                    summaryMetric.withinOnePctSalesStoreDayPct,
+                    1,
+                  )} of store-days within 1%`}
                 />
               </div>
 
@@ -877,8 +822,12 @@ export default function DataValidationDashboard() {
                       <tbody>
                         {months.map((month) => {
                           const metric = metricFor(month, selectedDataset);
-                          const originalSales =
-                            validationSalesPresentation(metric).originalValue;
+                          const adjustedSales = month.reference.available
+                            ? metric.adjustedSalesCents
+                            : metric.historicalAdjustedSalesCents;
+                          const originalSales = month.reference.available
+                            ? metric.originalSalesCents
+                            : metric.historicalOriginalSalesCents;
                           return (
                             <tr key={month.month}>
                               <td className={styles.monthCell}>
@@ -896,42 +845,36 @@ export default function DataValidationDashboard() {
                                 </span>
                               </td>
                               <td className={styles.numberCell}>
-                                <RustyValidationSalesValue
-                                  metric={metric}
-                                  captionClassName={styles.subValue}
-                                />
+                                {formatMoney(adjustedSales)}
+                                <span className={styles.subValue}>
+                                  {month.reference.available
+                                    ? `${formatInteger(
+                                        metric.comparableStoreDays,
+                                      )} matched days`
+                                    : `${formatInteger(
+                                        metric.historicalStoreDays,
+                                      )} source days`}
+                                </span>
                               </td>
                               <td className={styles.numberCell}>
                                 <Badge
                                   bg={differenceVariant(metric.differencePct)}
                                   className={styles.readableMetricBadge}
                                 >
-                                  {validationComparisonText(
-                                    metric,
-                                    metric.differenceCents,
-                                    "money",
-                                  )}
+                                  {formatMoney(metric.differenceCents)}
                                 </Badge>
-                                {metric.differencePct !== null ? (
-                                  <span className={styles.subValue}>
-                                    {validationComparisonText(
-                                      metric,
-                                      metric.differencePct,
-                                      "percent",
-                                    )}
-                                  </span>
-                                ) : null}
+                                <span className={styles.subValue}>
+                                  {formatPercent(metric.differencePct, 3)}
+                                </span>
                               </td>
                               <td className={styles.numberCell}>
-                                {validationComparisonText(
-                                  metric,
-                                  metric.accuracyPct,
-                                  "percent",
-                                )}
+                                {formatPercent(metric.accuracyPct, 3)}
                                 <span className={styles.subValue}>
-                                  {metric.availability === "complete"
-                                    ? `${validationComparisonText(metric, metric.withinOnePctSalesStoreDayPct, "percent", 1)} within 1%`
-                                    : validationComparisonReason(metric)}
+                                  {formatPercent(
+                                    metric.withinOnePctSalesStoreDayPct,
+                                    1,
+                                  )}{" "}
+                                  within 1%
                                 </span>
                               </td>
                               <td className={styles.numberCell}>
@@ -949,7 +892,7 @@ export default function DataValidationDashboard() {
                               {showTechnicalColumns ? (
                                 <>
                                   <td className={styles.numberCell}>
-                                    {originalSales}
+                                    {formatMoney(originalSales)}
                                     <span className={styles.subValue}>
                                       {formatInteger(
                                         metric.historicalStoreDays,
@@ -958,7 +901,7 @@ export default function DataValidationDashboard() {
                                     </span>
                                   </td>
                                   <td className={styles.numberCell}>
-                                    {validationHistoricalRows(metric)}
+                                    {formatInteger(metric.historicalRows)}
                                   </td>
                                 </>
                               ) : null}

@@ -296,7 +296,7 @@ test("returns the five newest business days with adjusted daily metrics", () => 
   assert.equal(report.days[0].stores[0].checks.rowDifference, 0);
 });
 
-test("a missing Plum store-day lowers coverage without inventing a sales loss", () => {
+test("a genuine missing Plum store-day still penalizes accuracy and coverage", () => {
   const report = buildResponse(
     [
       {
@@ -345,7 +345,6 @@ test("a missing Plum store-day lowers coverage without inventing a sales loss", 
         differenceCents: -2_000,
         historicalRows: 8,
         rowDifference: -2,
-        sourcePresent: true,
         covered: true,
       },
       items: {
@@ -353,7 +352,6 @@ test("a missing Plum store-day lowers coverage without inventing a sales loss", 
         differenceCents: -2_000,
         historicalRows: 8,
         rowDifference: -2,
-        sourcePresent: true,
         covered: true,
       },
     },
@@ -363,19 +361,17 @@ test("a missing Plum store-day lowers coverage without inventing a sales loss", 
       referenceSalesCents: 4_000,
       referenceTransactions: 4,
       checks: {
-        adjustedSalesCents: null,
-        differenceCents: null,
-        historicalRows: null,
-        rowDifference: null,
-        sourcePresent: false,
+        adjustedSalesCents: 0,
+        differenceCents: -4_000,
+        historicalRows: 0,
+        rowDifference: -4,
         covered: false,
       },
       items: {
-        adjustedSalesCents: null,
-        differenceCents: null,
-        historicalRows: null,
-        rowDifference: null,
-        sourcePresent: false,
+        adjustedSalesCents: 0,
+        differenceCents: -4_000,
+        historicalRows: 0,
+        rowDifference: -4,
         covered: false,
       },
     },
@@ -383,382 +379,12 @@ test("a missing Plum store-day lowers coverage without inventing a sales loss", 
   assert.equal(report.summary.referenceSalesCents, 14_000);
   assert.equal(report.summary.checks.coveragePct, 50);
   assert.equal(report.summary.items.coveragePct, 50);
-  for (const period of [
-    report.days[0],
-    report.months.at(-1)!,
-    report.summary,
-  ]) {
-    for (const dataset of ["checks", "items"] as const) {
-      const metric = period[dataset];
-      assert.equal(metric.availability, "partial");
-      assert.equal(metric.adjustedSalesCents, 8_000);
-      assert.equal(metric.expectedStoreDays, 2);
-      assert.equal(metric.comparableStoreDays, 1);
-      assert.equal(metric.missingStoreDays, 1);
-      assert.equal(metric.differenceCents, null);
-      assert.equal(metric.differencePct, null);
-      assert.equal(metric.accuracyPct, null);
-      assert.equal(metric.exactSalesStoreDayPct, null);
-      assert.equal(metric.withinOnePctSalesStoreDayPct, null);
-    }
-  }
-});
-
-type SourceStoreDay = Parameters<typeof buildResponse>[0][number];
-type ReferenceStoreDay = Parameters<typeof buildResponse>[1][number];
-
-function sourceDay(overrides: Partial<SourceStoreDay> = {}): SourceStoreDay {
-  return {
-    storeId: "0001",
-    businessDate: "2026-11-10",
-    checkCount: 10,
-    checkSalesCents: 10_000,
-    itemRows: 20,
-    itemCheckCount: 10,
-    itemSalesCents: 10_000,
-    reconciledItemSalesCents: 10_000,
-    excludedGiftCardCents: 0,
-    excludedDispatchTipCents: 0,
-    materializedAt: "2026-11-11 14:00:00.000",
-    ...overrides,
-  };
-}
-
-function referenceDay(
-  overrides: Partial<ReferenceStoreDay> = {},
-): ReferenceStoreDay {
-  return {
-    storeId: "0001",
-    storeName: "Test Store",
-    businessDate: "2026-11-10",
-    transactions: 10,
-    salesCents: 10_000,
-    source: "plum_pos",
-    ...overrides,
-  };
-}
-
-test("no Silver facts means unavailable sales at every comparison level", () => {
-  const report = buildResponse([], [referenceDay()], "2026-11-10");
-  for (const period of [
-    report.days[0],
-    report.months.at(-1)!,
-    report.summary,
-  ]) {
-    for (const dataset of ["checks", "items"] as const) {
-      const metric = period[dataset];
-      assert.equal(metric.availability, "unavailable");
-      assert.equal(metric.expectedStoreDays, 1);
-      assert.equal(metric.missingStoreDays, 1);
-      assert.equal(metric.coveragePct, 0);
-      assert.equal(metric.originalSalesCents, null);
-      assert.equal(metric.adjustedSalesCents, null);
-      assert.equal(metric.differenceCents, null);
-      assert.equal(metric.differencePct, null);
-      assert.equal(metric.accuracyPct, null);
-    }
-  }
-  assert.deepEqual(report.freshness, {
-    targetThroughDate: "2026-11-10",
-    materializedThroughDate: null,
-    stale: true,
-    missingStoreDays: 1,
-  });
-});
-
-test("observed zero sales stay zero and are distinct from missing facts", () => {
-  const report = buildResponse(
-    [
-      sourceDay({
-        checkSalesCents: 0,
-        itemSalesCents: 0,
-        reconciledItemSalesCents: 0,
-      }),
-    ],
-    [referenceDay({ salesCents: 0 })],
-    "2026-11-10",
+  assert.ok(
+    Math.abs((report.summary.checks.accuracyPct ?? 0) - 57.142857142857146) <
+      1e-9,
   );
-  for (const dataset of ["checks", "items"] as const) {
-    const metric = report.days[0][dataset];
-    assert.equal(metric.availability, "complete");
-    assert.equal(metric.adjustedSalesCents, 0);
-    assert.equal(metric.differenceCents, 0);
-    assert.equal(metric.coveragePct, 100);
-    assert.equal(report.days[0].stores[0][dataset].sourcePresent, true);
-    assert.equal(report.days[0].stores[0][dataset].adjustedSalesCents, 0);
-  }
-  assert.equal(report.freshness.stale, false);
-});
-
-test("one dataset's aggregate row does not fabricate the other's missing facts", () => {
-  const report = buildResponse(
-    [
-      sourceDay({
-        itemRows: 0,
-        itemCheckCount: 0,
-        itemSalesCents: 0,
-        reconciledItemSalesCents: 0,
-      }),
-    ],
-    [referenceDay()],
-    "2026-11-10",
+  assert.ok(
+    Math.abs((report.summary.items.accuracyPct ?? 0) - 57.142857142857146) <
+      1e-9,
   );
-  assert.equal(report.days[0].checks.availability, "complete");
-  assert.equal(report.days[0].checks.accuracyPct, 100);
-  assert.equal(report.days[0].items.availability, "unavailable");
-  assert.equal(report.days[0].items.adjustedSalesCents, null);
-  assert.equal(report.days[0].stores[0].items.sourcePresent, false);
-  assert.equal(report.days[0].stores[0].items.historicalRows, null);
-  assert.equal(report.freshness.stale, true);
-  assert.equal(report.freshness.missingStoreDays, 1);
-});
-
-test("historical source totals remain available without an independent reference", () => {
-  const report = buildResponse([sourceDay()], [], "2026-11-10");
-  const month = report.months.at(-1)!;
-  for (const dataset of ["checks", "items"] as const) {
-    assert.equal(month[dataset].availability, "no_reference");
-    assert.equal(month[dataset].historicalAdjustedSalesCents, 10_000);
-    assert.equal(month[dataset].adjustedSalesCents, null);
-    assert.equal(month[dataset].differenceCents, null);
-    assert.equal(month[dataset].accuracyPct, null);
-  }
-  assert.equal(report.freshness.stale, false);
-});
-
-test("freshness retains the last complete date when all five recent dates are missing", () => {
-  const dates = [
-    "2026-11-02",
-    "2026-11-06",
-    "2026-11-07",
-    "2026-11-08",
-    "2026-11-09",
-    "2026-11-10",
-  ];
-  const report = buildResponse(
-    [
-      sourceDay({
-        businessDate: dates[0],
-        materializedAt: "2026-11-03 14:00:00.000",
-      }),
-    ],
-    dates.map((businessDate) => referenceDay({ businessDate })),
-    "2026-11-10",
-  );
-  assert.deepEqual(report.freshness, {
-    targetThroughDate: "2026-11-10",
-    materializedThroughDate: "2026-11-02",
-    stale: true,
-    missingStoreDays: 5,
-  });
-  assert.equal(report.materializedAtUtc, "2026-11-03T14:00:00.000Z");
-});
-
-test("a current store cannot hide another missing store on the same date", () => {
-  const report = buildResponse(
-    [sourceDay({ businessDate: "2026-11-09" }), sourceDay()],
-    [
-      referenceDay({ businessDate: "2026-11-09" }),
-      referenceDay(),
-      referenceDay({ storeId: "0002" }),
-    ],
-    "2026-11-10",
-  );
-  assert.equal(report.range.historicalLastDate, "2026-11-10");
-  assert.equal(report.freshness.materializedThroughDate, "2026-11-09");
-  assert.equal(report.freshness.missingStoreDays, 1);
-  assert.equal(report.freshness.stale, true);
-});
-
-test("a complete newest date cannot hide an earlier gap in the recent window", () => {
-  const report = buildResponse(
-    [sourceDay()],
-    [referenceDay({ businessDate: "2026-11-09" }), referenceDay()],
-    "2026-11-10",
-  );
-  assert.equal(report.freshness.materializedThroughDate, "2026-11-10");
-  assert.equal(report.freshness.missingStoreDays, 1);
-  assert.equal(report.freshness.stale, true);
-});
-
-test("older historical gaps affect period completeness but not current freshness", () => {
-  const currentDates = [
-    "2026-11-06",
-    "2026-11-07",
-    "2026-11-08",
-    "2026-11-09",
-    "2026-11-10",
-  ];
-  const report = buildResponse(
-    currentDates.map((businessDate) => sourceDay({ businessDate })),
-    ["2026-11-01", ...currentDates].map((businessDate) =>
-      referenceDay({ businessDate }),
-    ),
-    "2026-11-10",
-  );
-  assert.equal(report.freshness.stale, false);
-  assert.equal(report.freshness.missingStoreDays, 0);
-  assert.equal(report.summary.checks.availability, "partial");
-  assert.equal(report.summary.checks.adjustedSalesCents, 50_000);
-  assert.equal(report.summary.checks.accuracyPct, null);
-});
-
-test("freshness discloses reference lag even when every available comparison matches", () => {
-  const report = buildResponse([sourceDay()], [referenceDay()], "2026-11-11");
-  assert.equal(report.days[0].checks.availability, "complete");
-  assert.equal(report.freshness.materializedThroughDate, "2026-11-10");
-  assert.equal(report.freshness.targetThroughDate, "2026-11-11");
-  assert.equal(report.freshness.stale, true);
-});
-
-test("refresh replaces missing cached values after materialization recovers", async (t) => {
-  const { getRustyDataValidation } = isolatedValidationService(
-    t,
-    async (_sql, options) =>
-      options.cacheTtlSeconds === 0 ? cachedAthenaRow(10000) : [],
-  );
-  const initial = await getRustyDataValidation();
-  assert.equal(initial.summary.checks.availability, "unavailable");
-  assert.equal(initial.summary.checks.adjustedSalesCents, null);
-  assert.equal(initial.freshness.stale, true);
-  const refreshed = await getRustyDataValidation({ refresh: true });
-  assert.equal(refreshed.summary.checks.availability, "complete");
-  assert.equal(refreshed.summary.checks.adjustedSalesCents, 10000);
-  assert.equal(refreshed.summary.checks.accuracyPct, 100);
-  assert.equal(refreshed.freshness.stale, false);
-});
-
-test("inactive reference rows do not mark an otherwise covered historical period incomplete", () => {
-  const report = buildResponse(
-    [sourceDay()],
-    [
-      referenceDay(),
-      referenceDay({ storeId: "0002", salesCents: 0, transactions: 0 }),
-    ],
-    "2026-11-10",
-  );
-  for (const period of [
-    report.days[0],
-    report.months.at(-1)!,
-    report.summary,
-  ]) {
-    for (const dataset of ["checks", "items"] as const) {
-      const metric = period[dataset];
-      assert.equal(metric.availability, "complete");
-      assert.equal(metric.expectedStoreDays, 1);
-      assert.equal(metric.coveredPositiveStoreDays, 1);
-      assert.equal(metric.missingStoreDays, 0);
-      assert.equal(metric.coveragePct, 100);
-      assert.equal(metric.adjustedSalesCents, 10_000);
-      assert.equal(metric.differenceCents, 0);
-      assert.equal(metric.accuracyPct, 100);
-    }
-  }
-  assert.equal(report.days[0].reference.storeDays, 2);
-  assert.equal(report.days[0].stores[1].checks.adjustedSalesCents, null);
-  assert.equal(report.freshness.materializedThroughDate, "2026-11-10");
-  assert.equal(report.freshness.missingStoreDays, 0);
-  assert.equal(report.freshness.stale, false);
-});
-
-test("extra source rows on inactive references cannot cover a missing active store", () => {
-  const report = buildResponse(
-    [sourceDay({ storeId: "0002" })],
-    [
-      referenceDay(),
-      referenceDay({ storeId: "0002", salesCents: 0, transactions: 0 }),
-    ],
-    "2026-11-10",
-  );
-  for (const dataset of ["checks", "items"] as const) {
-    const metric = report.days[0][dataset];
-    assert.equal(metric.availability, "partial");
-    assert.equal(metric.comparableStoreDays, 1);
-    assert.equal(metric.expectedStoreDays, 1);
-    assert.equal(metric.coveredPositiveStoreDays, 0);
-    assert.equal(metric.missingStoreDays, 1);
-    assert.equal(metric.coveragePct, 0);
-    assert.equal(metric.adjustedSalesCents, 10_000);
-    assert.equal(metric.differenceCents, null);
-    assert.equal(metric.accuracyPct, null);
-  }
-  assert.equal(report.freshness.materializedThroughDate, null);
-  assert.equal(report.freshness.stale, true);
-  assert.equal(report.freshness.missingStoreDays, 1);
-});
-
-test("unexpected observed activity on a zero reference remains in the comparison", () => {
-  const report = buildResponse(
-    [
-      sourceDay(),
-      sourceDay({
-        storeId: "0002",
-        checkSalesCents: 500,
-        itemSalesCents: 500,
-        reconciledItemSalesCents: 500,
-      }),
-    ],
-    [
-      referenceDay(),
-      referenceDay({ storeId: "0002", salesCents: 0, transactions: 0 }),
-    ],
-    "2026-11-10",
-  );
-  for (const dataset of ["checks", "items"] as const) {
-    const metric = report.days[0][dataset];
-    assert.equal(metric.availability, "complete");
-    assert.equal(metric.comparableStoreDays, 2);
-    assert.equal(metric.expectedStoreDays, 1);
-    assert.equal(metric.coveredPositiveStoreDays, 1);
-    assert.equal(metric.missingStoreDays, 0);
-    assert.equal(metric.coveragePct, 100);
-    assert.equal(metric.adjustedSalesCents, 10_500);
-    assert.equal(metric.differenceCents, 500);
-    assert.equal(metric.accuracyPct, 95);
-  }
-  assert.equal(report.days[0].stores[1].checks.differenceCents, 500);
-});
-
-test("zero expected activity does not invent source zero or a missing-data incident", () => {
-  const report = buildResponse(
-    [],
-    [referenceDay({ salesCents: 0, transactions: 0 })],
-    "2026-11-10",
-  );
-  for (const dataset of ["checks", "items"] as const) {
-    const metric = report.days[0][dataset];
-    assert.equal(metric.availability, "unavailable");
-    assert.equal(metric.expectedStoreDays, 0);
-    assert.equal(metric.missingStoreDays, 0);
-    assert.equal(metric.coveragePct, null);
-    assert.equal(metric.adjustedSalesCents, null);
-    assert.equal(metric.differenceCents, null);
-  }
-  assert.equal(report.freshness.materializedThroughDate, "2026-11-10");
-  assert.equal(report.freshness.missingStoreDays, 0);
-  assert.equal(report.freshness.stale, false);
-  assert.equal(report.materializedAtUtc, null);
-});
-
-test("genuine observed zero stays available even when no reference activity is expected", () => {
-  const report = buildResponse(
-    [
-      sourceDay({
-        checkSalesCents: 0,
-        itemSalesCents: 0,
-        reconciledItemSalesCents: 0,
-      }),
-    ],
-    [referenceDay({ salesCents: 0, transactions: 0 })],
-    "2026-11-10",
-  );
-  for (const dataset of ["checks", "items"] as const) {
-    const metric = report.days[0][dataset];
-    assert.equal(metric.availability, "complete");
-    assert.equal(metric.expectedStoreDays, 0);
-    assert.equal(metric.missingStoreDays, 0);
-    assert.equal(metric.adjustedSalesCents, 0);
-    assert.equal(metric.differenceCents, 0);
-    assert.equal(report.days[0].stores[0][dataset].sourcePresent, true);
-  }
 });

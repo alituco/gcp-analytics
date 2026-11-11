@@ -5,9 +5,6 @@ import type {
 } from "../../dataQuality/types";
 
 export type ValidationMetric = {
-  availability: "complete" | "partial" | "unavailable" | "no_reference";
-  expectedStoreDays: number;
-  missingStoreDays: number;
   historicalStoreDays: number;
   historicalRows: number;
   historicalOriginalSalesCents: number;
@@ -49,11 +46,10 @@ export type DataValidationDay = {
 };
 
 export type DataValidationStoreMetric = {
-  sourcePresent: boolean;
-  adjustedSalesCents: number | null;
-  differenceCents: number | null;
-  historicalRows: number | null;
-  rowDifference: number | null;
+  adjustedSalesCents: number;
+  differenceCents: number;
+  historicalRows: number;
+  rowDifference: number;
   covered: boolean;
 };
 
@@ -70,12 +66,6 @@ export type RustyDataValidationResponse = {
   brandKey: "rusty_taco";
   generatedAtUtc: string;
   materializedAtUtc: string | null;
-  freshness: {
-    targetThroughDate: string;
-    materializedThroughDate: string | null;
-    stale: boolean;
-    missingStoreDays: number;
-  };
   comparisonScope: {
     includedSources: string[];
     excluded: {

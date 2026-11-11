@@ -40,23 +40,21 @@ required. The existing item table needs one additional nullable string column,
 
 ### Native acceptance evidence — November 11, 2026
 
-Acceptance used isolated Iceberg copies and a temporary report view. No
+Native acceptance used isolated Iceberg copies. No
 production table, Lambda, schedule, IAM policy or application was changed.
 
-| Check                                                               | Result                                                                                                |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Reproduce deployed item MERGE planner failure                       | Failed before scanning, matching the daily incident                                                   |
-| Repaired normal rolling-window plan, October 7–November 11          | Succeeded in 99.9 seconds, zero bytes scanned                                                         |
-| November 3–10 source preflight                                      | 109,325 rows preserved; unique normalized keys; complete receipt snapshots                            |
-| Eight-day check refresh and verification                            | 21,197 checks; every persisted core field matches the existing current check fact                     |
-| Independent store/date check comparison                             | All 167 store-days match source counts, unique keys and sales                                         |
-| Eight-day item refresh and verification                             | 109,325 items; exact keys, counts, sales and quantity of 147,232                                      |
-| Aggregate publication and verification                              | All eight validation flags pass across 167 store-days                                                 |
-| November 3 enrichment                                               | 7,234 linked, 5,933 standalone, one unknown; core checksum unchanged                                  |
-| Repeat core refresh over existing enriched rows                     | Exact parent-context and snapshot checksum preserved                                                  |
-| Seven-day enrichment, November 4–10                                 | 96,157 rows; 83.6 seconds; core checksum and freshness unchanged                                      |
-| Actual API with recovered test aggregate and current POS references | Latest coverage advances November 2 → November 10; recent missing store-days 104 → zero               |
-| Browser acceptance                                                  | Missing, partial, historical, recovered, genuine-zero difference, and store-breakdown states verified |
+| Check                                                      | Result                                                                            |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Reproduce deployed item MERGE planner failure              | Failed before scanning, matching the daily incident                               |
+| Repaired normal rolling-window plan, October 7–November 11 | Succeeded in 99.9 seconds, zero bytes scanned                                     |
+| November 3–10 source preflight                             | 109,325 rows preserved; unique normalized keys; complete receipt snapshots        |
+| Eight-day check refresh and verification                   | 21,197 checks; every persisted core field matches the existing current check fact |
+| Independent store/date check comparison                    | All 167 store-days match source counts, unique keys and sales                     |
+| Eight-day item refresh and verification                    | 109,325 items; exact keys, counts, sales and quantity of 147,232                  |
+| Aggregate publication and verification                     | All eight validation flags pass across 167 store-days                             |
+| November 3 enrichment                                      | 7,234 linked, 5,933 standalone, one unknown; core checksum unchanged              |
+| Repeat core refresh over existing enriched rows            | Exact parent-context and snapshot checksum preserved                              |
+| Seven-day enrichment, November 4–10                        | 96,157 rows; 83.6 seconds; core checksum and freshness unchanged                  |
 
 Key query IDs are `dc782e13-cec0-44c5-919a-152547bd7078` (eight-day item
 MERGE), `3ed3ffb5-d7d1-45a2-b4f3-90bc1d768d4f` (item validation),
@@ -82,12 +80,13 @@ Recovered data still has actual POS comparison differences: November 9 is
 $720.00 below POS and November 10 is $1,528.60 below POS. The recovered checks
 match their incoming source; this repair does not invent records or alter
 amounts to force those independent systems to agree. Historical item coverage
-gaps also remain separately visible. The production page will retain its old
-state until the application releases and data recovery are approved and run.
+gaps also remain. The existing application reads the v1 aggregate and will pick
+up refreshed data after its caches refresh or expire. The acceptance evidence
+covers the materializer; no frontend or backend changes or application
+deployment are included.
 
-All 94 targeted tests pass (23 backend, 10 frontend and 61 materializer),
-along with application typechecks, Python compilation, shell syntax and workflow
-format/syntax checks. Final review added best-effort cancellation after polling
+All 61 materializer tests pass, along with Python compilation, shell syntax and
+workflow format/syntax checks. Final review added best-effort cancellation after polling
 errors; `query_cancellation_requested` and `query_cancellation_failed` distinguish
 successful cancellation requests from cleanup failures without hiding the
 original error. The three temporary Iceberg tables, report view and all 108
@@ -101,32 +100,24 @@ Production rollout and backfills require the approval described in
 1. Record the current deployed code hash and Iceberg snapshots; rerun the schema
    inspection. The November 11 inspection found only `item_context_snapshot_id`
    missing. Preserve the deployed v1 aggregate and existing configuration.
-2. Release the additive backend availability/freshness contract first through
-   the normal feature → `dev` → `prod` process. Confirm CI passes and verify the
-   authenticated `GET /api/admin/data-validation/rusty?refresh=true` response.
-3. Release the frontend presentation changes in a second application release.
-   The current compose deployment starts all services together, so image build
-   order alone does not guarantee backend readiness. CI includes
-   `npm run test:data-validation` for the new presentation contract.
-4. Apply the single nullable item column, then use `deploy-code.sh` with the
+2. Apply the single nullable item column, then use `deploy-code.sh` with the
    freshly reviewed `EXPECTED_CODE_SHA256`. Do not substitute `deploy.sh`, which
    targets the separate desired-v2 setup.
-5. Run the tested November 3–10 recovery range without overlapping scheduled
+3. Run the tested November 3–10 recovery range without overlapping scheduled
    work. Require every source, fact and aggregate gate to pass; inspect the
    actual Lambda duration and optional-work status. Reassess the missing-date
    range if rollout occurs after November 11.
-6. Enrich recovery dates in explicit batches of at most seven inclusive dates.
+4. Enrich recovery dates in explicit batches of at most seven inclusive dates.
    Confirm core fingerprints remain unchanged. Check the normal rolling refresh
    separately; previously enriched rows without the new snapshot ID become
    unknown when first refreshed and need enrichment after that initialization.
    Incremental runs automatically attempt the latest seven completed dates;
    older corrected dates need explicit enrichment.
-7. Refresh the authenticated application's cache and verify current dates,
-   coverage, nonzero observed sales and the remaining genuine comparisons on
-   the serving page. Check the next normal refresh's publication and runtime.
+5. Refresh the existing application's caches or allow cached results to expire,
+   then verify the serving page reads the updated v1 aggregate and shows the
+   recovered dates and remaining genuine comparisons. No application release
+   is required. Check the next normal refresh's publication and runtime.
 
-Keep exact previous application image digests. If both application releases
-must be reverted, revert the frontend before reverting the backend contract.
 The previous Lambda writer is known to reproduce the planner failure; prefer
 forward correction as described below.
 
@@ -225,7 +216,7 @@ are required. All writes remain in the existing materialized item Iceberg
 table and its existing S3 prefix. The scheduled writer **never auto-migrates**
 schema; it fails before refreshing checks if context columns are missing.
 
-Apply the nullable schema before deploying the writer or the new CSV reader:
+Apply the nullable schema before deploying the repaired writer:
 
 ```bash
 AWS_PROFILE=dev python3 migrate-context-schema.py
@@ -240,9 +231,9 @@ the existing Iceberg table, AWS account `377790490017`, and region `us-west-1`.
 Existing compatible columns are a no-op; unexpected types fail closed. The
 code-only deploy requires the reviewed deployed hash, an Active/Successful
 Lambda, and a ready item schema before mutation. It preserves the deployed
-aggregate target, roles, environment, timeout, and schedule. Old readers continue to work with the additive schema.
-New readers can deploy immediately after the columns exist: unpopulated fields
-display Unknown while valid financial totals remain available.
+aggregate target, roles, environment, timeout, and schedule. Existing readers
+continue to work with the additive schema; no reader deployment is part of this
+repair.
 
 Run enrichment only after a validated core refresh has initialized the snapshot
 ID for the requested dates. Old rows with a null snapshot ID are intentionally
@@ -487,7 +478,8 @@ watching the existing Lambda Errors metric for any failed invocation. It adds
 no SNS subscriptions, email actions or runtime IAM permissions. Missing
 invocations are not considered errors by this alarm; check the aggregate's
 `materialized_at` for freshness. Lambda failure logs and alarm state are the
-operational review surfaces; application cache/UI deployment is separate.
+operational review surfaces. Application caches may delay visibility after a
+successful refresh; no application deployment is part of this repair.
 
 Before production mutation, record the current Iceberg snapshot IDs and keep
 the deployment ZIP backup. Raw/Bronze input packets remain unchanged and can
@@ -499,15 +491,14 @@ collision and obsolete rows. Prefer correcting forward with the saved source
 and preservation checks; any data restore must retain a matching code/data
 contract and the existing production aggregate version.
 
-After successful publication, an authenticated request to
-`GET /api/admin/data-validation/rusty?refresh=true` refreshes the application's
-six-hour report cache and explicitly bypasses the separate Athena query cache.
-This is the existing UI Refresh action; it does not invoke ingestion. The
-backend refresh fix must be deployed separately from this Lambda package.
-Older application versions bypass only the outer cache and can continue
-showing pre-backfill results for the configured `ATHENA_CACHE_TTL_SECONDS`.
-Cache is per backend process, so verify the serving response and freshness if
-the deployment has multiple workers.
+After successful publication, the existing application reads the updated v1
+aggregate after cached results refresh or expire. Normal requests may use the
+report cache and the separate Athena query cache. Use the existing UI Refresh
+action (`GET /api/admin/data-validation/rusty?refresh=true`) or allow cached
+results to expire, then verify the serving response. Refresh does not invoke
+ingestion. Cache is per backend process, so verify the serving workers when
+applicable. This repair requires no backend or frontend deployment or
+cache-contract change.
 
 ## Application reader
 

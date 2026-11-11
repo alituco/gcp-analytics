@@ -68,17 +68,7 @@ type MonthBuilder = {
   items: MetricBuilder;
 };
 
-export type ValidationAvailability =
-  | "complete"
-  | "partial"
-  | "unavailable"
-  | "no_reference";
-
 export type ValidationMetric = {
-  availability: ValidationAvailability;
-  // Only reference rows with sales or transactions require source activity.
-  expectedStoreDays: number;
-  missingStoreDays: number;
   historicalStoreDays: number;
   historicalRows: number;
   historicalOriginalSalesCents: number;
@@ -120,11 +110,10 @@ export type RustyDataValidationDay = {
 };
 
 export type RustyDataValidationStoreMetric = {
-  adjustedSalesCents: number | null;
-  differenceCents: number | null;
-  historicalRows: number | null;
-  rowDifference: number | null;
-  sourcePresent: boolean;
+  adjustedSalesCents: number;
+  differenceCents: number;
+  historicalRows: number;
+  rowDifference: number;
   covered: boolean;
 };
 
@@ -141,12 +130,6 @@ export type RustyDataValidationResponse = {
   brandKey: typeof BRAND_KEY;
   generatedAtUtc: string;
   materializedAtUtc: string | null;
-  freshness: {
-    targetThroughDate: string;
-    materializedThroughDate: string | null;
-    stale: boolean;
-    missingStoreDays: number;
-  };
   comparisonScope: {
     includedSources: RustyDataValidationComparisonSource[];
     excluded: {
@@ -228,10 +211,6 @@ function normalizedStoreId(value: unknown): string {
 
 function storeDayKey(storeId: string, businessDate: string): string {
   return `${storeId}|${businessDate}`;
-}
-
-function referenceHasActivity(reference: NeonStoreDay): boolean {
-  return reference.salesCents !== 0 || reference.transactions !== 0;
 }
 
 function emptyMetric(): MetricBuilder {
@@ -337,26 +316,10 @@ function toValidationMetric(
   reference: MonthBuilder["reference"],
 ): ValidationMetric {
   const hasReference = reference.storeDays > 0;
-  const hasSource = metric.comparableStoreDays > 0;
-  const missingStoreDays = Math.max(
-    0,
-    reference.positiveStoreDays - metric.coveredPositiveStoreDays,
-  );
-  const availability: ValidationAvailability = !hasReference
-    ? "no_reference"
-    : !hasSource
-      ? "unavailable"
-      : missingStoreDays > 0
-        ? "partial"
-        : "complete";
-  const complete = availability === "complete";
-  const differenceCents = complete
+  const differenceCents = hasReference
     ? metric.adjustedSalesCents - reference.netSalesCents
     : null;
   return {
-    availability,
-    expectedStoreDays: reference.positiveStoreDays,
-    missingStoreDays,
     historicalStoreDays: metric.historicalStoreDays,
     historicalRows: metric.historicalRows,
     historicalOriginalSalesCents: metric.historicalOriginalSalesCents,
@@ -368,24 +331,23 @@ function toValidationMetric(
       reference.positiveStoreDays,
     ),
     exactSalesStoreDays: metric.exactSalesStoreDays,
-    exactSalesStoreDayPct: complete
-      ? percentage(metric.exactSalesStoreDays, metric.comparableStoreDays)
-      : null,
+    exactSalesStoreDayPct: percentage(
+      metric.exactSalesStoreDays,
+      metric.comparableStoreDays,
+    ),
     withinOnePctSalesStoreDays: metric.withinOnePctSalesStoreDays,
-    withinOnePctSalesStoreDayPct: complete
-      ? percentage(
-          metric.withinOnePctSalesStoreDays,
-          metric.comparableStoreDays,
-        )
-      : null,
-    originalSalesCents: hasSource ? metric.originalSalesCents : null,
-    adjustedSalesCents: hasSource ? metric.adjustedSalesCents : null,
+    withinOnePctSalesStoreDayPct: percentage(
+      metric.withinOnePctSalesStoreDays,
+      metric.comparableStoreDays,
+    ),
+    originalSalesCents: hasReference ? metric.originalSalesCents : null,
+    adjustedSalesCents: hasReference ? metric.adjustedSalesCents : null,
     differenceCents,
     differencePct:
       differenceCents === null
         ? null
         : percentage(differenceCents, reference.netSalesCents),
-    accuracyPct: complete
+    accuracyPct: hasReference
       ? accuracy(metric.adjustedSalesCents, reference.netSalesCents)
       : null,
   };
@@ -583,7 +545,8 @@ function addReferenceComparison(
   reference: NeonStoreDay,
   historical: AthenaStoreDay | undefined,
 ) {
-  const positiveReference = referenceHasActivity(reference);
+  const positiveReference =
+    reference.salesCents !== 0 || reference.transactions !== 0;
   period.reference.storeDays += 1;
   period.reference.positiveStoreDays += positiveReference ? 1 : 0;
   period.reference.netSalesCents += reference.salesCents;
@@ -633,33 +596,23 @@ function storeMetric(
   const excluded = historical
     ? historical.excludedGiftCardCents + historical.excludedDispatchTipCents
     : 0;
-  const sourceRows = historical
+  const historicalRows = historical
     ? mode === "checks"
       ? historical.checkCount
       : historical.itemCheckCount
     : 0;
-  // An aggregate can exist solely because the other dataset has facts. Its
-  // presence must not turn absent check/item facts into an observed zero.
-  const sourcePresent = sourceRows > 0;
-  const historicalRows = sourcePresent ? sourceRows : null;
-  const adjustedSalesCents =
-    sourcePresent && historical
-      ? mode === "checks"
-        ? historical.checkSalesCents - excluded
-        : historical.reconciledItemSalesCents - excluded
-      : null;
+  const adjustedSalesCents = historical
+    ? mode === "checks"
+      ? historical.checkSalesCents - excluded
+      : historical.reconciledItemSalesCents - excluded
+    : 0;
 
   return {
     adjustedSalesCents,
-    differenceCents:
-      adjustedSalesCents === null
-        ? null
-        : adjustedSalesCents - reference.salesCents,
+    differenceCents: adjustedSalesCents - reference.salesCents,
     historicalRows,
-    rowDifference:
-      historicalRows === null ? null : historicalRows - reference.transactions,
-    sourcePresent,
-    covered: sourcePresent,
+    rowDifference: historicalRows - reference.transactions,
+    covered: historicalRows > 0,
   };
 }
 
@@ -711,7 +664,6 @@ export function buildResponse(
     ]),
   );
   const athenaByStoreDay = new Map<string, AthenaStoreDay>();
-  const completeComparisonDates = new Map<string, boolean>();
 
   for (const row of athenaRows) {
     athenaByStoreDay.set(storeDayKey(row.storeId, row.businessDate), row);
@@ -726,16 +678,6 @@ export function buildResponse(
     if (!month) continue;
     const historical = athenaByStoreDay.get(
       storeDayKey(reference.storeId, reference.businessDate),
-    );
-    completeComparisonDates.set(
-      reference.businessDate,
-      (completeComparisonDates.get(reference.businessDate) ?? true) &&
-        Boolean(
-          !referenceHasActivity(reference) ||
-          (historical &&
-            historical.checkCount > 0 &&
-            historical.itemCheckCount > 0),
-        ),
     );
     addReferenceComparison(month, reference, historical);
     const day = days.get(reference.businessDate);
@@ -784,41 +726,11 @@ export function buildResponse(
   const materializedRange = dateRange(
     athenaRows.map((row) => row.materializedAt),
   );
-  // Judge freshness against the same recent comparison window shown in the UI.
-  // A single current store must not hide missing stores or gaps on other dates;
-  // old historical gaps remain visible in period coverage instead.
-  const missingRecentStoreDays = outputDays.reduce(
-    (sum, day) =>
-      sum +
-      day.stores.filter(
-        (store) =>
-          (store.referenceSalesCents !== 0 ||
-            store.referenceTransactions !== 0) &&
-          (!store.checks.sourcePresent || !store.items.sourcePresent),
-      ).length,
-    0,
-  );
-  const materializedThroughDate =
-    [...completeComparisonDates]
-      .filter(([, complete]) => complete)
-      .map(([businessDate]) => businessDate)
-      .sort()
-      .at(-1) ?? null;
 
   return {
     brandKey: BRAND_KEY,
     generatedAtUtc: new Date().toISOString(),
     materializedAtUtc: athenaUtcTimestamp(materializedRange.lastDate),
-    freshness: {
-      targetThroughDate: endDate,
-      materializedThroughDate,
-      stale:
-        outputDays.length > 0 &&
-        (missingRecentStoreDays > 0 ||
-          materializedThroughDate === null ||
-          materializedThroughDate < endDate),
-      missingStoreDays: missingRecentStoreDays,
-    },
     comparisonScope: {
       includedSources: [...COMPARISON_SOURCE_SYSTEMS],
       excluded: excludedComparisonScope(excludedRows),
