@@ -44,6 +44,7 @@ const Page = () => {
   const [challenge, setChallenge] = useState<PasswordChallenge | null>(null);
   const [challengeExpired, setChallengeExpired] = useState(false);
   const [requiresFreshSignIn, setRequiresFreshSignIn] = useState(false);
+  const [showLegacyLogin, setShowLegacyLogin] = useState(false);
 
   const [data, setData] = useState({
     email: "",
@@ -364,11 +365,13 @@ const Page = () => {
                           : "Welcome back"}
                   </h2>
                   <p>
-                    {challenge
-                      ? "Complete this step to continue"
-                      : reauth
-                        ? "Confirm access to your account"
-                        : "Sign in to access your account"}
+                    {challenge?.challenge === "EMAIL_OTP"
+                      ? `Enter the code sent to ${challenge.deliveryDestination || "your email"}.`
+                      : challenge?.challenge === "NEW_PASSWORD_REQUIRED"
+                        ? "Choose a password for your account"
+                        : reauth
+                          ? "Enter your password to continue"
+                          : "Enter your credentials to access your account"}
                   </p>
                 </div>
 
@@ -413,34 +416,7 @@ const Page = () => {
                 ) : null}
 
                 {authConfig?.cognitoEnabled && (
-                  <div className="d-grid gap-3 mb-3">
-                    {!challenge && !reauth && (
-                      <div>
-                        <div className="gcp-login-remember">
-                          <input
-                            id="remember-cognito-login"
-                            type="checkbox"
-                            className="form-check-input"
-                            checked={remember}
-                            onChange={(event) =>
-                              setRemember(event.target.checked)
-                            }
-                            disabled={loading}
-                            aria-describedby="remember-cognito-help"
-                          />
-                          <label htmlFor="remember-cognito-login">
-                            Remember me for 30 days
-                          </label>
-                        </div>
-                        <p
-                          id="remember-cognito-help"
-                          className="gcp-login-help-text mt-2 mb-0"
-                        >
-                          Stay signed in on this browser for up to 30 days.
-                          Signing out ends access on this browser.
-                        </p>
-                      </div>
-                    )}
+                  <div className="gcp-login-options">
                     {authConfig.nativePasswordEnabled ? (
                       <Form
                         onSubmit={
@@ -531,20 +507,29 @@ const Page = () => {
                                 </button>
                               </div>
                             </Form.Group>
-                            <p className="gcp-login-help-text mb-3">
-                              We&apos;ll email you a code after you enter your
-                              password.
-                            </p>
+                            {!reauth && (
+                              <div
+                                className="gcp-login-remember mb-4"
+                                title="Stay signed in on this browser for up to 30 days. Signing out ends access."
+                              >
+                                <input
+                                  id="remember-cognito-login"
+                                  type="checkbox"
+                                  className="form-check-input"
+                                  checked={remember}
+                                  onChange={(event) =>
+                                    setRemember(event.target.checked)
+                                  }
+                                  disabled={loading}
+                                />
+                                <label htmlFor="remember-cognito-login">
+                                  Remember me for 30 days
+                                </label>
+                              </div>
+                            )}
                           </>
                         ) : challenge.challenge === "EMAIL_OTP" ? (
                           <>
-                            <p className="gcp-login-help-text mt-0 mb-3">
-                              Enter the six-digit code sent
-                              {challenge.deliveryDestination
-                                ? ` to ${challenge.deliveryDestination}`
-                                : " to your email"}
-                              .
-                            </p>
                             <Form.Group
                               controlId="cognito-email-code"
                               className="mb-3"
@@ -553,11 +538,11 @@ const Page = () => {
                                 className="gcp-login-field-label"
                                 style={{ color: "#E9EFF7" }}
                               >
-                                Email verification code
+                                Verification code
                               </Form.Label>
                               <input
                                 id="cognito-email-code"
-                                className="gcp-login-input"
+                                className="gcp-login-input gcp-login-input--code"
                                 type="text"
                                 inputMode="numeric"
                                 autoComplete="one-time-code"
@@ -576,10 +561,6 @@ const Page = () => {
                           </>
                         ) : (
                           <>
-                            <p className="gcp-login-help-text mt-0 mb-3">
-                              Choose a new password to replace your temporary
-                              password.
-                            </p>
                             <Form.Group
                               controlId="cognito-new-password"
                               className="mb-3"
@@ -615,7 +596,7 @@ const Page = () => {
                                 className="gcp-login-field-label"
                                 style={{ color: "#E9EFF7" }}
                               >
-                                Confirm new password
+                                Confirm password
                               </Form.Label>
                               <input
                                 id="cognito-confirm-password"
@@ -634,10 +615,10 @@ const Page = () => {
                             </Form.Group>
                             <p
                               id="cognito-password-policy"
-                              className="gcp-login-help-text mb-3"
+                              className="gcp-login-password-hint"
                             >
-                              Use at least 12 characters, including uppercase
-                              and lowercase letters, a number and a symbol.
+                              12+ characters with uppercase, lowercase, a number
+                              and a symbol.
                             </p>
                           </>
                         )}
@@ -646,33 +627,38 @@ const Page = () => {
                           className="btn gcp-login-submit w-100"
                           disabled={loading || challengeExpired}
                         >
-                          {loading
-                            ? "Please wait..."
-                            : challenge?.challenge === "EMAIL_OTP"
-                              ? "Verify and sign in"
-                              : challenge?.challenge === "NEW_PASSWORD_REQUIRED"
-                                ? "Set password and continue"
-                                : reauth
-                                  ? "Confirm with email code"
-                                  : "Continue with email"}
+                          <span>
+                            {loading
+                              ? "Please wait..."
+                              : challenge?.challenge === "EMAIL_OTP"
+                                ? "Verify and sign in"
+                                : challenge || reauth
+                                  ? "Continue"
+                                  : "Sign In"}
+                          </span>
+                          <i
+                            className="ri-arrow-right-line"
+                            aria-hidden="true"
+                          />
                         </button>
                         {challenge && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-outline-secondary w-100 mt-3"
-                              onClick={startOver}
-                              disabled={loading}
-                            >
-                              Start over
-                            </button>
-                            {challenge.challenge === "EMAIL_OTP" && (
-                              <p className="gcp-login-help-text mt-2 mb-0">
-                                Need a new code? Start over and enter your
-                                password again.
-                              </p>
-                            )}
-                          </>
+                          <button
+                            type="button"
+                            className="gcp-login-text-button gcp-login-back"
+                            onClick={startOver}
+                            disabled={loading}
+                            title={
+                              challenge.challenge === "EMAIL_OTP"
+                                ? "Start over to request a new code"
+                                : undefined
+                            }
+                          >
+                            <i
+                              className="ri-arrow-left-line"
+                              aria-hidden="true"
+                            />
+                            Back to sign in
+                          </button>
                         )}
                       </Form>
                     ) : reauth ? (
@@ -681,47 +667,114 @@ const Page = () => {
                         shortly.
                       </p>
                     ) : (
-                      <button
-                        type="button"
-                        className="btn gcp-login-submit w-100"
-                        disabled={loading}
-                        onClick={() => startCognitoLogin()}
-                      >
-                        Sign in with email
-                      </button>
+                      <>
+                        <div
+                          className="gcp-login-remember mb-4"
+                          title="Stay signed in on this browser for up to 30 days. Signing out ends access."
+                        >
+                          <input
+                            id="remember-hosted-login"
+                            type="checkbox"
+                            className="form-check-input"
+                            checked={remember}
+                            onChange={(event) =>
+                              setRemember(event.target.checked)
+                            }
+                            disabled={loading}
+                          />
+                          <label htmlFor="remember-hosted-login">
+                            Remember me for 30 days
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn gcp-login-submit w-100"
+                          disabled={loading}
+                          onClick={() => startCognitoLogin()}
+                        >
+                          <span>Sign in with email</span>
+                          <i
+                            className="ri-arrow-right-line"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </>
                     )}
                     {!challenge && !reauth && authConfig.googleEnabled && (
                       <>
+                        <div className="gcp-login-divider" aria-hidden="true">
+                          <span>or</span>
+                        </div>
                         <button
                           type="button"
-                          className="btn btn-light w-100"
+                          className="gcp-login-google"
                           disabled={loading}
                           onClick={() => startCognitoLogin("Google")}
-                          aria-describedby="google-signin-help"
+                          title="Use the Google account with your Dashboard360 email"
                         >
-                          Continue with Google
+                          <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 18 18"
+                            fill="none"
+                            aria-hidden="true"
+                            focusable="false"
+                          >
+                            <path
+                              fill="#4285F4"
+                              d="M17.64 9.205c0-.638-.057-1.252-.164-1.841H9v3.482h4.844c-.209 1.125-.843 2.078-1.796 2.716v2.258h2.909c1.702-1.567 2.683-3.875 2.683-6.615Z"
+                            />
+                            <path
+                              fill="#34A853"
+                              d="M9 18c2.43 0 4.468-.806 5.957-2.18l-2.909-2.258c-.806.54-1.836.859-3.048.859-2.344 0-4.328-1.583-5.036-3.71H.957v2.332C2.438 15.983 5.482 18 9 18Z"
+                            />
+                            <path
+                              fill="#FBBC05"
+                              d="M3.964 10.711A5.41 5.41 0 0 1 3.682 9c0-.594.102-1.172.282-1.711V4.957H.957A8.996 8.996 0 0 0 0 9c0 1.452.347 2.827.957 4.043l3.007-2.332Z"
+                            />
+                            <path
+                              fill="#EA4335"
+                              d="M9 3.579c1.321 0 2.507.454 3.44 1.346l2.581-2.581C13.464.892 11.426 0 9 0 5.482 0 2.438 2.017.957 4.957l3.007 2.332C4.672 5.162 6.656 3.579 9 3.579Z"
+                            />
+                          </svg>
+                          <span>Sign in with Google</span>
                         </button>
-                        <p
-                          id="google-signin-help"
-                          className="gcp-login-help-text my-0"
-                        >
-                          Use the Google account with your Dashboard360 email.
-                        </p>
                       </>
                     )}
                     {!challenge && !reauth && authConfig.mode === "hybrid" && (
-                      <p className="gcp-login-help-text my-1">
-                        Or use your existing account password below
-                      </p>
+                      <button
+                        type="button"
+                        className="gcp-login-text-button gcp-login-legacy-toggle"
+                        onClick={() =>
+                          setShowLegacyLogin((visible) => !visible)
+                        }
+                        aria-expanded={showLegacyLogin}
+                        aria-controls="legacy-signin-form"
+                        disabled={loading}
+                      >
+                        Use existing account sign-in
+                        <i
+                          className={
+                            showLegacyLogin
+                              ? "ri-arrow-up-s-line"
+                              : "ri-arrow-down-s-line"
+                          }
+                          aria-hidden="true"
+                        />
+                      </button>
                     )}
                   </div>
                 )}
 
                 {authConfig &&
                   authConfig.mode !== "cognito" &&
+                  (authConfig.mode !== "hybrid" ||
+                    !authConfig.cognitoEnabled ||
+                    showLegacyLogin) &&
                   !challenge &&
                   !reauth && (
                     <Form
+                      id="legacy-signin-form"
                       onSubmit={loginWithBackend}
                       className="gcp-login-form"
                     >
@@ -800,7 +853,7 @@ const Page = () => {
                   )}
 
                 <p className="gcp-login-help-text">
-                  Need help or a password reset? Contact your administrator.
+                  Need help? Contact your administrator.
                 </p>
               </div>
             </div>
@@ -1029,6 +1082,14 @@ const Page = () => {
           padding-right: 2.9rem;
         }
 
+        .gcp-login-input--code {
+          font-size: 1.4rem;
+          font-variant-numeric: tabular-nums;
+          letter-spacing: 0.3em;
+          min-height: 58px;
+          text-align: center;
+        }
+
         .gcp-login-input::placeholder {
           color: rgba(233, 239, 247, 0.5);
         }
@@ -1153,8 +1214,96 @@ const Page = () => {
           color: #04120a !important;
         }
 
+        .gcp-login-divider {
+          align-items: center;
+          color: #7f8ea1;
+          display: flex;
+          font-size: 0.75rem;
+          gap: 0.9rem;
+          line-height: 1;
+          margin: 1.15rem 0;
+        }
+
+        .gcp-login-divider::before,
+        .gcp-login-divider::after {
+          background: rgba(233, 239, 247, 0.1);
+          content: "";
+          flex: 1;
+          height: 1px;
+        }
+
+        .gcp-login-google {
+          align-items: center;
+          background: #19222c;
+          border: 1px solid rgba(233, 239, 247, 0.18);
+          border-radius: 14px;
+          color: #e9eff7;
+          display: grid;
+          font: inherit;
+          font-size: 0.9rem;
+          font-weight: 500;
+          gap: 0.75rem;
+          grid-template-columns: 20px 1fr 20px;
+          min-height: 50px;
+          padding: 0.75rem 1rem;
+          text-align: center;
+          transition:
+            background 120ms ease,
+            border-color 120ms ease;
+          width: 100%;
+        }
+
+        .gcp-login-google:hover:not(:disabled) {
+          background: #222e3b;
+          border-color: rgba(233, 239, 247, 0.3);
+        }
+
+        .gcp-login-google:focus-visible,
+        .gcp-login-text-button:focus-visible {
+          outline: 2px solid rgba(0, 220, 90, 0.65);
+          outline-offset: 4px;
+        }
+
+        .gcp-login-google:disabled,
+        .gcp-login-text-button:disabled {
+          cursor: wait;
+          opacity: 0.55;
+        }
+
+        .gcp-login-text-button {
+          align-items: center;
+          background: transparent;
+          border: 0;
+          border-radius: 4px;
+          color: #8ca2bd;
+          display: flex;
+          font: inherit;
+          font-size: 0.78rem;
+          gap: 0.4rem;
+          justify-content: center;
+          line-height: 1.4;
+          min-height: 32px;
+          padding: 0.25rem;
+        }
+
+        .gcp-login-text-button:hover:not(:disabled) {
+          color: #e9eff7;
+        }
+
+        .gcp-login-back,
+        .gcp-login-legacy-toggle {
+          margin: 1rem auto 0;
+        }
+
+        .gcp-login-password-hint {
+          color: #8ca2bd;
+          font-size: 0.75rem;
+          line-height: 1.5;
+          margin: -0.25rem 0 1.25rem;
+        }
+
         .gcp-login-help-text {
-          color: #6b7b8d;
+          color: #7f8ea1;
           font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
           font-size: 0.75rem;
           line-height: 1rem;

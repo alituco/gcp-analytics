@@ -297,8 +297,9 @@ Cognito passwords or Google credentials.
 
 ## Before production
 
-- Hosted native password/email-code sign-in, remembered sessions and automatic
-  Google linking are verified. Finish the new onsite native browser walkthrough.
+- Hosted and onsite native password/email-code sign-in, remembered session
+  creation and automatic Google linking are verified. The onsite walkthrough on
+  November 11, 2026 created a native session with the selected 30-day lifetime.
 - Apply required email MFA, disabled TOTP and administrator-assisted recovery to
   the production pool; the current changes were applied only to the test pool.
 - Apply the upstream Google access-token mapping and client attribute permissions
