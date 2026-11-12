@@ -46,6 +46,8 @@ export type NativeChallengeInput = {
   challenge: NativeAuthChallenge;
   username: string;
   session: string;
+  // Supplied only from the server's encrypted challenge, never request-body email.
+  email?: string;
   code?: string;
   newPassword?: string;
 };
@@ -201,6 +203,17 @@ export class HttpCognitoClient implements CognitoClient {
     tokens: TokenSet,
     nonce?: string,
   ): Promise<VerifiedTokens> {
+    const parsed = await this.parseTokenPair(tokens, nonce);
+    if (parsed.emailVerified !== true) invalid();
+    return parsed.identity;
+  }
+
+  // Cryptographic and identity checks are shared; callers must separately
+  // require verified email before returning this identity to the application.
+  private async parseTokenPair(
+    tokens: TokenSet,
+    nonce?: string,
+  ): Promise<{ emailVerified: unknown; identity: VerifiedTokens }> {
     if (tokens.token_type?.toLowerCase() !== "bearer") invalid();
     const [id, access] = await Promise.all([
       this.verify(tokens.id_token, "id"),
@@ -221,7 +234,6 @@ export class HttpCognitoClient implements CognitoClient {
       if (!secureEqual(id.at_hash, expected)) invalid();
     }
     if (
-      id.email_verified !== true ||
       typeof id.email !== "string" ||
       !id.email.trim() ||
       typeof id.auth_time !== "number" ||
@@ -278,19 +290,78 @@ export class HttpCognitoClient implements CognitoClient {
         googleProof = { subject, accessToken };
     }
     return {
-      subject: id.sub!,
-      email: id.email.trim().toLowerCase(),
-      provider,
-      googleEmailAuthoritative: false,
-      ...(legacyMigrationId ? { legacyMigrationId } : {}),
-      ...(googleProof ? { googleProof } : {}),
-      authTime: new Date(id.auth_time * 1000),
-      accessExpiresAt: new Date(Math.min(id.exp!, access.exp!) * 1000),
-      refreshToken:
-        typeof tokens.refresh_token === "string" && tokens.refresh_token
-          ? tokens.refresh_token
-          : undefined,
+      emailVerified: id.email_verified,
+      identity: {
+        subject: id.sub!,
+        email: id.email.trim().toLowerCase(),
+        provider,
+        googleEmailAuthoritative: false,
+        ...(legacyMigrationId ? { legacyMigrationId } : {}),
+        ...(googleProof ? { googleProof } : {}),
+        authTime: new Date(id.auth_time * 1000),
+        accessExpiresAt: new Date(Math.min(id.exp!, access.exp!) * 1000),
+        refreshToken:
+          typeof tokens.refresh_token === "string" && tokens.refresh_token
+            ? tokens.refresh_token
+            : undefined,
+      },
     };
+  }
+
+  private async validateCompletedEmailOtp(
+    tokens: TokenSet,
+    challengeEmail: string,
+  ): Promise<VerifiedTokens> {
+    const initial = await this.parseTokenPair(tokens);
+    const identity = initial.identity;
+    if (identity.email !== challengeEmail.trim().toLowerCase()) invalid();
+    if (initial.emailVerified === true) return identity;
+    // Cognito can issue the first MFA response just before its profile's email
+    // verification update is reflected in the ID token. Recover only this exact
+    // completed EMAIL_OTP case; every final token still needs strict validation.
+    if (
+      initial.emailVerified !== false ||
+      identity.provider !== "cognito" ||
+      !identity.refreshToken ||
+      /\s/.test(identity.refreshToken)
+    )
+      invalid();
+    const originalRefresh = identity.refreshToken;
+    let rotatedRefresh: string | undefined;
+    try {
+      const refreshedSet = await this.requestRefreshedTokens(originalRefresh);
+      if (
+        typeof refreshedSet.refresh_token === "string" &&
+        refreshedSet.refresh_token &&
+        !/\s/.test(refreshedSet.refresh_token)
+      )
+        rotatedRefresh = refreshedSet.refresh_token;
+      if (refreshedSet.refresh_token !== undefined && !rotatedRefresh)
+        invalid();
+      const fresh = await this.validateTokens(refreshedSet);
+      if (
+        fresh.subject !== identity.subject ||
+        fresh.email !== identity.email ||
+        fresh.provider !== "cognito" ||
+        fresh.legacyMigrationId !== identity.legacyMigrationId ||
+        fresh.authTime.getTime() !== identity.authTime.getTime()
+      )
+        invalid();
+      return { ...fresh, refreshToken: fresh.refreshToken ?? originalRefresh };
+    } catch (error) {
+      // A failed completion has no app session. Revoke unused grants, including
+      // any rotated token, without exposing provider responses or masking failure.
+      await Promise.allSettled(
+        [
+          ...new Set(
+            [originalRefresh, rotatedRefresh].filter((value): value is string =>
+              Boolean(value),
+            ),
+          ),
+        ].map((value) => this.revoke(value)),
+      );
+      throw error;
+    }
   }
 
   async verifyGoogleEmailAuthority(tokens: VerifiedTokens): Promise<boolean> {
@@ -389,16 +460,23 @@ export class HttpCognitoClient implements CognitoClient {
   private async nativeResponse(
     body: Record<string, unknown>,
     fallbackUsername: string,
+    completedEmailOtp?: { email: string },
   ): Promise<NativeAuthResponse> {
     if (body.AuthenticationResult && !body.ChallengeName) {
       const result = object(body.AuthenticationResult);
-      const tokens = await this.validateTokens({
+      const tokenSet: TokenSet = {
         id_token: result.IdToken as string,
         access_token: result.AccessToken as string,
         refresh_token: result.RefreshToken as string | undefined,
         token_type: result.TokenType as string,
         expires_in: result.ExpiresIn as number,
-      });
+      };
+      const tokens = completedEmailOtp
+        ? await this.validateCompletedEmailOtp(
+            tokenSet,
+            completedEmailOtp.email,
+          )
+        : await this.validateTokens(tokenSet);
       return { type: "authenticated", tokens };
     }
     if (
@@ -503,7 +581,15 @@ export class HttpCognitoClient implements CognitoClient {
       Session: input.session,
       ChallengeResponses: answers,
     });
-    return this.nativeResponse(response, input.username);
+    return this.nativeResponse(
+      response,
+      input.username,
+      input.challenge === "EMAIL_OTP" &&
+        typeof input.email === "string" &&
+        input.email.trim()
+        ? { email: input.email }
+        : undefined,
+    );
   }
 
   private async tokenRequest(params: URLSearchParams): Promise<TokenSet> {
@@ -552,15 +638,19 @@ export class HttpCognitoClient implements CognitoClient {
     if (!validated.refreshToken) throw new AuthError("AUTH_UNAVAILABLE", 503);
     return validated;
   }
-  async refresh(refreshToken: string): Promise<VerifiedTokens> {
-    const tokens = await this.tokenRequest(
+  private async requestRefreshedTokens(
+    refreshToken: string,
+  ): Promise<TokenSet> {
+    return this.tokenRequest(
       new URLSearchParams({
         grant_type: "refresh_token",
         client_id: this.config.clientId,
         refresh_token: refreshToken,
       }),
     );
-    return this.validateTokens(tokens);
+  }
+  async refresh(refreshToken: string): Promise<VerifiedTokens> {
+    return this.validateTokens(await this.requestRefreshedTokens(refreshToken));
   }
   async revoke(refreshToken: string): Promise<void> {
     const response = await this.request(`${this.config.domain}/oauth2/revoke`, {

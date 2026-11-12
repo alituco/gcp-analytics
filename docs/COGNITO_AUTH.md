@@ -235,6 +235,15 @@ challenge and creating its app session happen in one transaction. Passwords and
 codes never enter PostgreSQL. Successful reauthentication also locks/replaces the
 prior session, retaining its original expiry and remember choice.
 
+If completed email MFA returns a signed native token with `email_verified=false`,
+the backend performs one OAuth refresh. The original pair must pass every other
+token check and match the email stored with the encrypted challenge. The refreshed
+pair must pass strict verified-email validation and preserve the subject, email,
+provider, authentication time and migration marker. A rotated refresh token is
+retained; unsuccessful recovery revokes unused grants. This recovery is limited to
+completed `EMAIL_OTP` challenges; ordinary refresh, Google and password-only
+responses retain strict verified-email requirements.
+
 The binding cookie is HttpOnly, SameSite=Lax, scoped to `/api/auth/cognito`, and
 Secure on HTTPS. All native POSTs require the exact configured browser Origin and
 have abuse limits. Public responses contain only a random transaction ID,
@@ -254,6 +263,7 @@ fail closed and require administrator assistance.
 
 References: [InitiateAuth](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_InitiateAuth.html),
 [RespondToAuthChallenge](https://docs.aws.amazon.com/cognito-user-identity-pools/latest/APIReference/API_RespondToAuthChallenge.html),
+[email verification after MFA](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-mfa-sms-email-message.html),
 [refresh compatibility](https://docs.aws.amazon.com/cognito/latest/developerguide/token-endpoint.html).
 
 ## Local preview
@@ -353,7 +363,7 @@ Cognito passwords or Google credentials.
 
 ## Before production
 
-Historical migration validation on November 11, 2026: 80 auth unit/HTTP tests,
+Historical migration validation through November 12, 2026: 115 auth unit/HTTP tests,
 55 real PostgreSQL integration tests, and 20 Lambda tests passed. The isolated
 Lambda also passed seven live acceptance/denial cases. Real Cognito accepted the
 synthetic historical password, retained the immutable migration marker, required
@@ -363,10 +373,15 @@ first observed cold invocation reported 1,298 ms execution time; all three
 synthetic database users and the one synthetic Cognito profile were removed.
 The updated preview is running at `http://localhost:3010`.
 
-Successful email-code completion for a newly migrated real user and actual
-Google-first federation still await a controlled user sign-in. The automated
-database tests cover both completion orders and unchanged authorization, but do
-not substitute for those final provider/browser checks. No real historical
+Controlled Google-first sign-in and subsequent old-password/email-MFA completion
+passed on November 12 in the isolated pool/database. The same existing account,
+password hash, permissions, Google mapping and original legacy cutoff were
+preserved. The first-verification test reproduced Cognito's stale
+`email_verified=false` ID token, then verified that exactly one refresh produced
+strictly valid tokens with `email_verified=true` and a rotated refresh grant. Only
+then were the native mapping, MFA session and migration completion committed;
+the historical credential disappeared from the migration reader's view. Backend
+typechecking and all 115 auth tests passed after the fix. No real historical
 accounts have been bulk-enrolled in the preview or production.
 
 - Hosted and onsite native password/email-code sign-in, remembered session

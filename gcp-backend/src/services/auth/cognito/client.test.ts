@@ -217,6 +217,452 @@ test("first-time password setup advances to email MFA without forwarding arbitra
   if (next.type === "challenge") assert.equal(next.challenge, "EMAIL_OTP");
 });
 
+const migrationMarker = "7b6a8cdf-3b49-4ab8-9270-06c3a350fef1";
+const emailOtpInput = {
+  challenge: "EMAIL_OTP" as const,
+  username: "canonical-user",
+  email: claims.email,
+  session: "private-session-123456789",
+  code: "123456",
+};
+
+function resign(token: string, changes: Record<string, unknown>): string {
+  return jwt.sign(
+    { ...(jwt.decode(token) as jwt.JwtPayload), ...changes },
+    privateKey,
+    {
+      algorithm: "RS256",
+      keyid: "test-key",
+    },
+  );
+}
+
+function otpRecoveryClient(
+  initial: TokenSet,
+  refreshed: TokenSet,
+  options: { refreshFails?: boolean; revokeFails?: boolean } = {},
+) {
+  const revoked: string[] = [];
+  let refreshes = 0;
+  let exchanges = 0;
+  const subject = new HttpCognitoClient(config, (async (url, init) => {
+    if (String(url).endsWith("/.well-known/jwks.json"))
+      return Response.json({
+        keys: [
+          {
+            ...publicKey.export({ format: "jwk" }),
+            kid: "test-key",
+            use: "sig",
+            alg: "RS256",
+          },
+        ],
+      });
+    if (String(url) === `${config.domain}/oauth2/revoke`) {
+      revoked.push(new URLSearchParams(String(init?.body)).get("token")!);
+      return new Response(null, { status: options.revokeFails ? 503 : 200 });
+    }
+    if (String(url) === `${config.domain}/oauth2/token`) {
+      const form = new URLSearchParams(String(init?.body));
+      if (form.get("grant_type") === "authorization_code") {
+        exchanges++;
+        return Response.json(initial);
+      }
+      assert.equal(form.get("grant_type"), "refresh_token");
+      assert.equal(form.get("refresh_token"), initial.refresh_token);
+      assert.equal(
+        (init?.headers as Record<string, string>).Authorization,
+        `Basic ${Buffer.from(`${config.clientId}:${config.clientSecret}`).toString("base64")}`,
+      );
+      refreshes++;
+      return options.refreshFails
+        ? Response.json(
+            { error: "unavailable-private-response" },
+            { status: 503 },
+          )
+        : Response.json(refreshed);
+    }
+    assert.equal(
+      String(url),
+      `https://cognito-idp.${config.region}.amazonaws.com/`,
+    );
+    const request = JSON.parse(String(init?.body));
+    assert.equal(request.ClientId, config.clientId);
+    if (request.ChallengeResponses)
+      assert.equal(request.ChallengeResponses.email, undefined);
+    return Response.json({
+      AuthenticationResult: {
+        IdToken: initial.id_token,
+        AccessToken: initial.access_token,
+        RefreshToken: initial.refresh_token,
+        TokenType: initial.token_type,
+        ExpiresIn: initial.expires_in,
+      },
+    });
+  }) as typeof fetch);
+  return {
+    subject,
+    revoked,
+    refreshes: () => refreshes,
+    exchanges: () => exchanges,
+  };
+}
+
+test("completed email MFA refreshes a stale verification claim once and retains the correct refresh grant", async () => {
+  for (const marker of [undefined, migrationMarker]) {
+    for (const rotated of [undefined, "rotated-refresh"]) {
+      const identity = { "custom:legacy_migration_id": marker };
+      const initial = tokens({ ...identity, email_verified: false });
+      const refreshed = { ...tokens(identity), refresh_token: rotated };
+      const flow = otpRecoveryClient(initial, refreshed);
+      const result = await flow.subject.respondNativeChallenge(emailOtpInput);
+      assert.equal(result.type, "authenticated");
+      if (result.type !== "authenticated")
+        throw Error("missing authentication");
+      assert.equal(result.tokens.subject, claims.sub);
+      assert.equal(result.tokens.email, claims.email);
+      assert.equal(result.tokens.provider, "cognito");
+      assert.equal(result.tokens.legacyMigrationId, marker);
+      assert.equal(result.tokens.authTime.getTime(), claims.auth_time * 1000);
+      assert.equal(
+        result.tokens.refreshToken,
+        rotated ?? initial.refresh_token,
+      );
+      assert.equal(flow.refreshes(), 1);
+      assert.deepEqual(flow.revoked, []);
+    }
+  }
+  const verified = otpRecoveryClient(tokens(), tokens());
+  await verified.subject.respondNativeChallenge(emailOtpInput);
+  assert.equal(verified.refreshes(), 0);
+});
+
+test("email-MFA recovery requires literal false and a fully verified native pair before any refresh", async (t) => {
+  const initial = () =>
+    tokens({
+      email_verified: false,
+      "custom:legacy_migration_id": migrationMarker,
+    });
+  const scenarios: Array<[string, (value: TokenSet) => TokenSet]> = [
+    ["missing verification", () => tokens({ email_verified: undefined })],
+    ["string verification", () => tokens({ email_verified: "false" })],
+    [
+      "Google provider",
+      () =>
+        tokens({
+          email_verified: false,
+          identities: [{ providerName: "Google" }],
+        }),
+    ],
+    [
+      "unknown provider",
+      () =>
+        tokens({
+          email_verified: false,
+          identities: [{ providerName: "Other" }],
+        }),
+    ],
+    [
+      "malformed marker",
+      () =>
+        tokens({
+          email_verified: false,
+          "custom:legacy_migration_id": "not-a-uuid",
+        }),
+    ],
+    [
+      "mismatched email",
+      () => tokens({ email_verified: false, email: "another@example.com" }),
+    ],
+    ["missing refresh", (value) => ({ ...value, refresh_token: undefined })],
+    ["empty refresh", (value) => ({ ...value, refresh_token: "" })],
+    [
+      "malformed refresh",
+      (value) => ({ ...value, refresh_token: "contains whitespace" }),
+    ],
+    [
+      "wrong ID client",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { aud: "another-client" }),
+      }),
+    ],
+    [
+      "wrong access client",
+      (value) => ({
+        ...value,
+        access_token: resign(value.access_token, {
+          client_id: "another-client",
+        }),
+      }),
+    ],
+    [
+      "wrong issuer",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { iss: "https://wrong.invalid/pool" }),
+      }),
+    ],
+    [
+      "wrong token use",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { token_use: "access" }),
+      }),
+    ],
+    [
+      "different subjects",
+      (value) => ({
+        ...value,
+        access_token: resign(value.access_token, { sub: "another-user" }),
+      }),
+    ],
+    [
+      "wrong access hash",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { at_hash: "wrong-hash" }),
+      }),
+    ],
+    [
+      "expired ID",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, {
+          exp: Math.floor(Date.now() / 1000) - 60,
+        }),
+      }),
+    ],
+    [
+      "expired access",
+      (value) => ({
+        ...value,
+        access_token: resign(value.access_token, {
+          exp: Math.floor(Date.now() / 1000) - 60,
+        }),
+      }),
+    ],
+    [
+      "invalid authentication time",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { auth_time: 0 }),
+      }),
+    ],
+    [
+      "future authentication time",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, {
+          auth_time: Math.floor(Date.now() / 1000) + 1000,
+        }),
+      }),
+    ],
+    [
+      "bad signature",
+      (value) => {
+        const parts = value.id_token.split(".");
+        parts[2] = (parts[2][0] === "A" ? "B" : "A") + parts[2].slice(1);
+        return { ...value, id_token: parts.join(".") };
+      },
+    ],
+  ];
+  for (const [name, change] of scenarios)
+    await t.test(name, async () => {
+      const flow = otpRecoveryClient(change(initial()), tokens());
+      await assert.rejects(
+        () => flow.subject.respondNativeChallenge(emailOtpInput),
+        isUnauthorized,
+      );
+      assert.equal(flow.refreshes(), 0);
+    });
+  for (const email of [undefined, "", "different@example.com"]) {
+    const flow = otpRecoveryClient(initial(), tokens());
+    await assert.rejects(
+      () => flow.subject.respondNativeChallenge({ ...emailOtpInput, email }),
+      isUnauthorized,
+    );
+    assert.equal(flow.refreshes(), 0);
+  }
+});
+
+test("strict validation, Google exchange, ordinary refresh and non-OTP responses never recover unverified email", async () => {
+  const unverified = tokens({ email_verified: false });
+  for (const operation of [
+    "validate",
+    "password",
+    "newPassword",
+    "exchange",
+    "refresh",
+  ] as const) {
+    const flow = otpRecoveryClient(unverified, unverified);
+    await assert.rejects(async () => {
+      if (operation === "validate")
+        return flow.subject.validateTokens(unverified);
+      if (operation === "password")
+        return flow.subject.initiatePassword(claims.email, "private-password");
+      if (operation === "exchange")
+        return flow.subject.exchange("code", "verifier", "nonce");
+      if (operation === "refresh")
+        return flow.subject.refresh(unverified.refresh_token!);
+      return flow.subject.respondNativeChallenge({
+        ...emailOtpInput,
+        challenge: "NEW_PASSWORD_REQUIRED",
+        newPassword: "PrivateNewPassword123!",
+      });
+    }, isUnauthorized);
+    assert.equal(flow.refreshes(), operation === "refresh" ? 1 : 0);
+    assert.equal(flow.exchanges(), operation === "exchange" ? 1 : 0);
+  }
+  const google = tokens({
+    email_verified: false,
+    identities: [{ providerName: "Google" }],
+  });
+  const flow = otpRecoveryClient(google, tokens());
+  await assert.rejects(
+    () => flow.subject.exchange("code", "verifier", "nonce"),
+    isUnauthorized,
+  );
+  assert.equal(flow.refreshes(), 0);
+});
+
+test("recovery rejects changed or still-unverified refreshed identities and revokes unused grants", async (t) => {
+  const initial = tokens({
+    email_verified: false,
+    "custom:legacy_migration_id": migrationMarker,
+  });
+  const good = {
+    ...tokens({ "custom:legacy_migration_id": migrationMarker }),
+    refresh_token: "rotated-refresh",
+  };
+  const scenarios: Array<[string, (value: TokenSet) => TokenSet]> = [
+    [
+      "still unverified",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { email_verified: false }),
+      }),
+    ],
+    [
+      "missing verification",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { email_verified: undefined }),
+      }),
+    ],
+    [
+      "changed subject",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { sub: "other-user" }),
+        access_token: resign(value.access_token, { sub: "other-user" }),
+      }),
+    ],
+    [
+      "changed email",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { email: "other@example.com" }),
+      }),
+    ],
+    [
+      "changed provider",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, {
+          identities: [{ providerName: "Google" }],
+        }),
+      }),
+    ],
+    [
+      "changed marker",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, {
+          "custom:legacy_migration_id": "8b6a8cdf-3b49-4ab8-9270-06c3a350fef1",
+        }),
+      }),
+    ],
+    [
+      "removed marker",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, {
+          "custom:legacy_migration_id": undefined,
+        }),
+      }),
+    ],
+    [
+      "changed authentication time",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { auth_time: claims.auth_time + 1 }),
+      }),
+    ],
+    [
+      "wrong issuer",
+      (value) => ({
+        ...value,
+        id_token: resign(value.id_token, { iss: "https://wrong.invalid/pool" }),
+      }),
+    ],
+    [
+      "wrong client",
+      (value) => ({
+        ...value,
+        access_token: resign(value.access_token, { client_id: "wrong-client" }),
+      }),
+    ],
+  ];
+  for (const [name, change] of scenarios)
+    await t.test(name, async () => {
+      const flow = otpRecoveryClient(initial, change(good));
+      await assert.rejects(
+        () => flow.subject.respondNativeChallenge(emailOtpInput),
+        isUnauthorized,
+      );
+      assert.equal(flow.refreshes(), 1);
+      assert.deepEqual(
+        flow.revoked.sort(),
+        [initial.refresh_token, good.refresh_token].sort(),
+      );
+    });
+  const addedMarker = otpRecoveryClient(
+    tokens({ email_verified: false }),
+    good,
+  );
+  await assert.rejects(
+    () => addedMarker.subject.respondNativeChallenge(emailOtpInput),
+    isUnauthorized,
+  );
+  assert.equal(addedMarker.refreshes(), 1);
+  for (const refresh_token of ["", "bad refresh"]) {
+    const malformed = otpRecoveryClient(initial, { ...good, refresh_token });
+    await assert.rejects(
+      () => malformed.subject.respondNativeChallenge(emailOtpInput),
+      isUnauthorized,
+    );
+    assert.equal(malformed.refreshes(), 1);
+    assert.deepEqual(malformed.revoked, [initial.refresh_token]);
+  }
+});
+
+test("recovery and revocation failures preserve the original sanitized error without retrying", async () => {
+  const initial = tokens({ email_verified: false });
+  const flow = otpRecoveryClient(initial, tokens(), {
+    refreshFails: true,
+    revokeFails: true,
+  });
+  await assert.rejects(
+    () => flow.subject.respondNativeChallenge(emailOtpInput),
+    (error: unknown) =>
+      error instanceof AuthError &&
+      error.code === "AUTH_UNAVAILABLE" &&
+      error.message === "AUTH_UNAVAILABLE",
+  );
+  assert.equal(flow.refreshes(), 1);
+  assert.deepEqual(flow.revoked, [initial.refresh_token]);
+});
+
 test("custom authentication sanitizes provider errors and rejects unsupported challenges", async () => {
   for (const [providerCode, expected, operation] of [
     ["NotAuthorizedException", "INVALID_AUTH", "start"],
