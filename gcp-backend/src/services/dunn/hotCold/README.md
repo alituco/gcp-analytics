@@ -28,6 +28,29 @@ with another publication's coverage labels. The scheduler retries
 until its target business date has been published and skips completed work after
 process restarts using the database publication time and coverage cutoff.
 
+The scheduler checks on startup, then uses a local 30-second timer to notice the
+06:00 Central boundary without querying PostgreSQL. Once all daily and correction
+work is complete, it waits six hours before reconciling again; the next 06:00
+boundary takes precedence. Healthy idle operation therefore makes about four
+database checks per day per backend instance, plus startup checks, instead of
+checking every five minutes. A newly published rule set is picked up on the next
+reconciliation, or immediately through an explicit manual refresh.
+
+Failed lookups, lock contention, failed refreshes, and incomplete publications
+retry after 15 minutes. The wait starts after the attempt and lock release finish.
+A successful refresh is followed by a publication-coverage check before taking
+the six-hour pause: a partial WTD publication does not mean the scheduled target
+is complete. Each completed attempt logs `scheduler idle` or `scheduler retry`
+and its reconciliation deadline; no database calls are made to maintain that
+local deadline. Other application traffic can still keep Neon active.
+
+This scheduling change requires no migration or environment changes. Validate it
+with `npm run test:dunn-hot-cold`, `npm run typecheck`, and `npm run build` from
+`gcp-backend`. After release, verify the scheduler log state and compare compute
+activity through Neon's management API, which does not wake the database. The
+idle-scheduling change can be reverted independently while keeping the current
+partial-publication readers and existing publications intact.
+
 Publication metadata stores `dataThrough` and `isPartial` in the existing run
 JSON column, so no migration is required. Legacy publications default to their
 Sunday cutoff. API week options, selected weeks, and `weeklyTrend` expose these
