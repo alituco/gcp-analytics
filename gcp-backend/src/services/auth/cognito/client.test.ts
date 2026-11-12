@@ -318,6 +318,56 @@ test("federated identities are recognized from signed provider claims", async ()
   assert.equal(result.provider, "google");
 });
 
+test("migration provenance is accepted only as a strict UUID from a verified native ID token", async () => {
+  const migrationId = "7b6a8cdf-3b49-4ab8-9270-06c3a350fef1";
+  const subject = client();
+  const native = await subject.client.validateTokens(
+    tokens({
+      "custom:legacy_migration_id": migrationId.toUpperCase(),
+    }),
+  );
+  assert.equal(native.legacyMigrationId, migrationId);
+  assert.equal(
+    (
+      await subject.client.validateTokens(
+        tokens(
+          {},
+          {
+            "custom:legacy_migration_id": migrationId,
+          },
+        ),
+      )
+    ).legacyMigrationId,
+    undefined,
+  );
+  for (const invalidId of [
+    "",
+    "not-a-uuid",
+    ` ${migrationId}`,
+    `${migrationId}\n`,
+    "00000000-0000-0000-0000-000000000000",
+    migrationId.replace("-4ab8-", "-0ab8-"),
+    42,
+    null,
+  ]) {
+    await assert.rejects(
+      subject.client.validateTokens(
+        tokens({
+          "custom:legacy_migration_id": invalidId,
+        }),
+      ),
+      isUnauthorized,
+    );
+  }
+  const google = await subject.client.validateTokens(
+    tokens({
+      identities: [{ providerName: "Google", userId: "google-id" }],
+      "custom:legacy_migration_id": migrationId,
+    }),
+  );
+  assert.equal(google.legacyMigrationId, undefined);
+});
+
 test("upstream Google proof is bound to the signed Google subject and is not itself an ownership decision", async () => {
   const subject = client();
   const proof = {

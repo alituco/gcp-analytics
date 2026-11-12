@@ -9,15 +9,66 @@ Cognito authenticates passwords with emailed verification codes and Google. The 
 every request using its existing numeric `users.id`, active flag, roles,
 franchisee/store grants and DBAC profile. JWT claims never grant store access.
 
-An operator provisions native `(issuer, subject)` mappings for existing local
-accounts. First-time Google sign-in can automatically attach its identity to
-exactly one existing, active, Cognito-enabled user with the same normalized
-email, after verifying current Google ownership as described below. Login never
-creates local users, changes roles/grants, activates disabled accounts or migrates
-legacy accounts implicitly. Unknown Google users can acquire a Cognito federated
-profile but cannot acquire an application session. No Lambda trigger or runtime
-administrative IAM permission is required. Cognito native MFA does not add MFA to
-federated Google logins; Google controls that account's authentication.
+An operator can provision native `(issuer, subject)` mappings or explicitly enroll
+a snapshot of historical accounts for first-login migration. Enrolled users keep
+their existing email/password: Cognito's migration trigger checks the historical
+bcrypt hash, then Cognito requires the emailed verification code. Only successful
+MFA commits the native mapping, application session and legacy-authentication
+cutoff together. Google sign-in can attach to one active, enrolled historical
+account or an already Cognito-enabled account with the same normalized email,
+after current Google ownership is verified as described below.
+
+Login never creates local users, changes roles/grants or activates disabled
+accounts. Unknown Google users can acquire a Cognito federated profile but cannot
+acquire an application session. The website needs no administrative Cognito IAM
+permission. Cognito native MFA does not add MFA to federated Google logins; Google
+controls that account's authentication.
+
+## Historical account migration
+
+Enrollment is a finite operator-selected snapshot, not a signup mechanism. Run
+migration 0073 after 0070–0072, then review the enrollment CLI's dry run:
+
+```bash
+APP_ENV=staging npm run auth:prepare-migration -- \
+  --all-active --expected-db-host EXACT_STAGING_PGHOST \
+  --expected-pool-id us-west-2_7Fejm5mMU
+```
+
+Use `--user-ids 1,2` instead of `--all-active` for a pilot. Add `--apply` only for
+the reviewed selection. The command reports IDs/counts without emails or hashes.
+It creates neither users nor provider profiles and leaves authorization unchanged.
+Re-running keeps the original migration UUID and password fingerprint. Accounts
+with changed emails/hashes, inactive accounts, ambiguous normalized emails and
+existing native mappings are excluded; stale enrollment requires explicit recovery.
+Accounts created after the snapshot are not automatically enrolled.
+
+The read-only Lambda consumes `cognito_migration_credentials`, which exposes only
+eligible, current, pending hashes. It returns an immutable
+`custom:legacy_migration_id` attribute bound to the approved account/issuer/email
+and hash fingerprint. The client may read this attribute but must never write it;
+Google must not map it. Signed email equality alone cannot create a native mapping.
+The onsite login requires a completed `EMAIL_OTP` challenge before accepting the
+signed migration marker. Password-only and managed-login callbacks cannot finalize
+a new native mapping. No password reset is required for eligible historical users.
+
+Google-first and password-first keep the same local user ID, role and grants.
+Google-first retires legacy password-only/JWT access, but leaves the historical
+password eligible for Cognito migration until native MFA succeeds. The existing
+hash remains in PostgreSQL; after native completion it is no longer exposed by
+the migration view and cannot bypass Cognito password changes. Session failures
+roll back mapping, cutoff and completion together.
+
+An existing, unmapped native Cognito profile can prevent the migration trigger
+from running for that email. Review those collisions before production enrollment;
+do not delete or reset an established account automatically. Operator-provisioned
+accounts keep their current Cognito credentials. Native and Google subjects remain
+separate provider identities mapped to the same application user.
+
+See [migration infrastructure](../infra/cognito-user-migration/README.md) for the
+isolated trigger, restricted database role, credential storage, deployment and
+rollback. Its runtime and deployment are pinned to the test account/pool/database;
+production requires a separate reviewed configuration and fresh cohort snapshot.
 
 ## Native sign-in configuration
 
@@ -48,8 +99,9 @@ References: [AWS email MFA](https://docs.aws.amazon.com/cognito/latest/developer
 ## Schema and rollout modes
 
 Migrations (in order): `gcp-backend/src/migrations/0070_cognito_authentication.sql`,
-`gcp-backend/src/migrations/0071_cognito_remembered_sessions.sql`, and
-`gcp-backend/src/migrations/0072_cognito_native_challenges.sql`.
+`gcp-backend/src/migrations/0071_cognito_remembered_sessions.sql`,
+`gcp-backend/src/migrations/0072_cognito_native_challenges.sql`, and
+`gcp-backend/src/migrations/0073_cognito_historical_accounts.sql`.
 
 | Object                          | Purpose                                                                                                                           |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,6 +112,8 @@ Migrations (in order): `gcp-backend/src/migrations/0070_cognito_authentication.s
 | `auth_sessions`                 | Hashed browser token, encrypted refresh token, fixed expiry, remembered-browser choice, revocation and refresh generation         |
 | `auth_transactions`             | One-use state, browser binding, encrypted PKCE verifier, nonce optional session/user binding and the server-bound remember choice |
 | `auth_native_transactions`      | Five-minute browser-bound native challenges, encrypted provider session/username, attempt count and fixed remember choice         |
+| `cognito_migration_accounts`    | Explicit historical snapshot, stable provenance UUID, approved email/hash fingerprint, independent native completion              |
+| `cognito_migration_credentials` | Restricted view of eligible historical bcrypt hashes for the migration trigger only                                               |
 
 `AUTH_MODE=legacy` is the default and works without the migration. `hybrid` enables
 Cognito while allowing unmigrated accounts to use legacy login. `cognito` rejects
@@ -123,8 +177,10 @@ Google must also be authoritative for the mailbox: Gmail, or a Google Workspace
 account with a current nonempty `hd` claim. Workspace's hosted domain need not
 equal an email alias's domain. A stored mapped `hd` value is never trusted.
 
-Only then does a transaction lock exact normalized email matches, require one
-active `auth_policy=cognito` user, insert the Google identity and verify ownership.
+Only then does a transaction lock exact normalized email matches and require one
+active user who is already Cognito-enabled or explicitly enrolled for historical
+migration. It inserts the Google identity, verifies ownership and creates the
+session together; historical cutover rolls back if session creation fails.
 Duplicate emails and existing identity conflicts fail closed. Email normalization
 trims and lowercases; it does not merge aliases, dots, plus addresses or domains.
 The existing user ID, role and access grants are retained, and the ordinary login
@@ -297,6 +353,22 @@ Cognito passwords or Google credentials.
 
 ## Before production
 
+Historical migration validation on November 11, 2026: 80 auth unit/HTTP tests,
+55 real PostgreSQL integration tests, and 20 Lambda tests passed. The isolated
+Lambda also passed seven live acceptance/denial cases. Real Cognito accepted the
+synthetic historical password, retained the immutable migration marker, required
+`EMAIL_OTP`, rejected an invalid code and preserved the same provider profile on
+retry. No application identity/session was created before successful MFA. Its
+first observed cold invocation reported 1,298 ms execution time; all three
+synthetic database users and the one synthetic Cognito profile were removed.
+The updated preview is running at `http://localhost:3010`.
+
+Successful email-code completion for a newly migrated real user and actual
+Google-first federation still await a controlled user sign-in. The automated
+database tests cover both completion orders and unchanged authorization, but do
+not substitute for those final provider/browser checks. No real historical
+accounts have been bulk-enrolled in the preview or production.
+
 - Hosted and onsite native password/email-code sign-in, remembered session
   creation and automatic Google linking are verified. The onsite walkthrough on
   November 11, 2026 created a native session with the selected 30-day lifetime.
@@ -306,8 +378,16 @@ Cognito passwords or Google credentials.
   to the production pool, without changing its Google scopes or IAM policies.
 - Enable `ALLOW_USER_PASSWORD_AUTH` on the production client before enabling the
   onsite form; preserve MFA, rotation and the existing OAuth configuration.
+- Review and deploy a production-specific migration function with a dedicated
+  execution role and restricted database credential. The test package rejects
+  production targets. Add the immutable migration UUID attribute to client read
+  permissions only, then attach the narrowly scoped pool trigger.
 - Apply the additive migration through a reviewed direct database connection,
   then deploy this compatible code with production credentials and pilot mode.
+- Review native-provider collisions and the explicit historical enrollment dry
+  run. Apply a fresh production snapshot at cutover; preview enrollment does not
+  migrate production accounts. Verify real first-login MFA and Google-first then
+  password login before admitting the complete cohort.
 - Keep client secrets and encryption keys in server-only deployment secrets.
 - Configure reverse-proxy/access logs to exclude callback query strings; Next
   development request logging already suppresses that route. Never log auth

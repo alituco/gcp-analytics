@@ -84,6 +84,12 @@ export type NativeTransactionRecord = {
 export type NativeTransactionWriter = {
   getSession(tokenHash: string): Promise<SessionRecord | null>;
   findIdentity(issuer: string, subject: string): Promise<IdentityRecord | null>;
+  resolveNativeMigrationIdentity(input: {
+    issuer: string;
+    subject: string;
+    email: string;
+    migrationId: string;
+  }): Promise<IdentityRecord>;
   failAttempt(): Promise<number>;
   advance(
     challenge: NativeAuthChallenge,
@@ -318,6 +324,9 @@ export class CognitoAuthRepository {
       const ensureRecord = () => {
         if (!rows[0]) throw new AuthError("INVALID_TRANSACTION", 400);
       };
+      let migrationResolved = false;
+      let migrationSessionCreated = false;
+      let migrationIdentity: IdentityRecord | null = null;
       const writer: NativeTransactionWriter = {
         getSession: async (tokenHash) => {
           ensureRecord();
@@ -334,6 +343,30 @@ export class CognitoAuthRepository {
             [issuer, subject],
           );
           return result.rows[0] ?? null;
+        },
+        resolveNativeMigrationIdentity: async (input) => {
+          ensureRecord();
+          const record = rows[0];
+          if (
+            record.challenge !== "EMAIL_OTP" ||
+            record.consumed_at ||
+            record.attempts >= 5 ||
+            record.expires_at.getTime() <= Date.now() ||
+            migrationSessionCreated
+          )
+            throw new AuthError("CHALLENGE_EXPIRED", 400);
+          migrationResolved = true;
+          const identity = await this.resolveNativeMigrationWithClient(
+            client,
+            input,
+          );
+          if (
+            record.purpose === "reauth" &&
+            record.bound_user_id !== identity.user_id
+          )
+            throw new AuthError("INVALID_AUTH", 401);
+          migrationIdentity = identity;
+          return identity;
         },
         failAttempt: async () => {
           ensureRecord();
@@ -366,6 +399,15 @@ export class CognitoAuthRepository {
         },
         finish: async (session, replacingSessionId) => {
           ensureRecord();
+          if (
+            migrationResolved &&
+            (!migrationIdentity ||
+              session.userId !== migrationIdentity.user_id ||
+              session.identityId !== migrationIdentity.id ||
+              session.email !== migrationIdentity.email.trim().toLowerCase() ||
+              !session.nativeAuthenticatedAt)
+          )
+            throw new AuthError("INVALID_AUTH", 401);
           const result = await client.query(
             `UPDATE public.auth_native_transactions SET consumed_at=now()
             WHERE transaction_hash=$1 AND consumed_at IS NULL AND expires_at>clock_timestamp() AND attempts<5`,
@@ -373,14 +415,19 @@ export class CognitoAuthRepository {
           );
           if (result.rowCount !== 1)
             throw new AuthError("CHALLENGE_EXPIRED", 400);
-          return this.createSessionWithClient(
+          const prior = await this.createSessionWithClient(
             client,
             session,
             replacingSessionId,
           );
+          migrationSessionCreated = true;
+          return prior;
         },
       };
-      return operation(rows[0] ?? null, writer);
+      const outcome = await operation(rows[0] ?? null, writer);
+      if (migrationResolved && !migrationSessionCreated)
+        throw new AuthError("AUTH_UNAVAILABLE", 503);
+      return outcome;
     });
   }
   async revokeSession(tokenHash: string): Promise<SessionRecord | null> {
@@ -421,64 +468,232 @@ export class CognitoAuthRepository {
         throw new AuthError("IDENTITY_CONFLICT", 409);
     });
   }
-  /** Called only after current Google email authority has been verified.
-   * Resolves approval; it never creates a user, changes policy, or grants access.
-   */
+  private async resolveGoogleWithClient(
+    client: PoolClient,
+    input: {
+      issuer: string;
+      subject: string;
+      email: string;
+    },
+    allowMigration: boolean,
+  ): Promise<IdentityRecord> {
+    const email = input.email.trim().toLowerCase();
+    if (!email || !input.issuer || !input.subject) {
+      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    }
+    // Include inactive and legacy matches when detecting ambiguity. Two rows
+    // sharing a normalized email must never be resolved with an arbitrary LIMIT 1.
+    // Lock the approved user so concurrent first sign-ins serialize, including
+    // attempts to attach two different Google identities to the same account.
+    const matches = await client.query<{
+      id: string;
+      email: string;
+      is_active: boolean;
+      auth_policy: string;
+    }>(
+      `SELECT id,email,is_active,auth_policy FROM public.users
+          WHERE lower(trim(email))=$1 ORDER BY id FOR UPDATE`,
+      [email],
+    );
+    const user = matches.rows[0];
+    if (
+      matches.rowCount !== 1 ||
+      !user?.is_active ||
+      !["legacy", "cognito"].includes(user.auth_policy)
+    ) {
+      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    }
+    if (user.auth_policy !== "cognito") {
+      if (!allowMigration) throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+      const enrolled = await client.query(
+        `SELECT migration_id FROM public.cognito_migration_accounts
+          WHERE user_id=$1 AND issuer=$2 AND email=$3 FOR UPDATE`,
+        [user.id, input.issuer, email],
+      );
+      if (enrolled.rowCount !== 1)
+        throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+      await this.cutOverAccount(client, user.id);
+    }
+    await client.query(
+      `INSERT INTO public.user_auth_identities(user_id,issuer,subject,provider,verified_email)
+        VALUES ($1,$2,$3,'google',$4) ON CONFLICT DO NOTHING`,
+      [user.id, input.issuer, input.subject, email],
+    );
+    const { rows } = await client.query<IdentityRecord>(
+      `SELECT i.*,u.email,u.is_active,u.auth_policy
+        FROM public.user_auth_identities i JOIN public.users u ON u.id=i.user_id
+        WHERE i.issuer=$1 AND i.subject=$2`,
+      [input.issuer, input.subject],
+    );
+    const identity = rows[0];
+    // Idempotence permits only the identical existing mapping. Never move a
+    // subject to another account or replace this user's previously linked Google ID.
+    if (
+      !identity ||
+      identity.user_id !== String(user.id) ||
+      identity.provider !== "google"
+    ) {
+      throw new AuthError("IDENTITY_CONFLICT", 409);
+    }
+    return identity;
+  }
+
+  /** Existing approved accounts only. Historical cutover additionally requires
+   * an application session in withApprovedGoogleIdentity's same transaction. */
   async resolveApprovedGoogleIdentity(input: {
     issuer: string;
     subject: string;
     email: string;
   }): Promise<IdentityRecord> {
-    const email = input.email.trim().toLowerCase();
-    if (!email || !input.issuer || !input.subject) {
-      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
-    }
+    return this.transaction((client) =>
+      this.resolveGoogleWithClient(client, input, false),
+    );
+  }
+
+  /** Caller must first verify current authoritative Google mailbox ownership. */
+  async withApprovedGoogleIdentity<T>(
+    input: {
+      issuer: string;
+      subject: string;
+      email: string;
+    },
+    operation: (
+      identity: IdentityRecord,
+      createSession: (value: NewSession) => Promise<void>,
+    ) => Promise<T>,
+  ): Promise<T> {
     return this.transaction(async (client) => {
-      // Include inactive and legacy matches when detecting ambiguity. Two rows
-      // sharing a normalized email must never be resolved with an arbitrary LIMIT 1.
-      // Lock the approved user so concurrent first sign-ins serialize, including
-      // attempts to attach two different Google identities to the same account.
-      const matches = await client.query<{
-        id: string;
-        email: string;
-        is_active: boolean;
-        auth_policy: string;
-      }>(
-        `SELECT id,email,is_active,auth_policy FROM public.users
-          WHERE lower(trim(email))=$1 ORDER BY id FOR UPDATE`,
-        [email],
-      );
-      const user = matches.rows[0];
-      if (
-        matches.rowCount !== 1 ||
-        !user?.is_active ||
-        user.auth_policy !== "cognito"
-      ) {
-        throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
-      }
-      await client.query(
-        `INSERT INTO public.user_auth_identities(user_id,issuer,subject,provider,verified_email)
-        VALUES ($1,$2,$3,'google',$4) ON CONFLICT DO NOTHING`,
-        [user.id, input.issuer, input.subject, email],
-      );
-      const { rows } = await client.query<IdentityRecord>(
-        `SELECT i.*,u.email,u.is_active,u.auth_policy
-        FROM public.user_auth_identities i JOIN public.users u ON u.id=i.user_id
-        WHERE i.issuer=$1 AND i.subject=$2`,
+      const identity = await this.resolveGoogleWithClient(client, input, true);
+      let sessionCreated = false;
+      const outcome = await operation(identity, async (value) => {
+        if (
+          sessionCreated ||
+          value.userId !== identity.user_id ||
+          value.identityId !== identity.id ||
+          value.email !== identity.email.trim().toLowerCase() ||
+          value.nativeAuthenticatedAt !== null
+        )
+          throw new AuthError("INVALID_AUTH", 401);
+        await this.createSessionWithClient(client, value);
+        sessionCreated = true;
+      });
+      if (!sessionCreated) throw new AuthError("AUTH_UNAVAILABLE", 503);
+      return outcome;
+    });
+  }
+
+  private async cutOverAccount(
+    client: PoolClient,
+    userId: string,
+  ): Promise<void> {
+    await client.query(
+      `UPDATE public.users SET legacy_auth_valid_after=CASE WHEN auth_policy='legacy' THEN clock_timestamp() ELSE legacy_auth_valid_after END,
+      auth_policy='cognito' WHERE id=$1`,
+      [userId],
+    );
+  }
+
+  private async resolveNativeMigrationWithClient(
+    client: PoolClient,
+    input: {
+      issuer: string;
+      subject: string;
+      email: string;
+      migrationId: string;
+    },
+  ): Promise<IdentityRecord> {
+    const email = input.email.trim().toLowerCase();
+    if (
+      !email ||
+      !input.issuer ||
+      !input.subject ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        input.migrationId,
+      )
+    )
+      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    // User rows precede cohort rows in every migration path, so Google/native
+    // completions serialize without reversing the lock order.
+    const matches = await client.query<{
+      id: string;
+      email: string;
+      is_active: boolean;
+      auth_policy: string;
+      password_hash_fingerprint: string | null;
+    }>(
+      `SELECT id,email,is_active,auth_policy,
+        encode(sha256(convert_to(password_hash,'UTF8')),'hex') AS password_hash_fingerprint
+      FROM public.users WHERE lower(trim(email))=$1 ORDER BY id FOR UPDATE`,
+      [email],
+    );
+    const user = matches.rows[0];
+    if (
+      matches.rowCount !== 1 ||
+      !user?.is_active ||
+      !["legacy", "cognito"].includes(user.auth_policy)
+    )
+      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    const cohort = await client.query<{
+      user_id: string;
+      email: string;
+      password_hash_fingerprint: string | null;
+      native_completed_at: Date | null;
+    }>(
+      `SELECT user_id,email,password_hash_fingerprint,native_completed_at FROM public.cognito_migration_accounts
+      WHERE migration_id=$1::uuid AND issuer=$2 FOR UPDATE`,
+      [input.migrationId, input.issuer],
+    );
+    const enrolled = cohort.rows[0];
+    if (
+      !enrolled ||
+      enrolled.user_id !== String(user.id) ||
+      enrolled.email !== email
+    )
+      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    const readIdentity = () =>
+      client.query<IdentityRecord>(
+        `SELECT i.*,u.email,u.is_active,u.auth_policy FROM public.user_auth_identities i
+      JOIN public.users u ON u.id=i.user_id WHERE i.issuer=$1 AND i.subject=$2`,
         [input.issuer, input.subject],
       );
-      const identity = rows[0];
-      // Idempotence permits only the identical existing mapping. Never move a
-      // subject to another account or replace this user's previously linked Google ID.
+    const existing = (await readIdentity()).rows[0];
+    if (existing) {
+      // A simultaneous successful completion may have committed after the
+      // service's initial lookup. Accept only that exact authoritative mapping.
       if (
-        !identity ||
-        identity.user_id !== String(user.id) ||
-        identity.provider !== "google"
-      ) {
+        existing.user_id !== String(user.id) ||
+        existing.provider !== "cognito"
+      )
         throw new AuthError("IDENTITY_CONFLICT", 409);
-      }
-      return identity;
-    });
+      if (existing.auth_policy !== "cognito")
+        throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+      return existing;
+    }
+    if (
+      enrolled.native_completed_at ||
+      !enrolled.password_hash_fingerprint ||
+      enrolled.password_hash_fingerprint !== user.password_hash_fingerprint
+    )
+      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    await client.query(
+      `INSERT INTO public.user_auth_identities(user_id,issuer,subject,provider,verified_email)
+      VALUES ($1,$2,$3,'cognito',$4) ON CONFLICT DO NOTHING`,
+      [user.id, input.issuer, input.subject, email],
+    );
+    const inserted = (await readIdentity()).rows[0];
+    if (
+      !inserted ||
+      inserted.user_id !== String(user.id) ||
+      inserted.provider !== "cognito"
+    )
+      throw new AuthError("IDENTITY_CONFLICT", 409);
+    await client.query(
+      `UPDATE public.cognito_migration_accounts SET native_completed_at=clock_timestamp()
+      WHERE migration_id=$1::uuid AND native_completed_at IS NULL`,
+      [input.migrationId],
+    );
+    await this.cutOverAccount(client, String(user.id));
+    return { ...inserted, auth_policy: "cognito" };
   }
   // Operator-only helper. Never call this from a public login callback.
   async provisionNativeIdentity(input: {
@@ -531,6 +746,7 @@ export type AuthRepository = Pick<
   | "revokeSession"
   | "linkGoogleIdentity"
   | "resolveApprovedGoogleIdentity"
+  | "withApprovedGoogleIdentity"
   | "saveNativeTransaction"
   | "withLockedNativeTransaction"
 >;

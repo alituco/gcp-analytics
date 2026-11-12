@@ -67,6 +67,17 @@ function harness() {
   const revoked: string[] = [];
   let exchanges = 0;
   let automaticLinks = 0;
+  const nativeMigration = {
+    calls: 0,
+    resolve: async (_input: {
+      issuer: string;
+      subject: string;
+      email: string;
+      migrationId: string;
+    }): Promise<IdentityRecord> => {
+      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    },
+  };
   const client: CognitoClient = {
     exchange: async () => {
       exchanges++;
@@ -95,11 +106,22 @@ function harness() {
       const row = nativeTransactions.get(hash);
       const tx = row?.browser_binding_hash === binding ? row : null;
       const original = tx ? { ...tx } : null;
+      const identitiesBefore = new Map(
+        [...identities].map(([key, value]) => [key, { ...value }]),
+      );
+      const sessionsBefore = new Map(
+        [...rows].map(([key, value]) => [key, { ...value }]),
+      );
+      const accountBefore = { ...identity };
       try {
         return await operation(tx, {
           getSession: (tokenHash) => repository.getSession(tokenHash),
           findIdentity: (issuer, subject) =>
             repository.findIdentity(issuer, subject),
+          resolveNativeMigrationIdentity: async (input) => {
+            nativeMigration.calls++;
+            return nativeMigration.resolve(input);
+          },
           failAttempt: async () => {
             if (!tx) throw new Error("missing transaction");
             tx.attempts++;
@@ -124,6 +146,11 @@ function harness() {
         });
       } catch (error) {
         if (original) nativeTransactions.set(hash, original);
+        identities.clear();
+        for (const [key, value] of identitiesBefore) identities.set(key, value);
+        rows.clear();
+        for (const [key, value] of sessionsBefore) rows.set(key, value);
+        Object.assign(identity, accountBefore);
         throw error;
       } finally {
         release();
@@ -159,6 +186,25 @@ function harness() {
       };
       identities.set(input.subject, mapped);
       return mapped;
+    },
+    withApprovedGoogleIdentity: async (input, operation) => {
+      const before = new Map(
+        [...identities].map(([key, value]) => [key, { ...value }]),
+      );
+      const accountBefore = { ...identity };
+      try {
+        const mapped = await repository.resolveApprovedGoogleIdentity(input);
+        mapped.auth_policy = "cognito";
+        identity.auth_policy = "cognito";
+        return await operation(mapped, async (value) => {
+          await repository.createSession(value);
+        });
+      } catch (error) {
+        identities.clear();
+        for (const [key, value] of before) identities.set(key, value);
+        Object.assign(identity, accountBefore);
+        throw error;
+      }
     },
     createSession: async (value: NewSession, replacingId?: string) => {
       let prior: SessionRecord | null = null;
@@ -242,6 +288,7 @@ function harness() {
     rows,
     transactions,
     nativeTransactions,
+    nativeMigration,
     identities,
     revoked,
     client,
@@ -1143,5 +1190,174 @@ test("an OTP response arriving after expiry is rejected and its grant revoked", 
     { code: "CHALLENGE_EXPIRED" },
   );
   assert.equal(h.rows.size, 0);
+  assert.ok(h.revoked.includes("private-refresh"));
+});
+
+function migrationHarness() {
+  const h = nativeHarness();
+  h.identity.auth_policy = "legacy";
+  h.identities.clear();
+  h.tokens.legacyMigrationId = "7b6a8cdf-3b49-4ab8-9270-06c3a350fef1";
+  h.nativeMigration.resolve = async (input) => {
+    assert.equal(input.migrationId, h.tokens.legacyMigrationId);
+    assert.equal(input.issuer, h.config.issuer);
+    assert.equal(input.email, h.identity.email);
+    h.identity.auth_policy = "cognito";
+    const mapped = { ...h.identity, subject: input.subject };
+    h.identities.set(mapped.subject, mapped);
+    return mapped;
+  };
+  return h;
+}
+
+test("historical accounts keep the same application identity with Google-first or native-first migration", async () => {
+  for (const order of ["google-first", "native-first"]) {
+    const h = migrationHarness();
+    const googleLogin = async () => {
+      h.tokens.provider = "google";
+      h.tokens.subject = "historical-google";
+      h.tokens.googleEmailAuthoritative = true;
+      const login = await h.login();
+      assert.equal(login.userId, 20);
+      assert.equal(login.provider, "google");
+      assert.equal(
+        h.rows.get(hashToken(login.sessionToken))?.native_authenticated_at,
+        null,
+      );
+    };
+    if (order === "google-first") {
+      await googleLogin();
+      assert.equal(h.nativeMigration.calls, 0);
+      assert.equal(h.identities.has("native-subject"), false);
+    }
+    h.tokens.provider = "cognito";
+    h.tokens.subject = "native-subject";
+    const start = await h.begin();
+    assert.equal(h.nativeMigration.calls, 0);
+    const native = await h.service.continueNativeLogin({
+      ...start,
+      code: "123456",
+    });
+    assert.equal(native.type, "authenticated");
+    if (native.type !== "authenticated") throw new Error("expected session");
+    assert.equal(native.userId, 20);
+    assert.equal(h.nativeMigration.calls, 1);
+    assert.equal(h.identity.auth_policy, "cognito");
+    if (order === "native-first") await googleLogin();
+    assert.equal(h.identities.get("native-subject")?.user_id, "20");
+    assert.equal(h.identities.get("historical-google")?.user_id, "20");
+    // Once owned, this native subject no longer relies on historical migration
+    // eligibility (or the old password after a provider-side password change).
+    h.tokens.provider = "cognito";
+    h.tokens.subject = "native-subject";
+    h.nativeMigration.resolve = async () => {
+      throw new Error("must not remigrate");
+    };
+    const repeat = await h.begin();
+    await h.service.continueNativeLogin({ ...repeat, code: "123456" });
+    assert.equal(h.nativeMigration.calls, 1);
+  }
+});
+
+test("an arbitrary unmapped native subject with the same email cannot claim a historical account", async () => {
+  for (const path of ["onsite-without-provenance", "managed-with-provenance"]) {
+    const h = migrationHarness();
+    if (path === "onsite-without-provenance") {
+      delete h.tokens.legacyMigrationId;
+      const start = await h.begin();
+      await assert.rejects(
+        h.service.continueNativeLogin({ ...start, code: "123456" }),
+        {
+          code: "ACCOUNT_NOT_APPROVED",
+        },
+      );
+    } else {
+      await assert.rejects(h.login(), { code: "ACCOUNT_NOT_APPROVED" });
+    }
+    assert.equal(h.nativeMigration.calls, 0);
+    assert.equal(h.identities.size, 0);
+    assert.equal(h.rows.size, 0);
+    assert.equal(h.identity.auth_policy, "legacy");
+  }
+});
+
+test("migration never begins for password-only success, a failed OTP, cancellation, or expiry", async () => {
+  for (const outcome of [
+    "password-only",
+    "wrong-code",
+    "cancelled",
+    "expired",
+  ]) {
+    const h = migrationHarness();
+    if (outcome === "password-only") {
+      h.client.initiatePassword = async () => ({
+        type: "authenticated",
+        tokens: h.tokens,
+      });
+      await assert.rejects(h.begin(), { code: "AUTH_UNAVAILABLE" });
+    } else {
+      const start = await h.begin();
+      if (outcome === "wrong-code") {
+        h.client.respondNativeChallenge = async () => {
+          throw new AuthError("INVALID_CODE", 400);
+        };
+      } else if (outcome === "cancelled") {
+        await h.service.cancelNativeLogin(start);
+      } else h.advance(5 * 60_000);
+      await assert.rejects(
+        h.service.continueNativeLogin({ ...start, code: "123456" }),
+        {
+          code: outcome === "wrong-code" ? "INVALID_CODE" : "CHALLENGE_EXPIRED",
+        },
+      );
+    }
+    assert.equal(h.nativeMigration.calls, 0);
+    assert.equal(h.identities.size, 0);
+    assert.equal(h.rows.size, 0);
+    assert.equal(h.identity.auth_policy, "legacy");
+  }
+});
+
+test("native migration and cutover roll back when session creation fails, including nontransient errors", async () => {
+  for (const failure of [
+    new AuthError("ACCOUNT_NOT_APPROVED", 403),
+    new AuthError("AUTH_UNAVAILABLE", 503),
+  ]) {
+    const h = migrationHarness();
+    h.repository.createSession = async () => {
+      throw failure;
+    };
+    const start = await h.begin();
+    await assert.rejects(
+      h.service.continueNativeLogin({ ...start, code: "123456" }),
+      {
+        code: failure.code,
+      },
+    );
+    assert.equal(h.nativeMigration.calls, 1);
+    assert.equal(h.identities.size, 0);
+    assert.equal(h.rows.size, 0);
+    assert.equal(h.identity.auth_policy, "legacy");
+    assert.equal(
+      h.nativeTransactions.get(hashToken(start.transactionId))?.consumed_at,
+      null,
+    );
+    assert.ok(h.revoked.includes("private-refresh"));
+  }
+});
+
+test("Google migration does not leave a mapping or cutover when session creation fails", async () => {
+  const h = migrationHarness();
+  h.tokens.provider = "google";
+  h.tokens.subject = "historical-google";
+  h.tokens.googleEmailAuthoritative = true;
+  h.repository.createSession = async () => {
+    throw new AuthError("AUTH_UNAVAILABLE", 503);
+  };
+  await assert.rejects(h.login(), { code: "AUTH_UNAVAILABLE" });
+  assert.equal(h.identity.auth_policy, "legacy");
+  assert.equal(h.identities.size, 0);
+  assert.equal(h.rows.size, 0);
+  assert.equal(h.nativeMigration.calls, 0);
   assert.ok(h.revoked.includes("private-refresh"));
 });

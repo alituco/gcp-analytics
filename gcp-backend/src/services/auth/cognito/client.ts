@@ -15,6 +15,9 @@ export type VerifiedTokens = {
   email: string;
   provider: Provider;
   googleEmailAuthoritative: boolean;
+  // Immutable, app-client read-only provenance issued by the migration trigger.
+  // Only a verified native ID token may carry this account-migration authority.
+  legacyMigrationId?: string;
   // Ephemeral in our app; Cognito stores the mapped upstream credential.
   // Never persist in PostgreSQL, log, or expose in an app response.
   googleProof?: { subject: string; accessToken: string };
@@ -240,6 +243,21 @@ export class HttpCognitoClient implements CognitoClient {
         provider = "google";
       }
     }
+    let legacyMigrationId: string | undefined;
+    if (
+      provider === "cognito" &&
+      id["custom:legacy_migration_id"] !== undefined
+    ) {
+      const value = id["custom:legacy_migration_id"];
+      if (
+        typeof value !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          value,
+        )
+      )
+        invalid();
+      legacyMigrationId = value.toLowerCase();
+    }
     let googleProof: VerifiedTokens["googleProof"];
     if (
       provider === "google" &&
@@ -264,6 +282,7 @@ export class HttpCognitoClient implements CognitoClient {
       email: id.email.trim().toLowerCase(),
       provider,
       googleEmailAuthoritative: false,
+      ...(legacyMigrationId ? { legacyMigrationId } : {}),
       ...(googleProof ? { googleProof } : {}),
       authTime: new Date(id.auth_time * 1000),
       accessExpiresAt: new Date(Math.min(id.exp!, access.exp!) * 1000),

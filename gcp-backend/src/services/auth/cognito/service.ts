@@ -329,11 +329,22 @@ export class AuthService {
           // mailbox authority has been proved; manual connection remains available.
           throw new AuthError("GOOGLE_VERIFICATION_REQUIRED", 403);
         }
-        identity = await this.repository.resolveApprovedGoogleIdentity({
-          issuer: this.config.issuer,
-          subject: tokens.subject,
-          email: tokens.email,
-        });
+        return await this.repository.withApprovedGoogleIdentity(
+          {
+            issuer: this.config.issuer,
+            subject: tokens.subject,
+            email: tokens.email,
+          },
+          async (approved, createSession) => {
+            this.checkIdentity(approved, tokens);
+            const prepared = this.prepareLoginSession(tokens, approved, {
+              rememberMe: tx.remember_me === true,
+              returnTo: tx.return_to,
+            });
+            await createSession(prepared.value);
+            return prepared.result;
+          },
+        );
       }
       this.checkIdentity(identity, tokens);
       if (
@@ -574,6 +585,7 @@ export class AuthService {
         ) {
           return { error: new AuthError("CHALLENGE_EXPIRED", 400) };
         }
+        let finalizingMigration = false;
         try {
           let bound: SessionRecord | null = null;
           if (tx.purpose === "reauth") {
@@ -672,10 +684,19 @@ export class AuthService {
             await writer.consume();
             return { error: new AuthError("INVALID_AUTH", 401) };
           }
-          const identity = await writer.findIdentity(
+          let identity = await writer.findIdentity(
             this.config.issuer,
             tokens.subject,
           );
+          if (!identity && tokens.legacyMigrationId) {
+            finalizingMigration = true;
+            identity = await writer.resolveNativeMigrationIdentity({
+              issuer: this.config.issuer,
+              subject: tokens.subject,
+              email: tokens.email,
+              migrationId: tokens.legacyMigrationId,
+            });
+          }
           this.checkIdentity(identity, tokens);
           if (
             tx.purpose === "reauth" &&
@@ -693,6 +714,7 @@ export class AuthService {
           // Returning an error value commits invalid-attempt counters. Throwing a
           // transient/provider/database failure rolls back so a retry is possible.
           if (
+            finalizingMigration ||
             !(error instanceof AuthError) ||
             error.status === 503 ||
             error.code === "RATE_LIMITED"
