@@ -3,13 +3,29 @@ import jwt from "jsonwebtoken";
 import { env } from "../config/env";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
 import { canAccessProfileRoute } from "../services/auth/accessProfile";
+import {
+  authenticateSession,
+  getAuthMode,
+  isOpaqueSession,
+  AuthError,
+} from "../services/auth/cognito";
+import {
+  enforceAuthOrigin,
+  legacyCredentialsAllowed,
+} from "../services/auth/authHttp";
 
 type AuthedRequest = Request & {
   cookies?: Record<string, string | undefined>;
   auth?: { userId: number; email?: string; role?: string };
+  authSession?: NonNullable<Awaited<ReturnType<typeof authenticateSession>>>;
 };
 
-type JwtPayload = { sub?: string | number; email?: string; role?: string };
+type JwtPayload = {
+  sub?: string | number;
+  email?: string;
+  role?: string;
+  iat?: number;
+};
 
 export async function requireAuth(
   req: Request,
@@ -19,15 +35,41 @@ export async function requireAuth(
   const r = req as AuthedRequest;
   const token = r.cookies?.[env.COOKIE_NAME];
   if (!token) return res.status(401).json({ error: "unauthorized" });
+  if (!enforceAuthOrigin(req, res)) return;
 
+  let legacyIssuedAt: number | undefined;
   try {
-    const payload = jwt.verify(token, env.JWT_SECRET) as JwtPayload;
-    r.auth = {
-      userId: Number(payload.sub),
-      email: payload.email,
-      role: payload.role,
-    };
-  } catch {
+    if (isOpaqueSession(token)) {
+      if (getAuthMode() === "legacy")
+        return res.status(401).json({ error: "unauthorized" });
+      const session = await authenticateSession(token);
+      if (!session) return res.status(401).json({ error: "unauthorized" });
+      r.authSession = session;
+      r.auth = { userId: session.userId };
+    } else {
+      if (getAuthMode() === "cognito")
+        return res.status(401).json({ error: "unauthorized" });
+      const payload = jwt.verify(token, env.JWT_SECRET, {
+        algorithms: ["HS256"],
+      }) as JwtPayload;
+      const userId = Number(payload.sub);
+      if (!Number.isSafeInteger(userId) || userId <= 0)
+        return res.status(401).json({ error: "unauthorized" });
+      legacyIssuedAt = payload.iat ?? Number.NaN;
+      r.auth = { userId, email: payload.email, role: payload.role };
+    }
+  } catch (error) {
+    if (
+      isOpaqueSession(token) &&
+      (!(error instanceof AuthError) || error.status >= 500)
+    ) {
+      return res
+        .status(503)
+        .json({
+          error: "Authentication temporarily unavailable",
+          code: "TEMPORARILY_UNAVAILABLE",
+        });
+    }
     return res.status(401).json({ error: "unauthorized" });
   }
 
@@ -36,6 +78,12 @@ export async function requireAuth(
   try {
     const authz = await requireRequestAuthContext(req, res);
     if (!authz) return;
+    if (
+      !r.authSession &&
+      !legacyCredentialsAllowed(authz.user, legacyIssuedAt)
+    ) {
+      return res.status(401).json({ error: "unauthorized" });
+    }
     // Legacy controllers must use the current database identity too, rather
     // than a JWT role/email issued before an account change.
     r.auth = {
@@ -49,8 +97,13 @@ export async function requireAuth(
         detail: "This API is unavailable for the DBAC reporting profile.",
       });
     }
-  } catch (error) {
-    return next(error);
+  } catch {
+    return res
+      .status(503)
+      .json({
+        error: "Authentication temporarily unavailable",
+        code: "TEMPORARILY_UNAVAILABLE",
+      });
   }
   return next();
 }

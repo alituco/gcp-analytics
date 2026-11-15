@@ -1,5 +1,7 @@
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
+import { shouldRedirectToSignIn } from "./authClient";
+import { setAuthUnavailable } from "./authAvailability";
 
 import { withBase } from "../api/client";
 import {
@@ -26,6 +28,8 @@ export type AuthUser = {
   accessibleBrands: string[];
   capabilities: string[];
   accessProfile: "standard" | "dbac_reporting";
+  authProvider?: "legacy" | "cognito" | "google";
+  googleLinked?: boolean;
 };
 
 export type UseRequireAuthOptions = {
@@ -57,6 +61,8 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
   const [selectedBrand, setSelectedBrandState] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    const availabilityKey = Symbol("auth-check");
     // Bypass auth for frontend development
     if (BYPASS_AUTH) {
       const bypassUser: AuthUser = {
@@ -97,22 +103,41 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
       return;
     }
 
+    setChecking(true);
     (async () => {
       let keepCheckingForRedirect = false;
       try {
         const res = await fetch(withBase("/api/auth/me"), {
           credentials: "include",
         });
+        if (cancelled) return;
         if (!res.ok) {
           keepCheckingForRedirect = true;
-          router.replace("/");
+          if (shouldRedirectToSignIn(res.status)) {
+            setUser(null);
+            setAccessibleBrands([]);
+            setCapabilities([]);
+            router.replace(
+              res.status === 403 ? "/?auth_error=access_denied" : "/",
+            );
+          } else {
+            setAuthUnavailable(availabilityKey, true);
+          }
           return;
         }
 
         const payload = (await res.json()) as {
           user?: Record<string, unknown>;
         };
-        const rawUser = payload.user ?? {};
+        if (cancelled) return;
+        const rawUser = payload.user;
+        if (
+          !rawUser ||
+          !Number.isSafeInteger(Number(rawUser.id)) ||
+          Number(rawUser.id) <= 0
+        ) {
+          throw new Error("Invalid session response");
+        }
 
         const nextAccessibleBrands = normalizeStringArray(
           rawUser.accessibleBrands,
@@ -133,6 +158,12 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
               : "standard",
           accessibleBrands: nextAccessibleBrands,
           capabilities: nextCapabilities,
+          authProvider: ["legacy", "cognito", "google"].includes(
+            String(rawUser.authProvider),
+          )
+            ? (rawUser.authProvider as "legacy" | "cognito" | "google")
+            : undefined,
+          googleLinked: rawUser.googleLinked === true,
         };
 
         setUser(nextUser);
@@ -185,14 +216,18 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         setSelectedBrandState(nextSelectedBrand);
       } catch {
         keepCheckingForRedirect = true;
-        router.replace("/");
+        if (!cancelled) setAuthUnavailable(availabilityKey, true);
         return;
       } finally {
-        if (!keepCheckingForRedirect) {
+        if (!cancelled && !keepCheckingForRedirect) {
           setChecking(false);
         }
       }
     })();
+    return () => {
+      cancelled = true;
+      setAuthUnavailable(availabilityKey, false);
+    };
   }, [
     redirectIfNoBrand,
     requiredBrand,

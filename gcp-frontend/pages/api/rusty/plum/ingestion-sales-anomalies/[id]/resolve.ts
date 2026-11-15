@@ -1,4 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { proxyAuthHeaders } from "@/src/lib/api/proxyAuthHeaders";
 
 const BACKEND_ORIGIN =
   process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://backend:4001";
@@ -25,14 +26,12 @@ export default async function handler(
     typeof req.query.brandKey === "string" ? req.query.brandKey.trim() : "";
   const query = brandKey ? `?brandKey=${encodeURIComponent(brandKey)}` : "";
   const url = `${BACKEND_ORIGIN}/api/rusty/plum/ingestion-sales-anomalies/${encodeURIComponent(anomalyId)}/resolve${query}`;
-  const cookieHeader =
-    typeof req.headers.cookie === "string" ? req.headers.cookie : "";
 
   try {
     const upstream = await fetch(url, {
       method: "POST",
       headers: {
-        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+        ...proxyAuthHeaders(req.headers),
       },
       signal: AbortSignal.timeout(30_000),
     });
