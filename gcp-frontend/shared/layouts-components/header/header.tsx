@@ -13,6 +13,7 @@ import {
   type AccessView,
 } from "@/src/lib/access/client";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import React, { Fragment, useEffect, useRef, useState, useMemo } from "react";
 import { basePath } from "@/next.config";
 import { Dropdown, Form, ListGroup, Modal } from "react-bootstrap";
@@ -64,6 +65,7 @@ const BYPASS_AUTH =
 const HEADER_THEME_SELECTOR_ENABLED = false;
 
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
+  const { pathname } = useRouter();
   const acting = useAccountAuthority();
   const [logoutError, setLogoutError] = useState(false);
   const [accessView, setAccessView] = useState<AccessView>();
@@ -894,41 +896,43 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             <li className="header-element align-items-center px-2">
               <SwitchAccountControl />
             </li>
-            {accessView && brandOptions.length > 0 && (
-              <li className="header-element d-none d-lg-flex align-items-center px-2">
-                {brandOptions.length > 1 ? (
-                  <>
-                    <label
-                      className="visually-hidden"
-                      htmlFor="reporting-brand-selector"
-                    >
-                      Reporting brand
-                    </label>
-                    <select
-                      id="reporting-brand-selector"
-                      className="form-select form-select-sm"
-                      value={headerBrand}
-                      onChange={(event) => {
-                        const brand = event.target.value;
-                        if (!brandOptions.includes(brand)) return;
-                        storeSelectedBrand(brand);
-                        window.location.assign("/app/analytics");
-                      }}
-                    >
-                      {brandOptions.map((brand) => (
-                        <option key={brand} value={brand}>
-                          {getBrandName(brand)}
-                        </option>
-                      ))}
-                    </select>
-                  </>
-                ) : (
-                  <span className="small text-nowrap">
-                    {getBrandName(brandOptions[0])}
-                  </span>
-                )}
-              </li>
-            )}
+            {pathname !== "/app/analytics" &&
+              accessView &&
+              brandOptions.length > 0 && (
+                <li className="header-element d-none d-lg-flex align-items-center px-2">
+                  {brandOptions.length > 1 ? (
+                    <>
+                      <label
+                        className="visually-hidden"
+                        htmlFor="reporting-brand-selector"
+                      >
+                        Reporting brand
+                      </label>
+                      <select
+                        id="reporting-brand-selector"
+                        className="form-select form-select-sm"
+                        value={headerBrand}
+                        onChange={(event) => {
+                          const brand = event.target.value;
+                          if (!brandOptions.includes(brand)) return;
+                          storeSelectedBrand(brand);
+                          window.location.assign("/app/analytics");
+                        }}
+                      >
+                        {brandOptions.map((brand) => (
+                          <option key={brand} value={brand}>
+                            {getBrandName(brand)}
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  ) : (
+                    <span className="small text-nowrap">
+                      {getBrandName(brandOptions[0])}
+                    </span>
+                  )}
+                </li>
+              )}
             {accessView && (
               <li className="header-element d-flex align-items-center gap-2 px-2">
                 {accessView.canManagePlatform && (
@@ -1142,7 +1146,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
           <Modal.Title>Unable to sign out</Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          We couldn't complete sign-out. Please try again.
+          We couldn&apos;t complete sign-out. Please try again.
         </Modal.Body>
         <Modal.Footer>
           <button

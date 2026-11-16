@@ -109,16 +109,23 @@ test("corporate reporting changes authorized brands while DBAC stays independent
   page,
 }, info) => {
   await login(page, "corporate");
-  const brand = page.getByLabel("Reporting brand");
-  await expect(brand.locator("option")).toHaveCount(2);
+  const brands = page.getByRole("tablist", { name: "Filter by brand" });
+  await expect(brands.getByRole("tab")).toHaveCount(3);
+  await expect(page.getByLabel("Reporting brand")).toHaveCount(0);
+  const home = page.locator(".analytics-home");
+  await expect(home.getByRole("link", { name: /Shopify Sales/ })).toBeVisible();
+  await expect(
+    home.getByRole("link", { name: /ezCater Connection/ }),
+  ).toHaveCount(0);
+  await expect(
+    home.getByRole("link", { name: /Plum Ingestion Settings/ }),
+  ).toHaveCount(0);
   const goBrand = async (value: string) => {
-    const navigation = page.waitForEvent(
-      "framenavigated",
-      (frame) => frame === page.mainFrame(),
-    );
-    await brand.selectOption(value);
-    await navigation;
-    await expect(page.getByLabel("Reporting brand")).toHaveValue(value);
+    const name = value === "rusty_taco" ? /^Rusty Taco\b/ : /^Dunn Brothers\b/;
+    const tab = brands.getByRole("tab", { name });
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
+    await expect(page).toHaveURL(new RegExp(`[?&]brand=${value}(?:&|$)`));
     await expect(
       page.getByRole("heading", {
         name: "Everything you measure, in one place.",
@@ -126,10 +133,12 @@ test("corporate reporting changes authorized brands while DBAC stays independent
     ).toBeVisible();
   };
   await goBrand("dunn_brothers");
+  await expect(home.getByRole("link", { name: /Shopify Sales/ })).toBeVisible();
   await expect(
     page.getByRole("link", { name: /Hot\s*\/\s*Cold/ }).first(),
   ).toBeVisible();
   await goBrand("rusty_taco");
+  await expect(home.getByRole("link", { name: /Shopify Sales/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /Hot\s*\/\s*Cold/ })).toHaveCount(
     0,
   );
@@ -139,6 +148,7 @@ test("corporate reporting changes authorized brands while DBAC stays independent
   expect(access.effectiveModulesByBrand.dbac).toContain("dbac-sales");
   for (const width of [1440, 1280]) {
     await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.evaluate(() => document.fonts.ready);
     const measure = () =>
       page.evaluate(() => {
@@ -175,6 +185,7 @@ test("corporate reporting changes authorized brands while DBAC stays independent
     });
     await page.screenshot({
       path: info.outputPath(`corporate-authorized-brand-${width}.png`),
+      animations: "disabled",
       fullPage: false,
     });
   }
@@ -185,13 +196,32 @@ test("mixed report grants keep Daily on Rusty and Weekly on Dunn without forbidd
 }) => {
   await login(page, "mixedbrands");
   const goBrand = async (value: string) => {
+    if (new URL(page.url()).pathname === "/app/analytics") {
+      const name =
+        value === "rusty_taco" ? /^Rusty Taco\b/ : /^Dunn Brothers\b/;
+      const tab = page
+        .getByRole("tablist", { name: "Filter by brand" })
+        .getByRole("tab", { name });
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      await expect(page).toHaveURL(new RegExp(`[?&]brand=${value}(?:&|$)`));
+      return;
+    }
+    // Report pages retain their existing shared brand selector and navigation.
     const navigation = page.waitForEvent(
       "framenavigated",
       (frame) => frame === page.mainFrame(),
     );
     await page.getByLabel("Reporting brand").selectOption(value);
     await navigation;
-    await expect(page.getByLabel("Reporting brand")).toHaveValue(value);
+    const tab = page
+      .getByRole("tablist", { name: "Filter by brand" })
+      .getByRole("tab", {
+        name: value === "rusty_taco" ? /^Rusty Taco\b/ : /^Dunn Brothers\b/,
+      });
+    await expect(tab).toBeVisible();
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
   };
   await goBrand("rusty_taco");
   const requests: string[] = [];

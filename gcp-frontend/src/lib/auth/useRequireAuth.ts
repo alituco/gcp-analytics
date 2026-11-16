@@ -7,7 +7,7 @@ import {
   type Impersonation,
 } from "@/src/lib/access/client";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { shouldRedirectToSignIn } from "./authClient";
 import { setAuthUnavailable } from "./authAvailability";
 import {
@@ -74,6 +74,11 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
     guardedModuleId,
   } = options;
   const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
+  // Query-only filters do not change the route's authentication requirements.
+  // Next recreates the public router on navigation, including shallow updates.
+  const pathname = router.pathname;
   const [checking, setChecking] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessibleBrands, setAccessibleBrands] = useState<string[]>([]);
@@ -137,7 +142,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
             setUser(null);
             setAccessibleBrands([]);
             setCapabilities([]);
-            router.replace(
+            routerRef.current.replace(
               res.status === 403 ? "/?auth_error=access_denied" : "/",
             );
           } else {
@@ -194,10 +199,10 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         if (
           readActAsUser() === null &&
           pendingInvitation() &&
-          router.pathname !== "/invite"
+          pathname !== "/invite"
         ) {
           keepCheckingForRedirect = true;
-          router.replace("/invite");
+          routerRef.current.replace("/invite");
           return;
         }
 
@@ -211,15 +216,15 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         setAccessibleBrands(nextAccessibleBrands);
         setCapabilities(nextCapabilities);
 
-        if (!isAuthProfileRouteAllowed(nextUser, router.pathname)) {
+        if (!isAuthProfileRouteAllowed(nextUser, pathname)) {
           keepCheckingForRedirect = true;
-          router.replace(getAuthLandingPath(nextUser));
+          routerRef.current.replace(getAuthLandingPath(nextUser));
           return;
         }
 
         if (requiredBrand && !nextAccessibleBrands.includes(requiredBrand)) {
           keepCheckingForRedirect = true;
-          router.replace(unauthorizedRedirect);
+          routerRef.current.replace(unauthorizedRedirect);
           return;
         }
 
@@ -232,7 +237,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           !nextCapabilities.includes(requiredCapability)
         ) {
           keepCheckingForRedirect = true;
-          router.replace(unauthorizedRedirect);
+          routerRef.current.replace(unauthorizedRedirect);
           return;
         }
 
@@ -245,7 +250,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           )
         ) {
           keepCheckingForRedirect = true;
-          router.replace(unauthorizedRedirect);
+          routerRef.current.replace(unauthorizedRedirect);
           return;
         }
 
@@ -279,7 +284,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
     requiredBrand,
     requiredCapability,
     requiredAnyCapabilities,
-    router,
+    pathname,
     unauthorizedRedirect,
     guardedModuleId,
   ]);
