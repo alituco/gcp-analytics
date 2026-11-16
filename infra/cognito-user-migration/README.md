@@ -221,10 +221,55 @@ No analytics facts, sessions, OAuth/native transactions or invitations were
 copied. Source account fingerprints and expiration remained unchanged.
 The new endpoint is limited to 0.25 CU and suspends after 300 seconds. Remove
 this temporary project after the controlled proof and rollback review.
-The staged helper never accepts an arbitrary host from an environment variable
-or CLI argument, and cannot target the original branch.
-`ACCESS_ENROLLMENT_PREVIEW=true` selects this exact additional runtime pin;
-historical test configuration without that flag retains its original target.
+The staged deployment and synthetic-fixture validation helpers remain limited
+to this copy; they do not target the original staging branch.
+`ACCESS_ENROLLMENT_PREVIEW=true` selects this exact additional runtime pin by
+default (or with `ACCESS_ENROLLMENT_DATABASE_TARGET=isolated`). Historical test
+configuration without the preview flag retains its original target.
+
+### Explicit return to the original staging database
+
+For the authorized staging-data preview, the same handler also accepts
+`ACCESS_ENROLLMENT_PREVIEW=true` together with
+`ACCESS_ENROLLMENT_DATABASE_TARGET=staging`. This selects only
+`TEST_TARGET.databaseHost`,
+`ep-cold-hall-ad2rhvtl.c-2.us-east-1.aws.neon.tech`; both
+`EXPECTED_DATABASE_HOST` and the credential URL must match that exact host.
+The test account, region, pool, and preview client guards remain unchanged.
+Unknown selector values, a selector without the preview flag, and arbitrary
+database hosts are rejected. This does not allow a production target.
+
+This opt-in requires a separately reviewed deployment; the isolated-copy helper
+must not be used against the original staging database. Before switching, verify
+that staging has the four migration/admission views and the existing
+`dashboard360_cognito_migration_test` role can read only those views, with no
+table writes or inherited authority. Ensure the backend uses the same database,
+pool, client, and enrollment signing key. The shared trigger changes migration
+and new-profile admission for every local preview using this test pool, so pause
+those flows while changing targets. Preserve existing local accounts and
+provider identities; selecting a target does not copy or migrate them.
+
+Back up the current function code/environment privately, deploy the tested code,
+then update only the exact target selector, expected host, and read-only database
+credential using current Lambda revision checks. Verify configuration and
+positive/negative signed-admission and legacy-migration checks against staging
+before resuming enrollment. `npm test` and `npm run check` cover runtime pins,
+native/Google eligibility, legacy passwords, read-only connections, and TLS; they
+do not prove the live staging data or credentials. The isolated-copy validators
+assume specific synthetic records and must not be repurposed for staging.
+
+The existing test Lambda is the only AWS resource whose code/environment needs
+updating. Its execution role and exact Cognito invocation policy stay unchanged;
+no new IAM permission or AWS resource is required. Queries continue to read only
+the four restricted views on the selected database. No schedule, timezone,
+retry, or storage behavior changes, and query volume/cost is unchanged. On
+failure, keep enrollment paused and restore the saved code/environment with
+fresh revision checks, then verify the previous target before resuming. Never
+reset either database or delete accepted identities as part of this switch.
+Verify the original branch remains available before choosing it; the historical
+expiration warning below still applies.
+
+### Isolated-copy deployment and validation
 
 Prepare a mode-0700 temporary directory containing `database-secret.json`
 (`DATABASE_URL` for the dedicated read-only role on the approved test copy)

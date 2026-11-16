@@ -9,6 +9,7 @@ import {
   verifyEnrollmentProof,
 } from "../src/admission.mjs";
 import { TEST_TARGET } from "../src/migration.mjs";
+import { ACCESS_TEST_TARGET } from "../src/access-test-target.mjs";
 
 const keys = generateKeyPairSync("ed25519");
 const now = 1_800_000_000_000;
@@ -85,17 +86,19 @@ function harness(
       expires_at: new Date(now + 600_000),
     },
   ],
+  environment = env,
 ) {
   const calls = [];
   let released = 0;
   let closed = 0;
   const handler = createAdmissionHandler({
-    env,
+    env: environment,
     clock: () => now,
     getSecret: () => {
       throw new Error("unexpected secret lookup");
     },
     createPool: (options) => {
+      assert.equal(options.host, environment.EXPECTED_DATABASE_HOST);
       assert.equal(options.ssl.rejectUnauthorized, true);
       assert.match(options.options, /default_transaction_read_only=on/);
       return {
@@ -139,6 +142,43 @@ test("valid native proof requires current read-only enrollment and never auto-co
     email,
   ]);
   assert.equal(h.cleaned(), true);
+});
+
+test("staging target preserves signed native admission and verified Google eligibility", async () => {
+  const environment = {
+    ...env,
+    ACCESS_ENROLLMENT_PREVIEW: "true",
+    ACCESS_ENROLLMENT_DATABASE_TARGET: "staging",
+    COGNITO_CLIENT_ID: ACCESS_TEST_TARGET.clientId,
+  };
+  const native = event();
+  native.callerContext.clientId = ACCESS_TEST_TARGET.clientId;
+  native.request.clientMetadata.enrollment_proof = proof({
+    client: ACCESS_TEST_TARGET.clientId,
+  });
+  const h = harness(undefined, environment);
+  const accepted = await h.handler(native);
+  assert.equal(accepted.response.autoConfirmUser, false);
+  assert.equal(h.calls[0].text, NATIVE_ADMISSION_QUERY);
+  assert.equal(h.calls[0].values[2], ACCESS_TEST_TARGET.clientId);
+  assert.equal(h.cleaned(), true);
+  await rejected(() =>
+    harness(undefined, environment).handler({
+      ...native,
+      request: { userAttributes: { email } },
+    }),
+  );
+  const google = {
+    ...native,
+    triggerSource: "PreSignUp_ExternalProvider",
+    userName: "Google_123456789",
+    request: { userAttributes: { email, email_verified: "true" } },
+  };
+  const g = harness([{ email, eligible: true }], environment);
+  await g.handler(google);
+  assert.equal(g.calls[0].text, GOOGLE_ADMISSION_QUERY);
+  assert.equal(g.cleaned(), true);
+  await rejected(() => harness([], environment).handler(google));
 });
 
 for (const [name, claims, header] of [

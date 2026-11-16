@@ -32,19 +32,27 @@ export function configuration(env) {
   const fromEnvironment = databaseUrl !== undefined;
   const databaseHost = env.EXPECTED_DATABASE_HOST;
   const accessPreview = env.ACCESS_ENROLLMENT_PREVIEW === "true";
-  const expectedHost = accessPreview
-    ? ACCESS_TEST_TARGET.databaseHost
-    : TEST_TARGET.databaseHost;
+  const enrollmentTarget = env.ACCESS_ENROLLMENT_DATABASE_TARGET;
+  const stagingEnrollment = accessPreview && enrollmentTarget === "staging";
+  const expectedHost =
+    accessPreview && !stagingEnrollment
+      ? ACCESS_TEST_TARGET.databaseHost
+      : TEST_TARGET.databaseHost;
   if (
     region !== TEST_TARGET.region ||
     poolId !== TEST_TARGET.poolId ||
     !expectedHost ||
     databaseHost !== expectedHost ||
+    (enrollmentTarget !== undefined &&
+      (!accessPreview ||
+        !["isolated", "staging"].includes(enrollmentTarget))) ||
     (accessPreview &&
-      (!ACCESS_TEST_TARGET.branchId ||
-        !ACCESS_TEST_TARGET.sourceBranchId ||
-        ACCESS_TEST_TARGET.branchId === ACCESS_TEST_TARGET.sourceBranchId ||
-        clientId !== ACCESS_TEST_TARGET.clientId)) ||
+      (clientId !== ACCESS_TEST_TARGET.clientId ||
+        (!stagingEnrollment &&
+          (!ACCESS_TEST_TARGET.branchId ||
+            !ACCESS_TEST_TARGET.sourceBranchId ||
+            ACCESS_TEST_TARGET.branchId ===
+              ACCESS_TEST_TARGET.sourceBranchId)))) ||
     typeof clientId !== "string" ||
     !/^[a-z0-9]{1,128}$/.test(clientId) ||
     fromSecretsManager === fromEnvironment ||

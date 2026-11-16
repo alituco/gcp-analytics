@@ -51,8 +51,9 @@
     "lint-staged": "lint-staged",
     "test:item-sales": "node --import tsx --test src/routes/itemSales.http.test.ts src/controllers/dunnItemSales.controller.test.ts src/repositories/dunnItemSales.repo.test.ts src/services/dunn/itemSales/*.test.ts src/repositories/itemCatalog.repo.test.ts src/services/itemCatalog/*.test.ts",
     "dev:auth": "APP_ENV=staging tsx src/scripts/serve_auth_preview.ts",
+    "dev:staging-preview": "tsx src/scripts/serve_staging_preview.ts",
     "test:auth": "node --import tsx --test src/services/auth/*.test.ts src/services/auth/cognito/*.test.ts",
-    "test:access": "node --import tsx --test src/services/accessV2/*.test.ts src/scripts/backfill_access.test.ts src/config/db.test.ts",
+    "test:access": "node --import tsx --test src/services/accessV2/*.test.ts src/scripts/backfill_access.test.ts src/scripts/serve_staging_preview.test.ts src/config/db.test.ts",
     "access:prepare-testdb": "tsx src/scripts/prepare_access_test_database.ts",
     "auth:provision": "tsx src/scripts/provision_cognito_user.ts",
     "auth:prepare-migration": "tsx src/scripts/prepare_cognito_migration.ts"

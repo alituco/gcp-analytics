@@ -170,6 +170,25 @@ test("encrypted environment credentials authenticate without any Secrets Manager
   );
 });
 
+test("staging enrollment target keeps legacy password migration read-only", async () => {
+  const env = {
+    ...environmentCredentials(),
+    ACCESS_ENROLLMENT_PREVIEW: "true",
+    ACCESS_ENROLLMENT_DATABASE_TARGET: "staging",
+    COGNITO_CLIENT_ID: "6sja61u4oh8e2oqi0qpgtm7t5k",
+  };
+  const h = harness({ env });
+  const input = event();
+  input.callerContext.clientId = env.COGNITO_CLIENT_ID;
+  const result = await h.handler(input);
+  assert.equal(result.response.finalUserStatus, "CONFIRMED");
+  assert.equal(h.calls.secret.length, 0);
+  assert.equal(h.calls.pools[0].host, TEST_TARGET.databaseHost);
+  assert.match(h.calls.pools[0].options, /default_transaction_read_only=on/);
+  assert.equal(h.calls.queries.length, 1);
+  assert.equal(h.calls.queries[0].text, QUERY);
+});
+
 test("exactly one credential source is required, including rejection of empty unused keys", async () => {
   const neither = { ...ENV };
   delete neither.MIGRATION_DATABASE_SECRET_ARN;

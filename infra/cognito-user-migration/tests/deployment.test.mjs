@@ -8,7 +8,11 @@ import {
   requireReviewedTarget,
   requireAdmissionDatabasePrivileges,
 } from "../deploy-admission-test.mjs";
-import { TEST_TARGET, configuration } from "../src/migration.mjs";
+import {
+  TEST_TARGET,
+  configuration,
+  databaseConfiguration,
+} from "../src/migration.mjs";
 import { ACCESS_TEST_TARGET } from "../src/access-test-target.mjs";
 
 test("admission database role requires exactly four projection reads and no table, write or inherited authority", () => {
@@ -171,6 +175,73 @@ test("reviewed copy runtime accepts only its exact host and preserves original t
       () => configuration({ ...base, ...change }),
       /Authentication failed/,
     );
+});
+
+test("explicit staging enrollment accepts only the original exact test database and pinned client", () => {
+  const env = {
+    AWS_REGION: TEST_TARGET.region,
+    COGNITO_USER_POOL_ID: TEST_TARGET.poolId,
+    COGNITO_CLIENT_ID: ACCESS_TEST_TARGET.clientId,
+    ACCESS_ENROLLMENT_PREVIEW: "true",
+    ACCESS_ENROLLMENT_DATABASE_TARGET: "staging",
+    EXPECTED_DATABASE_HOST: TEST_TARGET.databaseHost,
+    MIGRATION_DATABASE_URL: `postgresql://${ACCESS_TEST_TARGET.databaseUser}:synthetic@${TEST_TARGET.databaseHost}/neondb?sslmode=verify-full`,
+  };
+  const config = configuration(env);
+  const database = databaseConfiguration(
+    JSON.stringify({ DATABASE_URL: config.databaseUrl }),
+    config,
+  );
+  assert.equal(config.databaseHost, TEST_TARGET.databaseHost);
+  assert.equal(config.clientId, ACCESS_TEST_TARGET.clientId);
+  assert.equal(database.host, TEST_TARGET.databaseHost);
+  assert.equal(database.user, ACCESS_TEST_TARGET.databaseUser);
+  assert.equal(database.ssl.rejectUnauthorized, true);
+  assert.equal(database.ssl.servername, TEST_TARGET.databaseHost);
+  assert.match(database.options, /default_transaction_read_only=on/);
+  for (const change of [
+    { ACCESS_ENROLLMENT_PREVIEW: undefined },
+    { ACCESS_ENROLLMENT_PREVIEW: "false" },
+    { ACCESS_ENROLLMENT_DATABASE_TARGET: undefined },
+    { ACCESS_ENROLLMENT_DATABASE_TARGET: "isolated" },
+    { ACCESS_ENROLLMENT_DATABASE_TARGET: "production" },
+    { ACCESS_ENROLLMENT_DATABASE_TARGET: "" },
+    { EXPECTED_DATABASE_HOST: ACCESS_TEST_TARGET.databaseHost },
+    { EXPECTED_DATABASE_HOST: `evil-${TEST_TARGET.databaseHost}` },
+    { EXPECTED_DATABASE_HOST: "production.neon.tech" },
+    { COGNITO_CLIENT_ID: "otherclient" },
+    { COGNITO_USER_POOL_ID: "us-west-2_other" },
+    { AWS_REGION: "us-east-1" },
+    {
+      MIGRATION_DATABASE_URL: undefined,
+      MIGRATION_DATABASE_SECRET_ARN:
+        "arn:aws:secretsmanager:us-west-2:000000000000:secret:other-123456",
+    },
+  ])
+    assert.throws(
+      () => configuration({ ...env, ...change }),
+      /Authentication failed/,
+    );
+  assert.throws(
+    () =>
+      databaseConfiguration(
+        JSON.stringify({
+          DATABASE_URL: env.MIGRATION_DATABASE_URL.replace(
+            TEST_TARGET.databaseHost,
+            ACCESS_TEST_TARGET.databaseHost,
+          ),
+        }),
+        config,
+      ),
+    /Authentication failed/,
+  );
+  assert.doesNotThrow(() =>
+    configuration({
+      ...env,
+      ACCESS_ENROLLMENT_DATABASE_TARGET: "isolated",
+      EXPECTED_DATABASE_HOST: ACCESS_TEST_TARGET.databaseHost,
+    }),
+  );
 });
 
 test("deployment preserves unrelated pool/client settings and only adds the guard and3040 callback/logout", () => {

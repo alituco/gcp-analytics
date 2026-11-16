@@ -88,7 +88,56 @@ heading and card edges against the visible sidebar. Full-page captures can
 trigger the responsive sidebar transition and are not used for desktop layout
 acceptance.
 
-## Controlled Cognito preview
+## Cognito preview using the existing staging database
+
+For development with real staging report data, use the existing database from an
+explicit `staging.env` file. The launcher reads only its database settings each
+time it starts and combines them with the reviewed private Cognito runtime JSON:
+
+```sh
+npm run dev:staging-preview -- \
+  --database-env /absolute/path/to/gcp-backend/staging.env \
+  --auth-config /private/path/to/preview-runtime.private.json \
+  --expected-db-host EXPECTED_STAGING_HOST \
+  --expected-pool-id EXPECTED_TEST_POOL
+```
+
+Run this from `gcp-backend`. The backend defaults to loopback port 4041; use
+`--port 4042` for a temporary validation instance. Keep the frontend on
+`http://localhost:3040` with its existing proxy to 4041. The launcher requires
+verified TLS, staging mode, the exact host/pool, and localhost authentication
+redirects. A supplied `PGSSLMODE=require` is strengthened to `verify-full` for the
+running process without modifying the source file; other TLS modes are rejected.
+It starts HTTP only, disables background schedulers, and uses an empty
+private working directory so another checkout's environment cannot override the
+chosen database. It never loads `.env`, copies credentials into the repository,
+or applies schema/data migrations on startup.
+
+Before switching databases, apply the reviewed auth/access schema and reconcile
+accounts by email plus provider issuer/subject, preserving revocations. Existing
+cookies need matching database sessions and encryption keys; otherwise sign in
+again. Cognito migration and signup-admission triggers must read the same staging
+database before new invitations or historical password migration are tested.
+
+The November 16 local switch uses the existing database selected by
+`../gcp-analytics/gcp-backend/staging.env`, with the access branch running on
+ports 3040/4041. The private auth runtime is kept in the ignored
+`gcp-backend/.env.cognito-preview.json`; its database values are never used.
+Use a fresh sign-in after switching: the `gcp_access_staging` cookie and the
+existing staging session encryption key keep the earlier isolated sessions
+separate. No synthetic stores, accounts, sessions, or permissions are copied
+from the isolated database.
+
+Staging already had migrations 0065 and 0070–0073. This switch adds 0074–0077
+and the explicitly approved Gmail Platform Admin assignment, preserving the
+existing users, identities, historical account cohort, store ownership and
+reporting data. Migration 0077 aligns signup admission with automatic franchisee
+store scope; initial ownership-ledger rows are not required. Other existing
+accounts keep their current authorization mapping until explicitly translated.
+The reporting snapshot contains sales through November 9, 2026; choose that
+date or earlier for data-backed review. Later dates can have empty daily totals.
+
+## Earlier controlled Cognito preview
 
 The separate provider proof uses the existing `dashboard360-test` pool and a
 temporary, isolated Neon database. It starts HTTP only, with background jobs
