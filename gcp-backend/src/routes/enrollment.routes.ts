@@ -102,7 +102,12 @@ export function createEnrollmentRoutes(
     );
   register("/access/invitations/inspect", async (req, res) => {
     const input = body(req, ["invitationToken"]);
-    return res.json(await service().inspect(text(input.invitationToken)));
+    return res.json(
+      await service().inspect(
+        text(input.invitationToken),
+        req.cookies?.[env.COOKIE_NAME] ?? "",
+      ),
+    );
   });
   register("/access/enrollment/start", async (req, res) => {
     const input = body(req, ["invitationToken", "method", "password"]);

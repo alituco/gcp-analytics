@@ -35,6 +35,7 @@ const NATIVE_TRANSACTION_MILLISECONDS = 5 * 60_000;
 const RECENT_NATIVE_MILLISECONDS = 5 * 60_000;
 export type AuthenticatedSession = {
   userId: number;
+  email: string;
   provider: Provider;
   sessionId: string;
   googleLinked: boolean;
@@ -124,6 +125,7 @@ export class AuthService {
   private sessionSummary(row: SessionRecord): AuthenticatedSession {
     return {
       userId: Number(row.user_id),
+      email: row.email.trim().toLowerCase(),
       provider: row.provider,
       sessionId: row.id,
       googleLinked: row.google_linked,

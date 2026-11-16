@@ -180,6 +180,12 @@ preserving its native identity and exact read-only grants. These live checks use
 the account owner's confirmation, MFA, and Google sign-in; automated
 provider-contract tests alone do not prove that configuration.
 
+Invitations show one main next step: sign in, switch from a different account,
+or accept with the invited account. The server compares the authenticated
+account's full email with the invitation; matching masked hints is insufficient.
+Switching accounts preserves the invitation. Acceptance still independently
+requires the existing verified identity and recent-session checks.
+
 The isolated database initially lacked three serving tables and fiscal-calendar
 reference rows, causing the Daily Sales preview requests to fail. It now has the
 verified empty table definitions and the required calendar references. No sales

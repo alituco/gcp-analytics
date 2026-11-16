@@ -668,6 +668,7 @@ test("refreshing a remembered session never extends its original 30-day deadline
   h.tokens.refreshToken = "rotated-day-two";
   const refreshed = await h.service.authenticateSession(login.sessionToken);
   assert.equal(refreshed?.rememberMe, true);
+  assert.equal(refreshed?.email, "alice@example.com");
   assert.equal(
     refreshed?.expiresAt.toISOString(),
     login.expiresAt.toISOString(),
@@ -698,6 +699,7 @@ test("first authoritative Google login resolves the existing approved account an
     );
     const session = await h.service.authenticateSession(login.sessionToken);
     assert.equal(session?.userId, 20);
+    assert.equal(session?.email, "alice@example.com");
     assert.equal(session?.googleLinked, true);
     assert.equal(session?.nativeAuthenticatedAt, null);
   }

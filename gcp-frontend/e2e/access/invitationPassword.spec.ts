@@ -33,6 +33,7 @@ test.beforeEach(async ({ page, baseURL }) => {
         json: {
           emailHint: "new***@access-preview.example.invalid",
           existingAccount: false,
+          currentAccount: null,
         },
       });
     if (url.pathname.startsWith("/api/"))

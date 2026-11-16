@@ -40,6 +40,7 @@ function inspect(route: Route, existingAccount = false) {
   return route.fulfill({
     json: {
       existingAccount,
+      currentAccount: null,
       emailHint: token === firstToken ? firstHint : secondHint,
     },
   });

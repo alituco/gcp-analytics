@@ -76,14 +76,26 @@ export class EnrollmentService {
     private readonly clock: () => number = Date.now,
   ) {}
 
-  async inspect(invitationToken: string) {
+  async inspect(invitationToken: string, sessionToken = "") {
     const invitation = await this.repository.inspect(
       tokenHash(invitationToken),
     );
+    // This is display guidance only. Acceptance still performs its existing
+    // locked session, invitation and permission checks independently.
+    const session = isOpaqueSession(sessionToken)
+      ? await this.auth.authenticateSession(sessionToken)
+      : null;
+    const email = session?.email.trim().toLowerCase();
     const [local, domain] = invitation.email.split("@");
     return {
       emailHint: `${local.slice(0, 1)}***@${domain}`,
       existingAccount: invitation.existingAccount,
+      currentAccount: email
+        ? {
+            email,
+            matchesInvitation: email === invitation.email.trim().toLowerCase(),
+          }
+        : null,
     };
   }
   private async createProvider(

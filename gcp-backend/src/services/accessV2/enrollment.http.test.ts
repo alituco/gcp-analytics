@@ -45,10 +45,18 @@ async function fixture(
   app.use(
     "/api",
     createEnrollmentRoutes(() => ({
-      inspect: async (token) => {
-        calls.push(token);
+      inspect: async (token, sessionToken = "") => {
+        calls.push({ invitationToken: token, sessionToken });
         if (token === "error") throw new Error("private-provider-detail");
-        return { emailHint: "n***@example.invalid", existingAccount: false };
+        if (sessionToken === "service-outage")
+          throw new AuthError("AUTH_UNAVAILABLE", 503);
+        return {
+          emailHint: "n***@example.invalid",
+          existingAccount: false,
+          currentAccount: sessionToken
+            ? { email: "nancy@example.invalid", matchesInvitation: false }
+            : null,
+        };
       },
       state: async (input) => {
         calls.push(input);
@@ -292,4 +300,75 @@ test("state and retry use only the enrollment cookie and never expose its bindin
       (h.calls.at(-1) as { bindingToken: string }).bindingToken,
       h.binding,
     );
+  }));
+
+test("invitation inspect receives only the configured session cookie and returns private account guidance", () =>
+  fixture(async (h) => {
+    const anonymous = await h.post(
+      "/access/invitations/inspect",
+      { invitationToken: "synthetic" },
+      { cookie: `${env.COOKIE_NAME}_enrollment=${h.binding}` },
+    );
+    assert.equal(anonymous.status, 200);
+    assert.deepEqual(await anonymous.json(), {
+      emailHint: "n***@example.invalid",
+      existingAccount: false,
+      currentAccount: null,
+    });
+    assert.deepEqual(h.calls[0], {
+      invitationToken: "synthetic",
+      sessionToken: "",
+    });
+    const session = `s1.${randomToken()}`;
+    const signedIn = await h.post(
+      "/access/invitations/inspect",
+      { invitationToken: "synthetic" },
+      {
+        cookie: `${env.COOKIE_NAME}=${session}; ${env.COOKIE_NAME}_enrollment=${h.binding}`,
+      },
+    );
+    assert.equal(signedIn.status, 200);
+    assert.equal(signedIn.headers.get("cache-control"), "no-store");
+    assert.equal(signedIn.headers.get("referrer-policy"), "no-referrer");
+    assert.deepEqual(h.calls[1], {
+      invitationToken: "synthetic",
+      sessionToken: session,
+    });
+    assert.deepEqual(await signedIn.json(), {
+      emailHint: "n***@example.invalid",
+      existingAccount: false,
+      currentAccount: {
+        email: "nancy@example.invalid",
+        matchesInvitation: false,
+      },
+    });
+    for (const spoof of [
+      { email: "new@example.invalid" },
+      { sessionToken: session },
+      {
+        currentAccount: {
+          email: "new@example.invalid",
+          matchesInvitation: true,
+        },
+      },
+      { matchesInvitation: true },
+    ]) {
+      const denied = await h.post("/access/invitations/inspect", {
+        invitationToken: "synthetic",
+        ...spoof,
+      });
+      assert.equal(denied.status, 400);
+    }
+    assert.equal(h.calls.length, 2);
+  }));
+
+test("invitation account inspection preserves authentication outages instead of claiming a matching session", () =>
+  fixture(async (h) => {
+    const response = await h.post(
+      "/access/invitations/inspect",
+      { invitationToken: "synthetic" },
+      { cookie: `${env.COOKIE_NAME}=service-outage` },
+    );
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { code: "AUTH_UNAVAILABLE" });
   }));

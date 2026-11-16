@@ -36,6 +36,7 @@ export default function InvitationPage() {
   const [hint, setHint] = useState("");
   const [existing, setExisting] = useState(false);
   const [email, setEmail] = useState<string | null>(null);
+  const [accountMatches, setAccountMatches] = useState(false);
   const [nativeLink, setNativeLink] = useState(false);
   const [phase, setPhase] = useState<
     | "loading"
@@ -110,6 +111,7 @@ export default function InvitationPage() {
       setHint("");
       setExisting(false);
       setEmail(null);
+      setAccountMatches(false);
       setEnrollmentId("");
       setEnrollmentExpiresAt("");
       setChallenge(undefined);
@@ -195,10 +197,18 @@ export default function InvitationPage() {
             const details = await requestInvitation<{
               emailHint: string;
               existingAccount: boolean;
+              currentAccount: {
+                email: string;
+                matchesInvitation: boolean;
+              } | null;
             }>("invitations/inspect", { invitationToken });
             if (!isCurrent()) return;
             setHint(details.emailHint);
             setExisting(details.existingAccount);
+            setEmail(details.currentAccount?.email ?? null);
+            setAccountMatches(
+              details.currentAccount?.matchesInvitation === true,
+            );
             setPhase("choose");
           }
         } catch (failure) {
@@ -339,6 +349,17 @@ export default function InvitationPage() {
     } else throw new Error("Account setup could not start.");
   }
 
+  const choosingAccount =
+    phase === "choose" && !nativeLink && (existing || Boolean(email));
+  const wrongAccount = choosingAccount && Boolean(email) && !accountMatches;
+  async function signInToInvitation() {
+    window.location.assign(
+      email
+        ? await currentInvitation(() => logoutRedirect(window.location.origin))
+        : "/?reauth=1",
+    );
+  }
+
   return (
     <>
       <Head>
@@ -356,11 +377,15 @@ export default function InvitationPage() {
                   ? "Check your email"
                   : nativeLink
                     ? "Add a password"
-                    : "You’re invited"}
+                    : wrongAccount
+                      ? "Switch accounts to continue"
+                      : choosingAccount
+                        ? email
+                          ? "Accept your invitation"
+                          : "Sign in to accept"
+                        : "You’re invited"}
             </h1>
-            {hint && (
-              <p className="text-muted">This invitation was sent to {hint}.</p>
-            )}
+            {hint && <p className="text-muted">Invitation for {hint}</p>}
             {error && (
               <div className="alert alert-danger" role="alert">
                 {error}
@@ -369,19 +394,32 @@ export default function InvitationPage() {
             {phase === "loading" && !error && (
               <p role="status">Opening your invitation…</p>
             )}
-            {phase === "choose" && existing && !nativeLink ? (
+            {choosingAccount ? (
               <>
-                <p>
-                  Use your existing account to keep your current access and
-                  sign-in details.
-                </p>
                 {email && (
+                  <p>
+                    You’re signed in as <strong>{email}</strong>.
+                  </p>
+                )}
+                {wrongAccount || !email ? (
                   <>
-                    <p>
-                      Signed in as <strong>{email}</strong>.
-                    </p>
+                    <p>Sign in with the email that received this invitation.</p>
                     <button
-                      className="btn btn-primary w-100 mb-3"
+                      className="btn btn-primary w-100"
+                      disabled={busy}
+                      onClick={() => void run(signInToInvitation)}
+                    >
+                      {busy
+                        ? "Please wait…"
+                        : email
+                          ? "Switch account"
+                          : "Sign in to continue"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      className="btn btn-primary w-100"
                       disabled={busy}
                       onClick={() =>
                         void run(async () => {
@@ -392,29 +430,17 @@ export default function InvitationPage() {
                         })
                       }
                     >
-                      Accept invitation
+                      {busy ? "Joining…" : "Accept invitation"}
+                    </button>
+                    <button
+                      className="btn btn-link d-block mx-auto mt-2"
+                      disabled={busy}
+                      onClick={() => void run(signInToInvitation)}
+                    >
+                      Use another account
                     </button>
                   </>
                 )}
-                <button
-                  className="btn btn-outline-primary w-100"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      if (email)
-                        window.location.assign(
-                          await currentInvitation(() =>
-                            logoutRedirect(window.location.origin),
-                          ),
-                        );
-                      else window.location.assign("/?reauth=1");
-                    })
-                  }
-                >
-                  {email
-                    ? "Sign in with another account"
-                    : "Sign in to continue"}
-                </button>
               </>
             ) : phase === "choose" ? (
               <>
@@ -573,7 +599,9 @@ export default function InvitationPage() {
                 window.location.assign("/");
               }}
             >
-              Return to sign in
+              {phase === "choose" && !nativeLink
+                ? "Cancel"
+                : "Return to sign in"}
             </button>
           </div>
         </div>

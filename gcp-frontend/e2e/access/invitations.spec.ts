@@ -18,6 +18,7 @@ async function inspectNewInvite(page: Page) {
       json: {
         emailHint: "new***@access-preview.example.invalid",
         existingAccount: false,
+        currentAccount: null,
       },
     });
   });

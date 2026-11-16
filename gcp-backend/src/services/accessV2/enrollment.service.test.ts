@@ -4,7 +4,10 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import type { CognitoConfig } from "../auth/cognito/config";
 import type { CognitoClient } from "../auth/cognito/client";
-import type { AuthService } from "../auth/cognito/service";
+import type {
+  AuthService,
+  AuthenticatedSession,
+} from "../auth/cognito/service";
 import { hashToken, randomToken } from "../auth/cognito/crypto";
 import { AuthError } from "../auth/cognito/errors";
 import { enrollmentProofSigner, signEnrollmentProof } from "./enrollmentProof";
@@ -454,4 +457,98 @@ test("state is bound to browser/pool/client and returns only safe progress; stal
     () => h.service.state({ enrollmentId: h.record.id, bindingToken: "bad" }),
     { code: "INVALID_TRANSACTION" },
   );
+});
+
+function inspectedSession(email: string): AuthenticatedSession {
+  return {
+    userId: 7,
+    email,
+    provider: "cognito",
+    sessionId: randomUUID(),
+    googleLinked: false,
+    nativeAuthenticatedAt: new Date(),
+    expiresAt: new Date(Date.now() + 60_000),
+    rememberMe: false,
+  };
+}
+
+test("invitation inspection treats missing, malformed and expired session cookies as signed out", async () => {
+  const h = harness();
+  const expired = `s1.${randomToken()}`;
+  h.auth.authenticateSession = async (token) => {
+    assert.equal(token, expired);
+    h.calls.push("authenticateSession");
+    return null;
+  };
+  for (const token of [undefined, "not-a-session", expired]) {
+    assert.deepEqual(await h.service.inspect(h.invitationToken, token), {
+      emailHint: "n***@example.invalid",
+      existingAccount: false,
+      currentAccount: null,
+    });
+  }
+  assert.deepEqual(h.calls, [
+    "inspect",
+    "inspect",
+    "inspect",
+    "authenticateSession",
+  ]);
+});
+
+test("invitation inspection compares validated account email exactly after normalization and never accepts the invitation", async () => {
+  const h = harness();
+  const session = `s1.${randomToken()}`;
+  h.record.email = "New@Example.Invalid";
+  h.auth.authenticateSession = async (token) => {
+    assert.equal(token, session);
+    h.calls.push("authenticateSession");
+    return inspectedSession(" NEW@EXAMPLE.INVALID ");
+  };
+  assert.deepEqual(await h.service.inspect(h.invitationToken, session), {
+    emailHint: "N***@Example.Invalid",
+    existingAccount: false,
+    currentAccount: { email: "new@example.invalid", matchesInvitation: true },
+  });
+  assert.deepEqual(h.calls, ["inspect", "authenticateSession"]);
+});
+
+test("matching masked hints and email aliases do not imply invitation ownership", async () => {
+  const h = harness();
+  for (const email of ["nancy@example.invalid", "new+alias@example.invalid"]) {
+    h.auth.authenticateSession = async () => inspectedSession(email);
+    const result = await h.service.inspect(
+      h.invitationToken,
+      `s1.${randomToken()}`,
+    );
+    assert.deepEqual(result, {
+      emailHint: "n***@example.invalid",
+      existingAccount: false,
+      currentAccount: { email, matchesInvitation: false },
+    });
+    assert.equal(JSON.stringify(result).includes(h.record.email), false);
+  }
+  assert.deepEqual(h.calls, ["inspect", "inspect"]);
+});
+
+test("invitation inspection does not turn authentication or repository failures into a match", async () => {
+  const h = harness();
+  const outage = new AuthError("AUTH_UNAVAILABLE", 503);
+  h.auth.authenticateSession = async () => {
+    throw outage;
+  };
+  await assert.rejects(
+    h.service.inspect(h.invitationToken, `s1.${randomToken()}`),
+    (error) => error === outage,
+  );
+  h.repo.inspect = async () => {
+    throw outage;
+  };
+  h.auth.authenticateSession = async () => {
+    assert.fail("Invalid invitation must stop before session inspection");
+  };
+  await assert.rejects(
+    h.service.inspect(h.invitationToken, `s1.${randomToken()}`),
+    (error) => error === outage,
+  );
+  assert.deepEqual(h.calls, ["inspect"]);
 });
