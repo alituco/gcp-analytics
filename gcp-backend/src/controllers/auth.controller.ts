@@ -7,6 +7,7 @@ import {
 } from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
+import { canCreateNativePassword } from "../services/accessV2/enrollment.service";
 import {
   authCookieOptions,
   legacyCredentialsAllowed,
@@ -75,12 +76,10 @@ function cookieOpts() {
 
 async function passwordLogin(req: Request, res: Response) {
   if (getAuthMode() === "cognito")
-    return res
-      .status(403)
-      .json({
-        error: "Please use the new sign-in method",
-        code: "COGNITO_REQUIRED",
-      });
+    return res.status(403).json({
+      error: "Please use the new sign-in method",
+      code: "COGNITO_REQUIRED",
+    });
   const email = String(req.body?.email || "")
     .trim()
     .toLowerCase();
@@ -144,9 +143,9 @@ async function currentUser(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
   const { user } = authz;
-  const organization = user.franchisee_id
-    ? await getFranchiseeNameById(user.franchisee_id)
-    : null;
+  const organization = authz.accessView
+    ? authz.accessView.contexts.find((context) => context.key === authz.accessView?.selectedContext)?.label ?? null
+    : user.franchisee_id ? await getFranchiseeNameById(user.franchisee_id) : null;
   const displayName = buildUserDisplayName(user);
 
   return res.json({
@@ -162,6 +161,11 @@ async function currentUser(req: Request, res: Response) {
       accessProfile: authz.accessProfile,
       authProvider: (req as AuthedRequest).authSession?.provider ?? "legacy",
       googleLinked: (req as AuthedRequest).authSession?.googleLinked ?? false,
+      canCreatePassword: await canCreateNativePassword(
+        user.id,
+        (req as AuthedRequest).authSession?.provider,
+      ),
+      ...(authz.accessView ? { access: authz.accessView } : {}),
     },
   });
 }
@@ -201,12 +205,10 @@ export async function login(req: Request, res: Response) {
   try {
     return await passwordLogin(req, res);
   } catch {
-    return res
-      .status(503)
-      .json({
-        error: "Sign-in temporarily unavailable",
-        code: "TEMPORARILY_UNAVAILABLE",
-      });
+    return res.status(503).json({
+      error: "Sign-in temporarily unavailable",
+      code: "TEMPORARILY_UNAVAILABLE",
+    });
   }
 }
 
@@ -214,11 +216,9 @@ export async function me(req: Request, res: Response) {
   try {
     return await currentUser(req, res);
   } catch {
-    return res
-      .status(503)
-      .json({
-        error: "Authentication temporarily unavailable",
-        code: "TEMPORARILY_UNAVAILABLE",
-      });
+    return res.status(503).json({
+      error: "Authentication temporarily unavailable",
+      code: "TEMPORARILY_UNAVAILABLE",
+    });
   }
 }

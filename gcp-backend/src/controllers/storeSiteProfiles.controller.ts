@@ -1,3 +1,4 @@
+import { canReadAccessModule } from "../services/accessV2/readBoundary";
 import type { Request, Response } from "express";
 import { pool } from "../config/db";
 import {
@@ -194,12 +195,15 @@ export async function getStoreSiteProfiles(req: Request, res: Response) {
     });
   }
 
-  if (!authz.user.franchisee_id) {
+  if (
+    !authz.user.franchisee_id &&
+    !canReadAccessModule("store-profiles", brandKey)
+  ) {
     return res.status(403).json({ error: "forbidden" });
   }
 
   const rows = await getUserAccessibleStoresWithSiteProfile(
-    authz.user.franchisee_id,
+    authz.user.franchisee_id ?? 0,
     brandKey,
   );
   const ratePeriodsByStore = groupRatePeriodsByStore(

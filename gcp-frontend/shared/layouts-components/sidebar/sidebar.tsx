@@ -1,3 +1,4 @@
+import { accessFetch, readSelectedBrand, parseAccessView } from "@/src/lib/access/client";
 import Link from "next/link";
 import React, { Fragment, useEffect, useState } from "react";
 import SimpleBar from "simplebar-react";
@@ -67,13 +68,14 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
   useEffect(() => {
     if (BYPASS_AUTH) return;
     let active = true;
-    void fetch(withBase("/api/auth/me"), { credentials: "include" })
+    void accessFetch(withBase("/api/auth/me"), { credentials: "include" })
       .then(async (response) => {
         if (!response.ok) return EMPTY_MODULE_ACCESS_CONTEXT;
         const payload = (await response.json()) as {
           user?: {
             role?: string;
             accessProfile?: string;
+            access?: unknown;
             accessibleBrands?: unknown;
             capabilities?: unknown;
           };
@@ -81,13 +83,14 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
         return {
           role: payload.user?.role,
           accessProfile: payload.user?.accessProfile,
+          access: parseAccessView(payload.user?.access),
           accessibleBrands: Array.isArray(payload.user?.accessibleBrands)
             ? payload.user.accessibleBrands.map((value) => String(value))
             : [],
           capabilities: Array.isArray(payload.user?.capabilities)
             ? payload.user.capabilities.map((value) => String(value))
             : [],
-          selectedBrand: localStorage.getItem("selectedBrand"),
+          selectedBrand: readSelectedBrand(),
         };
       })
       .then((access) => {

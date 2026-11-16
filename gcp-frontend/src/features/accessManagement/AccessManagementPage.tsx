@@ -1,0 +1,413 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  Button,
+  Card,
+  Form,
+  Spinner,
+  Table,
+  Tabs,
+  Tab,
+} from "react-bootstrap";
+import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { readAccessContext } from "@/src/lib/access/client";
+import { managementRequest } from "./api";
+import { ChangeReview } from "./Controls";
+import { TeamEditor } from "./TeamEditor";
+import { StaffInvitationEditor, UserAccessEditor } from "./StaffEditor";
+import {
+  BusinessSettings,
+  NewBusinessEditor,
+  OwnershipEditor,
+} from "./BusinessEditor";
+import type { Overview, Team } from "./model";
+
+export function AccessManagementPage() {
+  const { checking, user } = useRequireAuth({ redirectIfNoBrand: false });
+  const allowed = user?.access?.canManagePlatform === true;
+  const context = user?.access?.selectedContext ?? null;
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [selectedUser, setSelectedUser] = useState("");
+  const [activeTab, setActiveTab] = useState("people");
+  const [selectedOrganization, setSelectedOrganization] = useState("");
+  const [team, setTeam] = useState<Team | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!allowed || readAccessContext() !== context) return;
+      setLoading(true);
+      setError("");
+      try {
+        const next = await managementRequest<Overview>(
+          "/admin/overview",
+          "GET",
+          undefined,
+          signal,
+        );
+        const nextTeam = selectedOrganization
+          ? await managementRequest<Team>(
+              `/organizations/${selectedOrganization}/team`,
+              "GET",
+              undefined,
+              signal,
+            )
+          : null;
+        if (signal?.aborted) return;
+        setOverview(next);
+        setTeam(nextTeam);
+      } catch (failure) {
+        if (signal?.aborted) return;
+        setOverview(null);
+        setTeam(null);
+        const message =
+          failure instanceof Error
+            ? failure.message
+            : "Unable to load access settings.";
+        setError(message);
+        throw new Error(message);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [allowed, selectedOrganization, context],
+  );
+  useEffect(() => {
+    setOverview(null);
+    setTeam(null);
+    const controller = new AbortController();
+    void load(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [load]);
+  if (checking)
+    return (
+      <div className="p-4">
+        <Spinner size="sm" /> Checking access…
+      </div>
+    );
+  if (!allowed)
+    return (
+      <Alert variant="warning" className="m-4">
+        Platform administration is not available in this context.
+      </Alert>
+    );
+  const account = overview?.users.find(
+    (candidate) => String(candidate.id) === selectedUser,
+  );
+  const profile = overview?.staffProfiles.find(
+    (candidate) => String(candidate.user_id) === selectedUser,
+  );
+  return (
+    <div className="container-fluid py-4">
+      <div className="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <h1 className="h3 mb-1">Access administration</h1>
+          <p className="text-muted mb-0">
+            Manage people, businesses, reporting access and ownership history.
+          </p>
+        </div>
+        <Button
+          variant="outline-primary"
+          disabled={loading}
+          onClick={() => void load().catch(() => {})}
+        >
+          Refresh
+        </Button>
+      </div>
+      {error && <Alert variant="danger">{error}</Alert>}
+      {loading && (
+        <div className="py-3">
+          <Spinner size="sm" /> Loading access settings…
+        </div>
+      )}
+      {overview && (
+        <ChangeReview context={context} reload={load}>
+          {(review) => (
+            <Tabs
+              activeKey={activeTab}
+              onSelect={(key) => {
+                if (key) setActiveTab(key);
+              }}
+              className="mb-4"
+            >
+              <Tab eventKey="people" title="People">
+                <Card className="custom-card">
+                  <Card.Header>
+                    <Card.Title>Existing accounts</Card.Title>
+                  </Card.Header>
+                  <Card.Body>
+                    <Form.Label htmlFor="access-person">
+                      Manage a person
+                    </Form.Label>
+                    <Form.Select
+                      id="access-person"
+                      value={selectedUser}
+                      onChange={(event) => setSelectedUser(event.target.value)}
+                    >
+                      <option value="">Choose a person</option>
+                      {overview.users.map((candidate) => (
+                        <option key={candidate.id} value={candidate.id}>
+                          {candidate.email}
+                          {candidate.is_active ? "" : " · disabled"}
+                        </option>
+                      ))}
+                    </Form.Select>
+                  </Card.Body>
+                </Card>
+                {account && (
+                  <UserAccessEditor
+                    key={`${account.id}:${account.access_revision}:${account.platform_revision}:${account.dbac_revision}:${profile?.revision}`}
+                    user={account}
+                    profile={profile}
+                    overview={overview}
+                    review={review}
+                  />
+                )}
+                <StaffInvitationEditor overview={overview} review={review} />
+              </Tab>
+              <Tab eventKey="businesses" title="Businesses">
+                <Card className="custom-card">
+                  <Card.Header>
+                    <Card.Title>Business access</Card.Title>
+                  </Card.Header>
+                  <Card.Body>
+                    <Form.Label htmlFor="access-business">Business</Form.Label>
+                    <Form.Select
+                      id="access-business"
+                      value={selectedOrganization}
+                      onChange={(event) =>
+                        setSelectedOrganization(event.target.value)
+                      }
+                    >
+                      <option value="">Choose a business</option>
+                      {overview.organizations.map((organization) => (
+                        <option key={organization.id} value={organization.id}>
+                          {organization.name}
+                          {organization.is_active ? "" : " · suspended"}
+                        </option>
+                      ))}
+                    </Form.Select>
+                  </Card.Body>
+                </Card>
+                {team && (
+                  <>
+                    <BusinessSettings
+                      key={`${team.organization.id}:${team.organization.revision}`}
+                      team={team}
+                      overview={overview}
+                      review={review}
+                    />
+                    {team.organization.is_active ? (
+                      <TeamEditor
+                        key={`${team.organization.id}:${team.organization.revision}:${team.members.map((member) => `${member.id}-${member.revision}`).join(",")}`}
+                        team={team}
+                        actorRole="platform"
+                        review={review}
+                        users={overview.users}
+                      />
+                    ) : (
+                      <Alert variant="warning">
+                        This business is suspended. Enable business access
+                        before changing its team.
+                      </Alert>
+                    )}
+                  </>
+                )}
+                <NewBusinessEditor review={review} />
+              </Tab>
+              <Tab eventKey="ownership" title="Store ownership">
+                <OwnershipEditor
+                  key={overview.stores
+                    .map((store) => `${store.id}-${store.ownership_revision}`)
+                    .join(",")}
+                  overview={overview}
+                  review={review}
+                />
+              </Tab>
+              <Tab eventKey="invitations" title="Invitations">
+                <Card className="custom-card">
+                  <Card.Body>
+                    <Table responsive>
+                      <thead>
+                        <tr>
+                          <th>Email</th>
+                          <th>Invitation</th>
+                          <th>Status</th>
+                          <th>Expires</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.invitations?.map((invite) => (
+                          <tr key={invite.id}>
+                            <td>{invite.email}</td>
+                            <td>
+                              {invite.target_kind === "staff"
+                                ? "Staff"
+                                : `Business ${invite.target_role}`}
+                            </td>
+                            <td>{invite.status}</td>
+                            <td>
+                              {new Date(invite.expires_at).toLocaleDateString()}
+                            </td>
+                            <td>
+                              {invite.status === "pending" && (
+                                <Button
+                                  size="sm"
+                                  variant="outline-danger"
+                                  onClick={() =>
+                                    review({
+                                      title: "Cancel invitation",
+                                      summary: [
+                                        invite.email,
+                                        "This invitation link will stop working.",
+                                      ],
+                                      path: `/invitations/${invite.id}/revoke`,
+                                      method: "POST",
+                                      body: {
+                                        expectedRevision: Number(
+                                          invite.revision,
+                                        ),
+                                      },
+                                    })
+                                  }
+                                >
+                                  Cancel
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                  </Card.Body>
+                </Card>
+              </Tab>
+              <Tab eventKey="audit" title="Recent changes">
+                <Card className="custom-card">
+                  <Card.Body>
+                    <Table responsive>
+                      <thead>
+                        <tr>
+                          <th>When</th>
+                          <th>Change</th>
+                          <th>Reason</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.audit.map((event) => (
+                          <tr key={event.id}>
+                            <td>
+                              {new Date(event.created_at).toLocaleString()}
+                            </td>
+                            <td>{event.action.replaceAll(".", " ")}</td>
+                            <td>{event.reason}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                  </Card.Body>
+                </Card>
+              </Tab>
+            </Tabs>
+          )}
+        </ChangeReview>
+      )}
+    </div>
+  );
+}
+
+export function ManageTeamPage() {
+  const { checking, user } = useRequireAuth({ redirectIfNoBrand: false });
+  const context = user?.access?.selectedContext ?? null;
+  const allowed =
+    user?.access?.canManageTeam === true &&
+    context?.startsWith("organization:");
+  const organizationId = allowed ? context!.slice(13) : null;
+  const selected = user?.access?.contexts.find(
+    (candidate) => candidate.key === context,
+  );
+  const actorRole = selected?.role === "owner" ? "owner" : "admin";
+  const [team, setTeam] = useState<Team | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!organizationId) return;
+      setLoading(true);
+      setError("");
+      try {
+        const next = await managementRequest<Team>(
+          `/organizations/${organizationId}/team`,
+          "GET",
+          undefined,
+          signal,
+        );
+        if (!signal?.aborted) setTeam(next);
+      } catch (failure) {
+        if (signal?.aborted) return;
+        setTeam(null);
+        const message =
+          failure instanceof Error
+            ? failure.message
+            : "Unable to load your team.";
+        setError(message);
+        throw new Error(message);
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [organizationId],
+  );
+  useEffect(() => {
+    setTeam(null);
+    const controller = new AbortController();
+    void load(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [load]);
+  if (checking)
+    return (
+      <div className="p-4">
+        <Spinner size="sm" /> Checking access…
+      </div>
+    );
+  if (!allowed)
+    return (
+      <Alert variant="warning" className="m-4">
+        Choose a business where you are an owner or admin to manage its team.
+      </Alert>
+    );
+  return (
+    <div className="container-fluid py-4">
+      <div className="d-flex justify-content-between mb-3">
+        <div>
+          <h1 className="h3">Manage team</h1>
+          <p className="text-muted">
+            Invite people and manage access within this business.
+          </p>
+        </div>
+        <Button
+          variant="outline-primary"
+          disabled={loading}
+          onClick={() => void load().catch(() => {})}
+        >
+          Refresh
+        </Button>
+      </div>
+      {error && <Alert variant="danger">{error}</Alert>}
+      {loading && <Spinner size="sm" />}
+      {team && (
+        <ChangeReview context={context} reload={load}>
+          {(review) => (
+            <TeamEditor
+              key={`${team.organization.id}:${team.organization.revision}:${team.members.map((member) => `${member.id}-${member.revision}`).join(",")}`}
+              team={team}
+              actorRole={actorRole}
+              review={review}
+            />
+          )}
+        </ChangeReview>
+      )}
+    </div>
+  );
+}

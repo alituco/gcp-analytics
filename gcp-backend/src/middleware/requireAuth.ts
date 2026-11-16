@@ -13,6 +13,8 @@ import {
   enforceAuthOrigin,
   legacyCredentialsAllowed,
 } from "../services/auth/authHttp";
+import { AccessHttpError } from "../services/accessV2/http";
+import { runWithAccessExecution } from "../services/accessV2/runtime";
 
 type AuthedRequest = Request & {
   cookies?: Record<string, string | undefined>;
@@ -63,12 +65,10 @@ export async function requireAuth(
       isOpaqueSession(token) &&
       (!(error instanceof AuthError) || error.status >= 500)
     ) {
-      return res
-        .status(503)
-        .json({
-          error: "Authentication temporarily unavailable",
-          code: "TEMPORARILY_UNAVAILABLE",
-        });
+      return res.status(503).json({
+        error: "Authentication temporarily unavailable",
+        code: "TEMPORARILY_UNAVAILABLE",
+      });
     }
     return res.status(401).json({ error: "unauthorized" });
   }
@@ -97,13 +97,37 @@ export async function requireAuth(
         detail: "This API is unavailable for the DBAC reporting profile.",
       });
     }
-  } catch {
-    return res
-      .status(503)
-      .json({
-        error: "Authentication temporarily unavailable",
-        code: "TEMPORARILY_UNAVAILABLE",
-      });
+    if (authz.accessV2) {
+      res.setHeader("Cache-Control", "private, no-store");
+      res.vary("Cookie");
+      res.vary("X-Access-Context");
+      // A staged v2 account can still hold an old session. Its mutations have
+      // the same origin boundary before and after the Cognito cutover.
+      if (
+        getAuthMode() === "legacy" &&
+        !["GET", "HEAD", "OPTIONS"].includes(req.method)
+      ) {
+        const origin = process.env.AUTH_PUBLIC_ORIGIN;
+        if (!origin)
+          return res
+            .status(503)
+            .json({ error: "unavailable", code: "TEMPORARILY_UNAVAILABLE" });
+        if (req.get("origin") !== origin)
+          return res
+            .status(403)
+            .json({ error: "forbidden", code: "INVALID_ORIGIN" });
+      }
+      return runWithAccessExecution(authz.accessV2, next);
+    }
+  } catch (error) {
+    if (error instanceof AccessHttpError)
+      return res
+        .status(error.status)
+        .json({ error: "forbidden", code: error.code });
+    return res.status(503).json({
+      error: "Authentication temporarily unavailable",
+      code: "TEMPORARILY_UNAVAILABLE",
+    });
   }
   return next();
 }

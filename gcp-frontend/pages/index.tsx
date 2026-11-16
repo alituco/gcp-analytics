@@ -1,3 +1,4 @@
+import { readSelectedBrand, accessFetch, storeSelectedBrand } from "@/src/lib/access/client";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
 import {
@@ -192,10 +193,10 @@ const Page = () => {
 
   const ensureSelectedBrand = async () => {
     if (typeof window === "undefined") return {};
-    const existing = localStorage.getItem("selectedBrand");
+    const existing = readSelectedBrand();
 
     try {
-      const meRes = await fetch(withBase("/api/auth/me"), {
+      const meRes = await accessFetch(withBase("/api/auth/me"), {
         method: "GET",
         credentials: "include",
       });
@@ -206,8 +207,8 @@ const Page = () => {
       };
       const user = payload.user ?? {};
       const selectedBrand = selectAuthenticationBrand(user, existing);
-      if (selectedBrand) localStorage.setItem("selectedBrand", selectedBrand);
-      else localStorage.removeItem("selectedBrand");
+      if (selectedBrand) storeSelectedBrand(selectedBrand);
+      else storeSelectedBrand(null);
       return user;
     } catch {
       return {};
@@ -232,7 +233,7 @@ const Page = () => {
 
     (async () => {
       try {
-        const res = await fetch(withBase("/api/auth/me"), {
+        const res = await accessFetch(withBase("/api/auth/me"), {
           method: "GET",
           credentials: "include",
         });
@@ -256,11 +257,11 @@ const Page = () => {
           const user = payload.user ?? {};
           const selectedBrand = selectAuthenticationBrand(
             user,
-            localStorage.getItem("selectedBrand"),
+            readSelectedBrand(),
           );
           if (selectedBrand)
-            localStorage.setItem("selectedBrand", selectedBrand);
-          else localStorage.removeItem("selectedBrand");
+            storeSelectedBrand(selectedBrand);
+          else storeSelectedBrand(null);
           router.replace(getAuthLandingPath(user));
           return;
         }
@@ -292,7 +293,7 @@ const Page = () => {
     setLoading(true);
 
     try {
-      const res = await fetch(withBase("/api/auth/login"), {
+      const res = await accessFetch(withBase("/api/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

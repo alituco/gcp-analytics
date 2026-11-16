@@ -15,22 +15,7 @@ concurrency:
 
 jobs:
   authentication-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - run: npm ci
-        working-directory: gcp-backend
-      - run: npm run typecheck
-        working-directory: gcp-backend
-      - run: npm run test:auth
-        working-directory: gcp-backend
-      - run: npm ci
-        working-directory: gcp-frontend
-      - run: npm run test:auth
-        working-directory: gcp-frontend
+    uses: ./.github/workflows/auth-access.yml
 
   daily-sales-report-parity:
     runs-on: ubuntu-latest

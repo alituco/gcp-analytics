@@ -39,6 +39,7 @@ import {
   downloadDunnTrafficReport,
   downloadDunnWtdReport,
   getDunnReportReadiness,
+  getDunnReportOptions,
   getDunnReportRuns,
   getDunnReportSettings,
   putDunnReportSettings,
@@ -248,6 +249,7 @@ dunnRoutes.get(
   requireAuth,
   getDunnReportReadiness,
 );
+dunnRoutes.get("/dunn/plum/report-options", requireAuth, getDunnReportOptions);
 dunnRoutes.post(
   "/dunn/plum/daily-labor-report",
   requireAuth,

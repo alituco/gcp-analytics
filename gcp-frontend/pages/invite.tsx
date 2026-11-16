@@ -1,0 +1,531 @@
+import React, { useEffect, useState } from "react";
+import Head from "next/head";
+import { useRouter } from "next/router";
+import { accessFetch, storeAccessContext } from "@/src/lib/access/client";
+import {
+  invitationFromFragment,
+  invitationRequest,
+  pendingInvitation,
+  rememberInvitation,
+} from "@/src/lib/access/invitationClient";
+import {
+  answerPasswordChallenge,
+  newPasswordError,
+  parsePasswordAuthResult,
+  type PasswordChallenge,
+} from "@/src/lib/auth/cognitoPassword";
+import { logoutRedirect, safeAuthRedirect } from "@/src/lib/auth/authClient";
+
+type Enrollment = {
+  status:
+    | "confirmation_required"
+    | "password_and_mfa_required"
+    | "redirect"
+    | "redirect_required"
+    | "in_progress"
+    | "manual_reconciliation_required"
+    | "completed";
+  enrollmentId: string;
+  expiresAt: string;
+  redirectUrl?: string;
+  resumed?: boolean;
+};
+const ENROLLMENT_KEY = "dashboard-invitation-enrollment";
+
+export default function InvitationPage() {
+  const router = useRouter();
+  const [token, setToken] = useState<string | null>(null);
+  const [hint, setHint] = useState("");
+  const [existing, setExisting] = useState(false);
+  const [email, setEmail] = useState<string | null>(null);
+  const [nativeLink, setNativeLink] = useState(false);
+  const [phase, setPhase] = useState<
+    | "loading"
+    | "choose"
+    | "confirmation"
+    | "password"
+    | "mfa"
+    | "google"
+    | "pending"
+    | "blocked"
+  >("loading");
+  const [enrollmentId, setEnrollmentId] = useState("");
+  const [enrollmentExpiresAt, setEnrollmentExpiresAt] = useState("");
+  const [challenge, setChallenge] = useState<PasswordChallenge>();
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!router.isReady) return;
+    let cancelled = false;
+    const fromLink = invitationFromFragment(window.location.hash);
+    if (fromLink) rememberInvitation(fromLink);
+    if (window.location.hash) {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname + window.location.search,
+      );
+      void router.replace(
+        { pathname: router.pathname, query: router.query },
+        undefined,
+        { shallow: true, scroll: false },
+      );
+    }
+    const invitationToken = fromLink ?? pendingInvitation();
+    const linking =
+      new URLSearchParams(window.location.search).get("mode") ===
+      "add-password";
+    setToken(invitationToken);
+    setNativeLink(linking);
+    void (async () => {
+      try {
+        const response = await accessFetch("/api/auth/me", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        const me = response.ok ? (await response.json()).user : null;
+        if (cancelled) return;
+        setEmail(me?.email ?? null);
+        const saved = window.sessionStorage.getItem(ENROLLMENT_KEY);
+        if (saved) {
+          const state = JSON.parse(saved);
+          if (
+            state.token === invitationToken &&
+            state.linking === linking &&
+            typeof state.enrollmentId === "string"
+          ) {
+            const authoritative = await invitationRequest<Enrollment>(
+              "enrollment/state",
+              { enrollmentId: state.enrollmentId },
+            );
+            if (cancelled) return;
+            if (authoritative.status === "completed") {
+              finish();
+              return;
+            }
+            setEnrollmentId(authoritative.enrollmentId);
+            setEnrollmentExpiresAt(authoritative.expiresAt);
+            if (authoritative.status === "confirmation_required")
+              setPhase("confirmation");
+            else if (authoritative.status === "password_and_mfa_required") {
+              setPhase("password");
+              if (
+                state.challenge &&
+                Date.parse(state.challenge.expiresAt) > Date.now()
+              ) {
+                const parsed = parsePasswordAuthResult(state.challenge);
+                if (parsed.status === "challenge") {
+                  setChallenge(parsed);
+                  setPhase("mfa");
+                }
+              }
+            } else if (authoritative.status === "redirect_required")
+              setPhase("google");
+            else if (authoritative.status === "in_progress") {
+              setPhase("pending");
+              setError(
+                "Account setup is still being checked. Check again in a moment.",
+              );
+            } else if (
+              authoritative.status === "manual_reconciliation_required"
+            ) {
+              setPhase("blocked");
+              setError(
+                "Account setup needs an administrator’s help before you can continue. Please contact the person who invited you.",
+              );
+            }
+            return;
+          }
+        }
+        if (linking) {
+          if (!me)
+            throw new Error("Sign in with Google before adding a password.");
+          setPhase("choose");
+        } else {
+          if (!invitationToken)
+            throw new Error(
+              "Open the invitation link you received to continue.",
+            );
+          const details = await invitationRequest<{
+            emailHint: string;
+            existingAccount: boolean;
+          }>("invitations/inspect", { invitationToken });
+          if (cancelled) return;
+          setHint(details.emailHint);
+          setExisting(details.existingAccount);
+          setPhase("choose");
+        }
+      } catch (failure) {
+        if (!cancelled)
+          setError(
+            failure instanceof Error
+              ? failure.message
+              : "Unable to open this invitation.",
+          );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Wait for Next's initial navigation before scrubbing the fragment so its
+    // hydration update cannot restore the old URL afterward.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router.isReady]);
+
+  const run = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+    } catch (failure) {
+      setError(
+        failure instanceof Error ? failure.message : "Please try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  function saveState(
+    next: "confirmation" | "password" | "mfa" | "choose",
+    id: string,
+    expiresAt: string,
+    nextChallenge?: PasswordChallenge,
+  ) {
+    window.sessionStorage.setItem(
+      ENROLLMENT_KEY,
+      JSON.stringify({
+        token,
+        linking: nativeLink,
+        phase: next,
+        enrollmentId: id,
+        expiresAt,
+        challenge: nextChallenge,
+      }),
+    );
+    setEnrollmentId(id);
+    setEnrollmentExpiresAt(expiresAt);
+    setPhase(next);
+    setCode("");
+  }
+  function finish() {
+    rememberInvitation(null);
+    window.sessionStorage.removeItem(ENROLLMENT_KEY);
+    storeAccessContext(null);
+    window.location.assign("/app/choose-context");
+  }
+  async function beginPassword(id: string) {
+    const raw = await invitationRequest<unknown>("enrollment/password", {
+      enrollmentId: id,
+      password,
+      rememberMe: false,
+    });
+    const result = parsePasswordAuthResult(raw);
+    setPassword("");
+    setConfirmation("");
+    if (result.status !== "challenge" || result.challenge !== "EMAIL_OTP")
+      throw new Error(
+        "Email verification could not start. Please contact your administrator.",
+      );
+    setChallenge(result);
+    saveState("mfa", id, enrollmentExpiresAt, result);
+  }
+  async function start(method: "native" | "google") {
+    if (method === "native") {
+      const message = newPasswordError(password, confirmation);
+      if (message) throw new Error(message);
+    }
+    const result = await invitationRequest<Enrollment>(
+      nativeLink ? "enrollment/native-link" : "enrollment/start",
+      nativeLink
+        ? { password }
+        : {
+            invitationToken: token,
+            method,
+            ...(method === "native" ? { password } : {}),
+          },
+    );
+    if (result.resumed) {
+      setPassword("");
+      setConfirmation("");
+    }
+    if (result.status === "redirect" && result.redirectUrl) {
+      // Keep the browser-bound reservation so a cancelled provider redirect
+      // can resume the same invitation without creating another account.
+      saveState("choose", result.enrollmentId, result.expiresAt);
+      window.location.assign(
+        safeAuthRedirect(result.redirectUrl, window.location.origin),
+      );
+    } else if (result.status === "confirmation_required")
+      saveState("confirmation", result.enrollmentId, result.expiresAt);
+    else if (result.status === "password_and_mfa_required")
+      saveState("password", result.enrollmentId, result.expiresAt);
+    else if (
+      result.status === "in_progress" ||
+      result.status === "manual_reconciliation_required"
+    ) {
+      saveState("choose", result.enrollmentId, result.expiresAt);
+      setPhase(result.status === "in_progress" ? "pending" : "blocked");
+      throw new Error(
+        result.status === "in_progress"
+          ? "Account setup is still being checked. Reload this page in a moment before continuing."
+          : "Account setup needs an administrator’s help. Please contact the person who invited you.",
+      );
+    } else throw new Error("Account setup could not start.");
+  }
+
+  return (
+    <>
+      <Head>
+        <title>{nativeLink ? "Add a password" : "Dashboard invitation"}</title>
+        <meta name="referrer" content="no-referrer" />
+      </Head>
+      <main className="container py-5" style={{ maxWidth: 600 }}>
+        <div className="card shadow-sm">
+          <div className="card-body p-4 p-md-5">
+            <p className="text-muted mb-2">Gala Capital Partners</p>
+            <h1 className="h3 mb-3">
+              {phase === "confirmation"
+                ? "Verify your email"
+                : phase === "mfa"
+                  ? "Check your email"
+                  : nativeLink
+                    ? "Add a password"
+                    : "You’re invited"}
+            </h1>
+            {hint && (
+              <p className="text-muted">This invitation was sent to {hint}.</p>
+            )}
+            {error && (
+              <div className="alert alert-danger" role="alert">
+                {error}
+              </div>
+            )}
+            {phase === "loading" && !error && (
+              <p role="status">Opening your invitation…</p>
+            )}
+            {phase === "choose" && existing && !nativeLink ? (
+              <>
+                <p>
+                  Use your existing account to keep your current access and
+                  sign-in details.
+                </p>
+                {email && (
+                  <>
+                    <p>
+                      Signed in as <strong>{email}</strong>.
+                    </p>
+                    <button
+                      className="btn btn-primary w-100 mb-3"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          await invitationRequest("invitations/accept", {
+                            invitationToken: token,
+                          });
+                          finish();
+                        })
+                      }
+                    >
+                      Accept invitation
+                    </button>
+                  </>
+                )}
+                <button
+                  className="btn btn-outline-primary w-100"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      if (email)
+                        window.location.assign(
+                          await logoutRedirect(window.location.origin),
+                        );
+                      else window.location.assign("/?reauth=1");
+                    })
+                  }
+                >
+                  {email
+                    ? "Sign in with another account"
+                    : "Sign in to continue"}
+                </button>
+              </>
+            ) : phase === "choose" ? (
+              <>
+                {!nativeLink && (
+                  <>
+                    <button
+                      className="btn btn-outline-primary w-100 mb-3"
+                      disabled={busy}
+                      onClick={() => void run(() => start("google"))}
+                    >
+                      Continue with Google
+                    </button>
+                    <p className="text-center text-muted">
+                      or create a password
+                    </p>
+                  </>
+                )}
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void run(() => start("native"));
+                  }}
+                >
+                  <label className="form-label" htmlFor="invite-password">
+                    Password
+                  </label>
+                  <input
+                    id="invite-password"
+                    className="form-control mb-2"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                  <p className="small text-muted">
+                    At least 12 characters, with uppercase, lowercase, a number,
+                    and a symbol.
+                  </p>
+                  <label className="form-label" htmlFor="invite-confirmation">
+                    Confirm password
+                  </label>
+                  <input
+                    id="invite-confirmation"
+                    className="form-control mb-3"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    value={confirmation}
+                    onChange={(event) => setConfirmation(event.target.value)}
+                  />
+                  <button className="btn btn-primary w-100" disabled={busy}>
+                    {busy ? "Please wait…" : "Continue"}
+                  </button>
+                </form>
+              </>
+            ) : null}
+            {(phase === "confirmation" || phase === "mfa") && (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void run(async () => {
+                    if (phase === "confirmation") {
+                      await invitationRequest("enrollment/confirm", {
+                        enrollmentId,
+                        code,
+                      });
+                      saveState("password", enrollmentId, enrollmentExpiresAt);
+                      if (password) await beginPassword(enrollmentId);
+                    } else if (challenge) {
+                      const result = await answerPasswordChallenge({
+                        transactionId: challenge.transactionId,
+                        code,
+                      });
+                      if (result.status === "authenticated") finish();
+                      else {
+                        setChallenge(result);
+                        saveState(
+                          "mfa",
+                          enrollmentId,
+                          enrollmentExpiresAt,
+                          result,
+                        );
+                      }
+                    }
+                  });
+                }}
+              >
+                <p>
+                  {phase === "confirmation"
+                    ? "Enter the code we sent to confirm your email address."
+                    : "Enter the newest sign-in code. This is separate from the email confirmation code."}
+                </p>
+                <label className="form-label" htmlFor="invitation-code">
+                  Verification code
+                </label>
+                <input
+                  id="invitation-code"
+                  className="form-control mb-3"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  value={code}
+                  onChange={(event) =>
+                    setCode(event.target.value.replace(/\D/g, ""))
+                  }
+                />
+                <button className="btn btn-primary w-100" disabled={busy}>
+                  {busy ? "Verifying…" : "Verify and continue"}
+                </button>
+              </form>
+            )}
+            {phase === "password" && (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void run(() => beginPassword(enrollmentId));
+                }}
+              >
+                <p>
+                  Your email is confirmed. Enter the password you chose to
+                  finish signing in.
+                </p>
+                <label className="form-label" htmlFor="resume-password">
+                  Password
+                </label>
+                <input
+                  id="resume-password"
+                  className="form-control mb-3"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                <button className="btn btn-primary w-100" disabled={busy}>
+                  Continue
+                </button>
+              </form>
+            )}
+            {phase === "google" && (
+              <button
+                className="btn btn-primary w-100"
+                disabled={busy}
+                onClick={() => void run(() => start("google"))}
+              >
+                Continue with Google
+              </button>
+            )}
+            {phase === "pending" && (
+              <button
+                className="btn btn-outline-primary"
+                onClick={() => window.location.reload()}
+              >
+                Check again
+              </button>
+            )}
+            <button
+              className="btn btn-link mt-3 px-0"
+              onClick={() => {
+                rememberInvitation(null);
+                window.sessionStorage.removeItem(ENROLLMENT_KEY);
+                window.location.assign("/");
+              }}
+            >
+              Return to sign in
+            </button>
+          </div>
+        </div>
+      </main>
+    </>
+  );
+}
+InvitationPage.layout = "Authenticationlayout";

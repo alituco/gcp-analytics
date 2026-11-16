@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 /**
  * Frontend API client for Rusty Taco endpoints.
  *
@@ -136,7 +137,7 @@ function qs(params: Record<string, string | number | undefined>): string {
 }
 
 async function get<T>(url: string): Promise<T> {
-  const res = await fetch(withBase(url), { credentials: "include" });
+  const res = await accessFetch(withBase(url), { credentials: "include" });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`GET ${url} → ${res.status}: ${text || res.statusText}`);
@@ -301,7 +302,7 @@ export async function downloadDailyFlashPdf(opts: {
   const url = withBase(
     `/api/reports/daily-flash${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(",") })}`,
   );
-  const res = await fetch(url, { credentials: "include" });
+  const res = await accessFetch(url, { credentials: "include" });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(
@@ -328,7 +329,7 @@ export async function runRustyPlumDailySalesReport(
   busiDate: string,
 ): Promise<RustyPlumDailySalesReportResponse> {
   const url = withBase("/api/rusty/plum/daily-sales-report");
-  const res = await fetch(url, {
+  const res = await accessFetch(url, {
     method: "POST",
     credentials: "include",
     headers: {
@@ -352,7 +353,7 @@ export async function runRustyPlumDailyFlashReport(
   busiDate: string,
 ): Promise<RustyPlumDailySalesReportResponse> {
   const url = withBase("/api/rusty/plum/daily-flash-report");
-  const res = await fetch(url, {
+  const res = await accessFetch(url, {
     method: "POST",
     credentials: "include",
     headers: {
@@ -379,7 +380,7 @@ export async function downloadRustyPlumDailyFlashPdf(opts: {
   systemScope?: RustySystemScope;
 }): Promise<void> {
   const url = withBase("/api/rusty/plum/daily-flash-pdf");
-  const res = await fetch(url, {
+  const res = await accessFetch(url, {
     method: "POST",
     credentials: "include",
     headers: {

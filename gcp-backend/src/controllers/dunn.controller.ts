@@ -1,3 +1,5 @@
+import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
+import { getAccessExecution } from "../services/accessV2/runtime";
 import type { Request, Response } from "express";
 import { pool } from "../config/db";
 import {
@@ -155,6 +157,7 @@ export async function exportDunnLtoDailyFrequencyCsv(
   req: Request,
   res: Response,
 ) {
+  const canDeliver = createAccessDeliveryGuard(req);
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
   if (!requireDunnLtoExportAccess(authz, res)) return;
@@ -297,6 +300,7 @@ export async function exportDunnLtoDailyFrequencyCsv(
     });
     const filename = `${publishedCampaign.filenamePrefix}_${startDate}_to_${endDate}.csv`;
 
+    if (!(await canDeliver(res))) return;
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("X-Export-Row-Count", String(result.rowCount));
@@ -371,6 +375,7 @@ export async function exportDunnDailySalesTrafficCsv(
   req: Request,
   res: Response,
 ) {
+  const canDeliver = createAccessDeliveryGuard(req);
   const body = (req.body ?? {}) as {
     startDate?: unknown;
     endDate?: unknown;
@@ -446,6 +451,7 @@ export async function exportDunnDailySalesTrafficCsv(
     });
     const filename = `Dunn_Brothers_Daily_Sales_Traffic_${startDate}_to_${endDate}.csv`;
 
+    if (!(await canDeliver(res))) return;
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("X-Export-Row-Count", String(result.rowCount));
@@ -649,6 +655,24 @@ export async function listStores(req: Request, res: Response) {
   if (!allowedStoreIds) return;
 
   const brand = DUNN_BRAND_KEY;
+  const execution = getAccessExecution();
+  if (execution) {
+    const allowed = new Set(allowedStoreIds);
+    return res.json({
+      brand,
+      stores: [
+        "ALL",
+        ...execution.loaded.stores
+          .filter(
+            (store) =>
+              store.brandKey === brand &&
+              /^\d+$/.test(store.storeKey) &&
+              allowed.has(Number(store.storeKey)),
+          )
+          .map((store) => `${Number(store.storeKey)} ${store.displayName}`),
+      ],
+    });
+  }
   const { rows } = await pool.query(
     `
     SELECT DISTINCT store_name

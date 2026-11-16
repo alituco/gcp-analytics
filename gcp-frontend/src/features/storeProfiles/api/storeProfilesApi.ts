@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 import {
   getStoreSiteProfiles,
@@ -16,7 +17,7 @@ async function readError(res: Response, method: string, path: string) {
 
 export async function getAccessibleBrands(): Promise<string[]> {
   const path = "/api/auth/brands";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });

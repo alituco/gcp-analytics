@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import type {
   ActionResult,
   Dashboard,
@@ -16,7 +17,7 @@ function accountPath(accountKey: string, action: string): string {
 export async function fetchAccounts(
   signal: AbortSignal,
 ): Promise<PortalAccount[]> {
-  const response = await fetch(`${basePath}/accounts`, {
+  const response = await accessFetch(`${basePath}/accounts`, {
     credentials: "include",
     cache: "no-store",
     signal,
@@ -51,7 +52,7 @@ export async function fetchDashboard(
   accountKey: string,
   signal: AbortSignal,
 ): Promise<Dashboard> {
-  const response = await fetch(accountPath(accountKey, "dashboard"), {
+  const response = await accessFetch(accountPath(accountKey, "dashboard"), {
     credentials: "include",
     cache: "no-store",
     signal,
@@ -73,7 +74,7 @@ export async function fetchPaymentDetail(
 ): Promise<PaymentDetail> {
   if (!paymentId.trim()) throw new Error("Choose a payment.");
   const query = new URLSearchParams({ paymentId });
-  const response = await fetch(
+  const response = await accessFetch(
     `${accountPath(accountKey, "payment")}?${query}`,
     {
       credentials: "include",
@@ -97,7 +98,7 @@ export async function postAction(
   input: object = {},
   signal?: AbortSignal,
 ) {
-  const response = await fetch(accountPath(accountKey, action), {
+  const response = await accessFetch(accountPath(accountKey, action), {
     method: "POST",
     credentials: "include",
     headers: {

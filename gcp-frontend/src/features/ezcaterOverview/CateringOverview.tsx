@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
@@ -60,7 +61,7 @@ export function CateringOverview() {
     }
     const query = new URLSearchParams({ start, end });
     if (store) query.set("storeId", store);
-    void fetch(`/api/catering/${brand}/overview?${query}`, {
+    void accessFetch(`/api/catering/${brand}/overview?${query}`, {
       credentials: "include",
       signal: controller.signal,
     })

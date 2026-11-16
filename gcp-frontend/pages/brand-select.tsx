@@ -1,3 +1,4 @@
+import { accessFetch, storeSelectedBrand } from "@/src/lib/access/client";
 import Seo from "@/shared/layouts-components/seo/seo";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -38,7 +39,7 @@ const BrandSelectPage = () => {
     (async () => {
       try {
         // Check if user is logged in
-        const meRes = await fetch(withBase("/api/auth/me"), {
+        const meRes = await accessFetch(withBase("/api/auth/me"), {
           credentials: "include",
         });
 
@@ -48,7 +49,7 @@ const BrandSelectPage = () => {
         }
 
         // Fetch accessible brands
-        const brandsRes = await fetch(withBase("/api/auth/brands"), {
+        const brandsRes = await accessFetch(withBase("/api/auth/brands"), {
           credentials: "include",
         });
 
@@ -74,7 +75,7 @@ const BrandSelectPage = () => {
         // If only one enabled brand, auto-select and redirect
         if (enabledBrands.length === 1 && accessibleBrands.length === 1) {
           console.log("✅ Auto-selecting single brand:", enabledBrands[0]);
-          localStorage.setItem("selectedBrand", enabledBrands[0]);
+          storeSelectedBrand(enabledBrands[0]);
           router.replace("/app/analytics/daily-sales");
           return;
         }
@@ -97,7 +98,7 @@ const BrandSelectPage = () => {
   }, [router]);
 
   const selectBrand = (brandKey: string) => {
-    localStorage.setItem("selectedBrand", brandKey);
+    storeSelectedBrand(brandKey);
     router.push("/app/analytics/daily-sales");
   };
 

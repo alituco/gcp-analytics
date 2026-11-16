@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 export class ApiError extends Error {
   status: number;
   bodyText?: string;
@@ -15,7 +16,7 @@ export class ApiError extends Error {
 export const withBase = (path: string) => path;
 
 export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(withBase(path), { credentials: "include" });
+  const res = await accessFetch(withBase(path), { credentials: "include" });
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");

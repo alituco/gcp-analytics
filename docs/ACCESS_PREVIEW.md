@@ -1,0 +1,119 @@
+# Synthetic access preview
+
+This preview uses a dedicated local PostgreSQL child database, seven fictional
+accounts, and legacy password sign-in. It validates access management UI and
+authorization behavior; it does **not** validate Cognito, email delivery, MFA, or
+production data. No real credentials or environment files are loaded by the
+backend scripts. The server binds only to `127.0.0.1:4041` and starts no jobs.
+
+All accounts use the intentionally public fixture password `AccessPreview!2026`:
+
+| Email prefix at `access-preview.example.invalid` | Fixture access                                                    |
+| ------------------------------------------------ | ----------------------------------------------------------------- |
+| `platform`                                       | Platform administration                                           |
+| `corporate`                                      | All current/future brands; separate DBAC read context             |
+| `owner`                                          | Valley business owner                                             |
+| `admin`                                          | Valley business admin                                             |
+| `viewer`                                         | Valley Central store; Daily Sales only                            |
+| `accountant`                                     | Separate Valley and Lake business contexts with different modules |
+| `elizabeth`                                      | Selected Dunn reporting modules; separate DBAC manage context     |
+
+The local PostgreSQL test service must run on `127.0.0.1:55439`, with a synthetic
+`access_test` role and an `access_v2_test` control database. No production clone is
+needed. The existing test helper checks every host, database name, and opt-in.
+
+For a self-contained browser run from `gcp-frontend`:
+
+```sh
+npx playwright install chromium --only-shell
+ACCESS_TEST_DATABASE_URL=postgresql://access_test@127.0.0.1:55439/access_v2_test \
+ACCESS_TEST_DATABASE_HOST=127.0.0.1 \
+ACCESS_TEST_ALLOW_WRITES=access-test \
+ACCESS_TEST_REQUIRE_DATABASE=true \
+ACCESS_BROWSER_ALLOW_RUN=synthetic-local-preview \
+ACCESS_BROWSER_MANAGE_SERVERS=true \
+npm run test:access-browser
+```
+
+Managed mode requires ports 3040 and 4041 to be free and refuses frontend `.env`
+files. It creates a new `access_v2_preview_*` database, launches both servers,
+uses isolated Chromium browser contexts, then stops its processes and drops only
+that generated database. The tests block browser requests to other origins.
+Screenshots go to `/tmp/gcp-access-browser-results`; invitation fields are masked
+in deliberate screenshots. Traces and videos are disabled because they could
+retain invitation request bodies. Failure artifacts contain synthetic data only.
+
+For an interactive preview, from `gcp-backend`, run `prepare_access_preview.ts`
+with the same `ACCESS_TEST_*` values plus
+`ACCESS_PREVIEW_ALLOW_SETUP=synthetic-local-preview`. It prints the path to a
+private `/tmp/gcp-access-preview-*/runtime.json` file. Start
+`serve_access_preview.ts <that-path>` with
+`ACCESS_PREVIEW_ALLOW_SERVE=synthetic-local-preview`, then start the frontend on
+3040 with `NEXT_PUBLIC_BACKEND_ORIGIN=http://127.0.0.1:4041`. Open
+`http://localhost:3040/`, sign in, and choose a workspace. Runtime files are mode
+600 in a mode-700 directory and must not be committed.
+
+An already running guarded preview can be tested with only
+`ACCESS_BROWSER_ALLOW_RUN=synthetic-local-preview npm run test:access-browser`.
+This mode requires the preview-only response marker and leaves its servers and
+fixture database available for manual review. Invitations are created as manual
+links and revoked by the browser test; no email is sent.
+
+Tests marked `[report fixtures]` validate corporate reporting controls with
+synthetic responses for explicitly named report-data endpoints. Authentication,
+account status, permission snapshots, workspace selection, and page guards still
+use the real local application. Labor's reporting request uses POST despite
+being a read. These UI fixtures do not prove financial calculations or database
+scope; the separate PostgreSQL and HTTP suites cover those paths.
+
+Tests marked `[provider contract]` mock invitation inspection, enrollment state,
+and provider responses. They check fragment removal, password retry after signup
+confirmation, resumed-signup password clearing, completed-invitation cleanup,
+and cancelled Google sign-in. They do not create Cognito accounts, send email,
+or prove provider configuration. The completed-invitation case uses a real
+synthetic application login before exercising the mocked completion response.
+
+Desktop layout evidence uses viewport screenshots after measuring the actual
+heading and card edges against the visible sidebar. Full-page captures can
+trigger the responsive sidebar transition and are not used for desktop layout
+acceptance.
+
+## Controlled Cognito preview
+
+The separate provider proof uses the existing `dashboard360-test` pool and a
+temporary, isolated Neon database. It starts HTTP only, with background jobs
+disabled, a separate session cookie and encryption/signing keys, and verified TLS
+(`APP_ENV=staging`, explicit `PGHOST` fields, `PGSSLMODE=verify-full`). Private
+runtime files stay outside the repository, mode 600 inside a mode-700 directory.
+The ordinary application environment must never be loaded by this preview.
+
+Before enabling test self-registration, the operator installed the admission
+guard with registration closed and verified the exact code, environment, pool,
+client, execution role and invocation scope. No IAM policy changes were needed.
+Actual Lambda invocations rejected missing/forged proof, wrong bindings,
+historical-account signup, revoked invitations and uninvited Google identities;
+a valid signed database-backed control passed. After enabling registration,
+both the public Cognito SignUp API and the managed signup form rejected an
+uninvited synthetic identity without creating a provider profile. Email MFA
+remained enabled.
+
+The controlled positive test grants one new, user-provided Google identity a
+viewer membership for one fictional store and Daily Sales only. Opening or
+inspecting the invitation does not create membership. Google acceptance, then
+optional native password enrollment and email MFA, require the account owner's
+interaction; automated provider-contract tests do not replace these live checks.
+
+Invitation delivery currently means **copying a one-time link** from Access
+Management and giving it to the recipient. Automatic invitation email delivery
+is not implemented. Cognito registration and MFA codes are separate provider
+emails. New outsiders must accept an invitation; franchisee owners/admins cannot
+bypass acceptance by directly assigning a known user ID. Platform Admin can
+perform direct assignments, and owners/admins can edit existing team members
+within their role limits.
+
+The provider setup is a test-only change, not production deployment. Preserve
+its original configuration/code backups until the test concludes. Close pool
+self-registration before restoring its original trigger, client and Lambda
+settings, and restore/verify those settings before removing the temporary
+provider database. Do not delete preexisting test identities or restore an old
+database snapshot over current data.

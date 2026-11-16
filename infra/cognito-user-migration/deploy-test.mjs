@@ -9,6 +9,11 @@ import {
   databaseConfiguration,
 } from "./src/migration.mjs";
 
+if (process.argv.includes("--admission")) {
+  await (await import("./deploy-admission-test.mjs")).runAdmissionDeployment();
+  process.exit(process.exitCode ?? 0);
+}
+
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const output = path.resolve(arg("--output-dir") || "");

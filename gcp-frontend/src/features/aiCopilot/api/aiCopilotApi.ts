@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 
 import type {
@@ -30,7 +31,7 @@ async function readError(res: Response, method: string, path: string) {
 }
 
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(copilotUrl(path), {
+  const res = await accessFetch(copilotUrl(path), {
     method: "GET",
     credentials: "include",
   });
@@ -39,7 +40,7 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 async function postJson<T>(path: string, body: JsonObj): Promise<T> {
-  const res = await fetch(copilotUrl(path), {
+  const res = await accessFetch(copilotUrl(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -52,7 +53,7 @@ async function postJson<T>(path: string, body: JsonObj): Promise<T> {
 }
 
 async function patchJson<T>(path: string, body: JsonObj): Promise<T> {
-  const res = await fetch(copilotUrl(path), {
+  const res = await accessFetch(copilotUrl(path), {
     method: "PATCH",
     credentials: "include",
     headers: {

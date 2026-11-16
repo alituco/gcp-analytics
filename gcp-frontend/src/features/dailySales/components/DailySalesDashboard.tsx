@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import Flatpickr from "react-flatpickr";
@@ -487,7 +488,7 @@ export default function DailySalesDashboard() {
     (async () => {
       try {
         setLoadingBrands(true);
-        const res = await fetch(withBase("/api/auth/brands"), {
+        const res = await accessFetch(withBase("/api/auth/brands"), {
           credentials: "include",
         });
         if (!res.ok)

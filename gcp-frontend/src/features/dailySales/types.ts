@@ -77,7 +77,7 @@ export interface StorePerformance {
   location: string;
   compSalesPercent: number | null;
   sales: number;
-  customerServiceRating: number; // 1-5 scale
+  customerServiceRating: number | null; // null when the source cannot honor the store's ownership dates
   rankChange: number; // positive = moved up, negative = moved down
   reviewCount?: number;
   reviewPeriodStart?: string;

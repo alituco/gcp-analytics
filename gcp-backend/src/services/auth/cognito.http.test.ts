@@ -29,6 +29,7 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
     role: "viewer",
     franchisee_id: null as number | null,
     is_active: true,
+    authorization_version: 1,
     auth_policy: "cognito",
     legacy_auth_valid_after: null as Date | null,
     access_profile: "standard",

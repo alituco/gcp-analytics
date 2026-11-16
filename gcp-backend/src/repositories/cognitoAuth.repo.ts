@@ -5,6 +5,10 @@ import type {
   Provider,
   NativeAuthChallenge,
 } from "../services/auth/cognito/client";
+import {
+  EnrollmentRepository,
+  resolveEnrollmentIdentityWithClient,
+} from "../services/accessV2/enrollment.repo";
 
 export type IdentityRecord = {
   id: string;
@@ -52,6 +56,7 @@ export type TransactionRecord = {
   expires_at: Date;
   consumed_at?: Date | null;
   remember_me: boolean;
+  onboarding_id?: string | null;
 };
 export type NewSession = {
   id: string;
@@ -80,6 +85,7 @@ export type NativeTransactionRecord = {
   expires_at: Date;
   attempts: number;
   consumed_at: Date | null;
+  onboarding_id?: string | null;
 };
 export type NativeTransactionWriter = {
   getSession(tokenHash: string): Promise<SessionRecord | null>;
@@ -89,6 +95,12 @@ export type NativeTransactionWriter = {
     subject: string;
     email: string;
     migrationId: string;
+  }): Promise<IdentityRecord>;
+  resolveNativeEnrollmentIdentity?(input: {
+    issuer: string;
+    clientId: string;
+    subject: string;
+    email: string;
   }): Promise<IdentityRecord>;
   failAttempt(): Promise<number>;
   advance(
@@ -127,8 +139,8 @@ export class CognitoAuthRepository {
         LIMIT 100 FOR UPDATE SKIP LOCKED
       )
     ) INSERT INTO public.auth_transactions
-      (state_hash,browser_binding_hash,verifier_enc,nonce,purpose,expected_provider,bound_user_id,bound_session_id,return_to,created_at,expires_at,remember_me)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      (state_hash,browser_binding_hash,verifier_enc,nonce,purpose,expected_provider,bound_user_id,bound_session_id,return_to,created_at,expires_at,remember_me,onboarding_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [
         value.state_hash,
         value.browser_binding_hash,
@@ -142,6 +154,7 @@ export class CognitoAuthRepository {
         value.created_at,
         value.expires_at,
         value.remember_me === true,
+        value.onboarding_id ?? null,
       ],
     );
   }
@@ -289,8 +302,8 @@ export class CognitoAuthRepository {
         WHERE expires_at<now()-interval '1 day' LIMIT 100 FOR UPDATE SKIP LOCKED
       )
     ) INSERT INTO public.auth_native_transactions
-      (transaction_hash,browser_binding_hash,challenge,challenge_payload_enc,delivery_destination,purpose,bound_user_id,bound_session_id,remember_me,return_to,created_at,expires_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      (transaction_hash,browser_binding_hash,challenge,challenge_payload_enc,delivery_destination,purpose,bound_user_id,bound_session_id,remember_me,return_to,created_at,expires_at,onboarding_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [
         value.transaction_hash,
         value.browser_binding_hash,
@@ -304,6 +317,7 @@ export class CognitoAuthRepository {
         value.return_to,
         value.created_at,
         value.expires_at,
+        value.onboarding_id ?? null,
       ],
     );
   }
@@ -343,6 +357,32 @@ export class CognitoAuthRepository {
             [issuer, subject],
           );
           return result.rows[0] ?? null;
+        },
+        resolveNativeEnrollmentIdentity: async (input) => {
+          ensureRecord();
+          const record = rows[0];
+          if (
+            !record.onboarding_id ||
+            record.purpose !== "login" ||
+            record.challenge !== "EMAIL_OTP" ||
+            record.consumed_at ||
+            record.expires_at.getTime() <= Date.now() ||
+            record.attempts >= 5 ||
+            migrationSessionCreated
+          )
+            throw new AuthError("CHALLENGE_EXPIRED", 400);
+          migrationResolved = true;
+          migrationIdentity = await resolveEnrollmentIdentityWithClient(
+            client,
+            this.db,
+            {
+              ...input,
+              onboardingId: record.onboarding_id,
+              bindingHash,
+              provider: "cognito",
+            },
+          );
+          return migrationIdentity;
         },
         resolveNativeMigrationIdentity: async (input) => {
           ensureRecord();
@@ -582,6 +622,54 @@ export class CognitoAuthRepository {
     });
   }
 
+  async prepareEnrollmentLogin(input: {
+    id: string;
+    bindingHash: string;
+    issuer: string;
+    clientId: string;
+    provider: Provider;
+  }): Promise<{ email: string }> {
+    return new EnrollmentRepository(this.db).forLogin(input);
+  }
+
+  async withEnrolledGoogleIdentity<T>(
+    input: {
+      onboardingId: string;
+      bindingHash: string;
+      issuer: string;
+      clientId: string;
+      subject: string;
+      email: string;
+    },
+    operation: (
+      identity: IdentityRecord,
+      createSession: (value: NewSession) => Promise<void>,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return this.transaction(async (client) => {
+      const identity = await resolveEnrollmentIdentityWithClient(
+        client,
+        this.db,
+        { ...input, provider: "google" },
+      );
+      let sessionCreated = false;
+      const outcome = await operation(identity, async (value) => {
+        if (
+          sessionCreated ||
+          value.userId !== identity.user_id ||
+          value.identityId !== identity.id ||
+          value.email !== identity.email.trim().toLowerCase() ||
+          value.nativeAuthenticatedAt !== null
+        )
+          throw new AuthError("INVALID_AUTH", 401);
+        await this.createSessionWithClient(client, value);
+        sessionCreated = true;
+      });
+      if (!sessionCreated) throw new AuthError("AUTH_UNAVAILABLE", 503);
+      return outcome;
+    });
+  }
+
   private async cutOverAccount(
     client: PoolClient,
     userId: string,
@@ -749,4 +837,10 @@ export type AuthRepository = Pick<
   | "withApprovedGoogleIdentity"
   | "saveNativeTransaction"
   | "withLockedNativeTransaction"
->;
+> &
+  Partial<
+    Pick<
+      CognitoAuthRepository,
+      "prepareEnrollmentLogin" | "withEnrolledGoogleIdentity"
+    >
+  >;

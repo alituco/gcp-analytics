@@ -1,3 +1,4 @@
+import { accessFetch, storeAccessContext } from "@/src/lib/access/client";
 import { withBase } from "../api/client";
 
 export type AuthConfiguration = {
@@ -19,7 +20,7 @@ export function cognitoLoginPath(
 }
 
 export async function loadAuthConfiguration(): Promise<AuthConfiguration> {
-  const response = await fetch(withBase("/api/auth/config"), {
+  const response = await accessFetch(withBase("/api/auth/config"), {
     credentials: "include",
     cache: "no-store",
   });
@@ -106,12 +107,13 @@ export function safeAuthRedirect(value: unknown, origin: string): string {
 }
 
 export async function logoutRedirect(origin: string): Promise<string> {
-  const response = await fetch(withBase("/api/auth/logout"), {
+  const response = await accessFetch(withBase("/api/auth/logout"), {
     method: "POST",
     credentials: "include",
   });
   if (!response.ok) throw new Error("Unable to sign out. Please try again.");
   const payload = await response.json().catch(() => ({}));
+  storeAccessContext(null);
   return safeAuthRedirect(payload.logoutUrl ?? "/", origin);
 }
 

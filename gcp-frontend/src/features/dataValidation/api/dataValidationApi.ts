@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { ApiError, withBase } from "@/src/lib/api/client";
 
 import type {
@@ -20,7 +21,7 @@ export async function getMetricCoverage(input: {
   });
   if (input.asOf) query.set("asOf", input.asOf);
   const path = `/api/admin/data-validation/metric-coverage?${query.toString()}`;
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     credentials: "include",
   });
   if (!response.ok) {
@@ -42,7 +43,7 @@ export async function getDunnDataValidation(
 ): Promise<DunnDataValidationResponse> {
   const query = refresh ? "?refresh=true" : "";
   const path = `/api/admin/data-validation/dunn${query}`;
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     credentials: "include",
   });
   if (!response.ok) {
@@ -64,7 +65,7 @@ export async function getDunnItemReconciliation(
 ): Promise<DunnItemReconciliationResponse> {
   const query = refresh ? "?refresh=true" : "";
   const path = `/api/admin/data-validation/dunn/items${query}`;
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     credentials: "include",
   });
   if (!response.ok) {
@@ -86,7 +87,7 @@ export async function getRustyDataValidation(
 ): Promise<RustyDataValidationResponse> {
   const query = refresh ? "?refresh=true" : "";
   const path = `/api/admin/data-validation/rusty${query}`;
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     credentials: "include",
   });
   if (!response.ok) {
@@ -119,7 +120,7 @@ export async function getOloPipelineValidation(
 ): Promise<OloPipelineValidationResponse> {
   const query = refresh ? "?refresh=true" : "";
   const path = `/api/admin/data-validation/olo${query}`;
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     credentials: "include",
   });
   if (!response.ok) {
@@ -147,7 +148,7 @@ export async function getOloPosReconciliation(
     const query = new URLSearchParams({ days: String(days) });
     if (requestRefresh) query.set("refresh", "true");
     const path = `/api/admin/data-validation/olo/pos-reconciliation?${query.toString()}`;
-    const response = await fetch(withBase(path), {
+    const response = await accessFetch(withBase(path), {
       credentials: "include",
     });
 

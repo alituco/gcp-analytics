@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { accessManagementRoutes } from "./access.routes";
+import { enrollmentRoutes } from "./enrollment.routes";
 import { healthRoutes } from "./health.routes";
 import { dunnRoutes } from "./dunn.routes";
 import { dunnItemSalesRoutes } from "./dunnItemSales.routes";
@@ -18,6 +20,9 @@ import { shopifyCustomerOrderRoutingRoutes } from "./shopifyCustomerOrderRouting
 import { shopifyOrderShippingRoutes } from "./shopifyOrderShipping.routes";
 
 export const routes = Router();
+
+routes.use(enrollmentRoutes);
+routes.use(accessManagementRoutes);
 
 routes.use(healthRoutes);
 routes.use(dunnRoutes);

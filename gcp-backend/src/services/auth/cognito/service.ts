@@ -62,6 +62,8 @@ export type StartLoginInput = {
   sessionToken?: string;
   bindingToken?: string;
   rememberMe?: boolean;
+  // Issued only by the enrollment controller after invitation/browser binding.
+  onboardingId?: string;
 };
 
 export type NativeLoginInput = {
@@ -72,6 +74,7 @@ export type NativeLoginInput = {
   bindingToken?: string;
   currentSessionToken?: string;
   returnTo?: string;
+  onboardingId?: string;
 };
 export type NativeContinueInput = {
   transactionId: string;
@@ -159,6 +162,22 @@ export class AuthService {
       (purpose === "reauth" && provider !== "cognito")
     )
       throw new AuthError("INVALID_TRANSACTION", 400);
+    if (input.onboardingId) {
+      if (
+        purpose !== "login" ||
+        provider !== "google" ||
+        !isRandomToken(input.bindingToken) ||
+        !this.repository.prepareEnrollmentLogin
+      )
+        throw new AuthError("INVALID_TRANSACTION", 400);
+      await this.repository.prepareEnrollmentLogin({
+        id: input.onboardingId,
+        bindingHash: hashToken(input.bindingToken),
+        issuer: this.config.issuer,
+        clientId: this.config.clientId,
+        provider,
+      });
+    }
     let bound: SessionRecord | null = null;
     if (purpose !== "login") {
       if (!input.sessionToken || !isOpaqueSession(input.sessionToken))
@@ -195,6 +214,7 @@ export class AuthService {
       return_to: safeReturnTo(input.returnTo),
       created_at: createdAt,
       expires_at: new Date(createdAt.getTime() + TRANSACTION_MILLISECONDS),
+      ...(input.onboardingId ? { onboarding_id: input.onboardingId } : {}),
     };
     await this.repository.saveTransaction(transaction);
     const url = new URL(`${this.config.domain}/oauth2/authorize`);
@@ -209,7 +229,11 @@ export class AuthService {
       code_challenge_method: "S256",
       identity_provider: provider === "google" ? "Google" : "COGNITO",
       // A native login must actually re-enter credentials, not reuse Cognito's hour-long browser cookie.
-      ...(provider === "cognito" ? { prompt: "login" } : {}),
+      ...(provider === "cognito"
+        ? { prompt: "login" }
+        : input.onboardingId || purpose === "link"
+          ? { prompt: "select_account" }
+          : {}),
     }).toString();
     return { authorizationUrl: url.toString(), state, bindingToken };
   }
@@ -289,7 +313,10 @@ export class AuthService {
       // Managed login can display both approved providers even when launched with COGNITO.
       // Linking and native reauthentication must use the exact provider bound into
       // the transaction. Ordinary Google login may resolve an approved existing user.
-      if (tx.purpose !== "login" && tokens.provider !== tx.expected_provider)
+      if (
+        (tx.purpose !== "login" || tx.onboarding_id) &&
+        tokens.provider !== tx.expected_provider
+      )
         throw new AuthError("INVALID_AUTH", 401);
       if (tx.purpose === "link") {
         if (!bound || tokens.email !== bound.email.trim().toLowerCase())
@@ -313,7 +340,41 @@ export class AuthService {
           rememberMe: bound.remember_me === true,
         };
       }
-      let identity = await this.repository.findIdentity(
+      if (tx.onboarding_id) {
+        if (
+          tx.purpose !== "login" ||
+          tokens.provider !== "google" ||
+          !this.repository.withEnrolledGoogleIdentity ||
+          tokens.authTime.getTime() <
+            Math.floor(tx.created_at.getTime() / 1000) * 1000
+        )
+          throw new AuthError("INVALID_AUTH", 401);
+        const authoritative =
+          tokens.googleEmailAuthoritative === true ||
+          (await this.client.verifyGoogleEmailAuthority?.(tokens)) === true;
+        if (!authoritative)
+          throw new AuthError("GOOGLE_VERIFICATION_REQUIRED", 403);
+        return await this.repository.withEnrolledGoogleIdentity(
+          {
+            onboardingId: tx.onboarding_id,
+            bindingHash: tx.browser_binding_hash,
+            issuer: this.config.issuer,
+            clientId: this.config.clientId,
+            subject: tokens.subject,
+            email: tokens.email,
+          },
+          async (identity, createSession) => {
+            this.checkIdentity(identity, tokens);
+            const prepared = this.prepareLoginSession(tokens, identity, {
+              rememberMe: tx.remember_me === true,
+              returnTo: tx.return_to,
+            });
+            await createSession(prepared.value);
+            return prepared.result;
+          },
+        );
+      }
+      const identity = await this.repository.findIdentity(
         this.config.issuer,
         tokens.subject,
       );
@@ -465,6 +526,22 @@ export class AuthService {
     const purpose = input.purpose ?? "login";
     if (purpose !== "login" && purpose !== "reauth")
       throw new AuthError("INVALID_TRANSACTION", 400);
+    if (input.onboardingId) {
+      if (
+        purpose !== "login" ||
+        !isRandomToken(input.bindingToken) ||
+        !this.repository.prepareEnrollmentLogin
+      )
+        throw new AuthError("INVALID_TRANSACTION", 400);
+      const enrollment = await this.repository.prepareEnrollmentLogin({
+        id: input.onboardingId,
+        bindingHash: hashToken(input.bindingToken),
+        issuer: this.config.issuer,
+        clientId: this.config.clientId,
+        provider: "cognito",
+      });
+      if (enrollment.email !== email) throw new AuthError("INVALID_AUTH", 401);
+    }
     let bound: SessionRecord | null = null;
     if (purpose === "reauth") {
       if (!isOpaqueSession(input.currentSessionToken))
@@ -519,6 +596,7 @@ export class AuthService {
       expires_at: expiresAt,
       attempts: 0,
       consumed_at: null,
+      ...(input.onboardingId ? { onboarding_id: input.onboardingId } : {}),
     });
     return {
       type: "challenge",
@@ -688,7 +766,20 @@ export class AuthService {
             this.config.issuer,
             tokens.subject,
           );
-          if (!identity && tokens.legacyMigrationId) {
+          if (tx.onboarding_id) {
+            if (
+              tokens.legacyMigrationId ||
+              !writer.resolveNativeEnrollmentIdentity
+            )
+              throw new AuthError("INVALID_AUTH", 401);
+            finalizingMigration = true;
+            identity = await writer.resolveNativeEnrollmentIdentity({
+              issuer: this.config.issuer,
+              clientId: this.config.clientId,
+              subject: tokens.subject,
+              email: tokens.email,
+            });
+          } else if (!identity && tokens.legacyMigrationId) {
             finalizingMigration = true;
             identity = await writer.resolveNativeMigrationIdentity({
               issuer: this.config.issuer,

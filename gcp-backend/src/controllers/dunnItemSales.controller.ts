@@ -1,4 +1,6 @@
+import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
 import type { Request, Response } from "express";
+import { isAccessReportingContext } from "../services/accessV2/readBoundary";
 import { ItemCatalogUnavailableError } from "../services/itemCatalog/errors";
 import {
   archiveDunnItemSalesGroup,
@@ -10,6 +12,7 @@ import {
   listDunnItemSalesStores,
   normalizeDunnItemSelections,
   updateDunnItemSalesGroup,
+  type DunnItemSalesGroup,
 } from "../repositories/dunnItemSales.repo";
 import {
   requireRequestAuthContext,
@@ -120,6 +123,24 @@ function scopeStores(
   return scope.storeIds;
 }
 
+function readableGroups(
+  groups: DunnItemSalesGroup[],
+  storeIds: readonly number[],
+) {
+  if (!isAccessReportingContext()) return groups;
+  const allowed = new Set(storeIds);
+  return groups.map((group) => ({
+    id: group.id,
+    name: group.name,
+    version: group.version,
+    items: group.items,
+    createdAt: group.createdAt,
+    updatedAt: group.updatedAt,
+    archivedAt: group.archivedAt,
+    defaultStoreIds: group.defaultStoreIds.filter((id) => allowed.has(id)),
+  }));
+}
+
 export async function getDunnItemSalesBootstrap(
   req: Request,
   res: Response,
@@ -137,7 +158,7 @@ export async function getDunnItemSalesBootstrap(
       stores.map((store) => store.id),
     );
     res.json({
-      groups,
+      groups: readableGroups(groups, storeIds),
       stores,
       availableThrough: availability.availableThrough,
     });
@@ -150,9 +171,14 @@ export async function getDunnItemSalesGroups(
   req: Request,
   res: Response,
 ): Promise<void> {
-  if (!(await requireAccess(req, res))) return;
+  const authz = await requireAccess(req, res);
+  if (!authz) return;
+  const storeIds = scopeStores(authz, res);
+  if (!storeIds) return;
   try {
-    res.json({ groups: await listDunnItemSalesGroups() });
+    res.json({
+      groups: readableGroups(await listDunnItemSalesGroups(), storeIds),
+    });
   } catch (error) {
     fail(res, error);
   }
@@ -295,6 +321,7 @@ export async function postDunnItemSalesExport(
   req: Request,
   res: Response,
 ): Promise<void> {
+  const canDeliver = createAccessDeliveryGuard(req);
   const authz = await requireAccess(req, res);
   if (!authz) return;
   try {
@@ -304,7 +331,32 @@ export async function postDunnItemSalesExport(
       storeSelection(req.body?.storeIds, true),
     );
     if (!storeIds) return;
-    const items = normalizeDunnItemSelections(req.body?.items);
+    let items;
+    let savedGroup: { id: number; version: number } | undefined;
+    if (isAccessReportingContext()) {
+      if (req.body?.items !== undefined) {
+        throw new DunnItemSalesRepositoryError(
+          "bad_request",
+          "Choose an existing saved group; item substitutions are not permitted.",
+        );
+      }
+      const groupId = positiveInteger(req.body?.groupId, "Saved group");
+      const version = positiveInteger(
+        req.body?.groupVersion,
+        "Saved group version",
+      );
+      const group = await getDunnItemSalesGroup(groupId);
+      if (group.archivedAt || group.version !== version) {
+        throw new DunnItemSalesRepositoryError(
+          "conflict",
+          "The saved group changed. Reload it before exporting.",
+        );
+      }
+      items = group.items;
+      savedGroup = { id: group.id, version: group.version };
+    } else {
+      items = normalizeDunnItemSelections(req.body?.items);
+    }
     if (items.length === 0)
       throw new DunnItemSalesRepositoryError(
         "bad_request",
@@ -329,12 +381,32 @@ export async function postDunnItemSalesExport(
         stores.map((store) => [store.id, store.name]),
       ),
     });
+    if (
+      !(await canDeliver(res, async () => {
+        if (!savedGroup) return true;
+        try {
+          const latest = await getDunnItemSalesGroup(savedGroup.id);
+          return !latest.archivedAt && latest.version === savedGroup.version;
+        } catch (error) {
+          if (
+            error instanceof DunnItemSalesRepositoryError &&
+            error.code === "not_found"
+          )
+            return false;
+          throw error;
+        }
+      }))
+    )
+      return;
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader(
       "Content-Disposition",
       `attachment; filename="${result.filename.replace(/[^A-Za-z0-9_.-]/g, "_")}"`,
     );
-    res.setHeader("Cache-Control", "no-store");
+    res.setHeader(
+      "Cache-Control",
+      authz.accessV2 ? "private, no-store" : "no-store",
+    );
     res.setHeader("X-Export-Row-Count", String(result.rowCount));
     res.setHeader("X-Data-Available-Through", result.availableThrough ?? "");
     res.setHeader("X-Export-Generated-At", result.generatedAt);

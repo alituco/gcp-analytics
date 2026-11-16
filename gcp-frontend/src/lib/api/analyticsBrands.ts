@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "./client";
 
 export type AnalyticsBrand = "rusty_taco" | "dunn_brothers";
@@ -18,7 +19,7 @@ export function analyticsBrandLabel(brand: AnalyticsBrand): string {
 export async function fetchAccessibleAnalyticsBrands(): Promise<
   AnalyticsBrand[]
 > {
-  const response = await fetch(withBase("/api/auth/brands"), {
+  const response = await accessFetch(withBase("/api/auth/brands"), {
     credentials: "include",
   });
   if (!response.ok) {

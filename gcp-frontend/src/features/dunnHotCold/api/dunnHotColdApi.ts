@@ -1,4 +1,5 @@
-import { apiGet, withBase } from "@/src/lib/api/client";
+import { accessFetch } from "@/src/lib/access/client";
+import { apiGet, ApiError, withBase } from "@/src/lib/api/client";
 
 import type {
   HotColdAggregate,
@@ -298,6 +299,7 @@ export function normalizeHotColdResponse(
   const priorPeriodSource = root.priorPeriod ?? root.prior_period;
 
   return {
+    ...(object(root.accessCoverage).policy === "complete_store_weeks" ? { accessCoverage: { policy: "complete_store_weeks" as const, partialWeeksWithheld: object(root.accessCoverage).partialWeeksWithheld === true } } : {}),
     generatedAt: text(root.generatedAt, root.generated_at) || null,
     sourceThrough: text(root.sourceThrough, root.source_through) || null,
     latestCompletedWeek:
@@ -333,10 +335,17 @@ export async function fetchHotColdAnalysis(params: {
   if (params.weekStart) query.set("weekStart", params.weekStart);
   if (params.periodStart) query.set("periodStart", params.periodStart);
   if (params.storeId) query.set("storeId", params.storeId);
-  const response = await apiGet<unknown>(
-    `/api/dunn/hot-cold-analysis?${query.toString()}`,
-  );
-  return normalizeHotColdResponse(response);
+  try {
+    const response = await apiGet<unknown>(`/api/dunn/hot-cold-analysis?${query.toString()}`);
+    return normalizeHotColdResponse(response);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403 && error.bodyText) {
+      let details: RecordValue = {};
+      try { details = object(JSON.parse(error.bodyText)); } catch { /* Do not display raw server content. */ }
+      if (details.error === "scope_unavailable") throw new Error("This selection includes weeks outside your ownership period. Hot/Cold is available only for complete weeks you can access. Choose an earlier week or a different store.");
+    }
+    throw error;
+  }
 }
 
 function nullableText(...values: unknown[]): string | null {
@@ -461,7 +470,7 @@ export async function refreshHotColdWeek(
   weekStart: string,
 ): Promise<HotColdRefreshResult> {
   const path = "/api/dunn/hot-cold-analysis/refresh";
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },

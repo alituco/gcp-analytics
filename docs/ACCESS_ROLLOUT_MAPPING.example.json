@@ -1,0 +1,473 @@
+{
+  "version": 1,
+  "mode": "initial",
+  "target": {
+    "label": "Production candidate; unresolved guard values prevent execution",
+    "host": null,
+    "port": 5432,
+    "database": null,
+    "user": null,
+    "cognitoPoolId": null,
+    "cognitoIssuer": null
+  },
+  "actorUserId": 1,
+  "reason": "Reviewed initial access translation; no new users or invitation delivery",
+  "evidenceReference": "production-read-only-inspection:2026-11-15/account-and-legacy-owner-mapping; post-migration exact review pending",
+  "accounts": [
+    {
+      "userId": 1,
+      "expected": {
+        "email": "alialtaraif@gmail.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": null
+      },
+      "target": {
+        "kind": "platform"
+      }
+    },
+    {
+      "userId": 2,
+      "expected": {
+        "email": "aaltaraif@galacapitalpartners.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": null
+      },
+      "target": {
+        "kind": "membership",
+        "membershipId": null,
+        "organizationId": null,
+        "role": "viewer",
+        "storeMode": "selected",
+        "storeIds": [8, 9, 10, 11],
+        "moduleMode": "selected",
+        "moduleIds": ["daily-sales", "weekly-sales", "hourly-sales"],
+        "authorityEvidence": null
+      }
+    },
+    {
+      "userId": 3,
+      "expected": {
+        "email": "admin@dunn.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": null
+      },
+      "target": {
+        "kind": "disable"
+      }
+    },
+    {
+      "userId": 4,
+      "expected": {
+        "email": "jgregory@galacapitalpartners.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": "read"
+      },
+      "target": {
+        "kind": "staff",
+        "profileId": null,
+        "profileKind": "corporate_viewer",
+        "brandMode": "all",
+        "brandKeys": [],
+        "moduleIds": [
+          "daily-sales",
+          "weekly-sales",
+          "hourly-sales",
+          "dunn-hot-cold-analysis",
+          "store-profiles",
+          "franchisee-score-card",
+          "rusty-plum-labor-report",
+          "royalty",
+          "ezcater-overview",
+          "reciprofity-recipes",
+          "dunn-historical-checks",
+          "item-sales",
+          "cogs-items",
+          "daily-reports",
+          "site-zeus"
+        ]
+      }
+    },
+    {
+      "userId": 5,
+      "expected": {
+        "email": "yyang@galacapitalpartners.com",
+        "isActive": false,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": null
+      },
+      "target": {
+        "kind": "disable"
+      }
+    },
+    {
+      "userId": 6,
+      "expected": {
+        "email": "rdoshi@magservicesinc.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": null
+      },
+      "target": {
+        "kind": "staff",
+        "profileId": null,
+        "profileKind": "corporate_viewer",
+        "brandMode": "selected",
+        "brandKeys": ["rusty_taco"],
+        "moduleIds": [
+          "daily-sales",
+          "weekly-sales",
+          "hourly-sales",
+          "dunn-hot-cold-analysis",
+          "store-profiles",
+          "franchisee-score-card",
+          "rusty-plum-labor-report",
+          "royalty",
+          "ezcater-overview",
+          "reciprofity-recipes",
+          "dunn-historical-checks",
+          "item-sales",
+          "cogs-items",
+          "daily-reports",
+          "site-zeus"
+        ]
+      }
+    },
+    {
+      "userId": 7,
+      "expected": {
+        "email": "view@dunnbrothers.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": null
+      },
+      "target": {
+        "kind": "staff",
+        "profileId": null,
+        "profileKind": "corporate_viewer",
+        "brandMode": "selected",
+        "brandKeys": ["dunn_brothers"],
+        "moduleIds": [
+          "daily-sales",
+          "weekly-sales",
+          "hourly-sales",
+          "dunn-hot-cold-analysis",
+          "store-profiles",
+          "franchisee-score-card",
+          "rusty-plum-labor-report",
+          "royalty",
+          "ezcater-overview",
+          "reciprofity-recipes",
+          "dunn-historical-checks",
+          "item-sales",
+          "cogs-items",
+          "daily-reports",
+          "site-zeus"
+        ]
+      }
+    },
+    {
+      "userId": 8,
+      "expected": {
+        "email": "banderson@dunnbrothers.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": null
+      },
+      "target": {
+        "kind": "staff",
+        "profileId": null,
+        "profileKind": "corporate_viewer",
+        "brandMode": "selected",
+        "brandKeys": ["dunn_brothers"],
+        "moduleIds": [
+          "daily-sales",
+          "weekly-sales",
+          "hourly-sales",
+          "dunn-hot-cold-analysis",
+          "store-profiles",
+          "franchisee-score-card",
+          "rusty-plum-labor-report",
+          "royalty",
+          "ezcater-overview",
+          "reciprofity-recipes",
+          "dunn-historical-checks",
+          "item-sales",
+          "cogs-items",
+          "daily-reports",
+          "site-zeus"
+        ]
+      }
+    },
+    {
+      "userId": 9,
+      "expected": {
+        "email": "pgarofano@dunnbrothers.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": null
+      },
+      "target": {
+        "kind": "staff",
+        "profileId": null,
+        "profileKind": "corporate_viewer",
+        "brandMode": "selected",
+        "brandKeys": ["dunn_brothers"],
+        "moduleIds": [
+          "daily-sales",
+          "weekly-sales",
+          "hourly-sales",
+          "dunn-hot-cold-analysis",
+          "store-profiles",
+          "franchisee-score-card",
+          "rusty-plum-labor-report",
+          "royalty",
+          "ezcater-overview",
+          "reciprofity-recipes",
+          "dunn-historical-checks",
+          "item-sales",
+          "cogs-items",
+          "daily-reports",
+          "site-zeus"
+        ]
+      }
+    },
+    {
+      "userId": 10,
+      "expected": {
+        "email": "ddrago@rustytaco.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": null
+      },
+      "target": {
+        "kind": "staff",
+        "profileId": null,
+        "profileKind": "corporate_viewer",
+        "brandMode": "selected",
+        "brandKeys": ["rusty_taco"],
+        "moduleIds": [
+          "daily-sales",
+          "weekly-sales",
+          "hourly-sales",
+          "dunn-hot-cold-analysis",
+          "store-profiles",
+          "franchisee-score-card",
+          "rusty-plum-labor-report",
+          "royalty",
+          "ezcater-overview",
+          "reciprofity-recipes",
+          "dunn-historical-checks",
+          "item-sales",
+          "cogs-items",
+          "daily-reports",
+          "site-zeus"
+        ]
+      }
+    },
+    {
+      "userId": 11,
+      "expected": {
+        "email": "mmeche@mooyah.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": null
+      },
+      "target": {
+        "kind": "staff",
+        "profileId": null,
+        "profileKind": "corporate_viewer",
+        "brandMode": "selected",
+        "brandKeys": ["rusty_taco"],
+        "moduleIds": [
+          "daily-sales",
+          "weekly-sales",
+          "hourly-sales",
+          "dunn-hot-cold-analysis",
+          "store-profiles",
+          "franchisee-score-card",
+          "rusty-plum-labor-report",
+          "royalty",
+          "ezcater-overview",
+          "reciprofity-recipes",
+          "dunn-historical-checks",
+          "item-sales",
+          "cogs-items",
+          "daily-reports",
+          "site-zeus"
+        ]
+      }
+    },
+    {
+      "userId": 12,
+      "expected": {
+        "email": "emac@dunnbrothers.com",
+        "isActive": true,
+        "accessRevision": null,
+        "authorizationVersion": null,
+        "sourceFactsHash": null,
+        "dbac": "manage"
+      },
+      "target": {
+        "kind": "staff",
+        "profileId": null,
+        "profileKind": "custom_staff",
+        "brandMode": "selected",
+        "brandKeys": ["dunn_brothers"],
+        "moduleIds": [
+          "daily-sales",
+          "weekly-sales",
+          "hourly-sales",
+          "dunn-hot-cold-analysis"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "legacyFranchiseeId": 1,
+      "expectedName": "gcp",
+      "sourceFactsHash": null,
+      "classification": "corporate_scope",
+      "organizationId": null,
+      "organizationName": null,
+      "approvals": []
+    },
+    {
+      "legacyFranchiseeId": 56,
+      "expectedName": "GCP Rusty Viewers",
+      "sourceFactsHash": null,
+      "classification": "corporate_scope",
+      "organizationId": null,
+      "organizationName": null,
+      "approvals": []
+    },
+    {
+      "legacyFranchiseeId": 62,
+      "expectedName": "Ormi Ploutou, LLC",
+      "sourceFactsHash": null,
+      "classification": "business",
+      "organizationId": null,
+      "organizationName": "Ormi Ploutou, LLC",
+      "approvals": [
+        {
+          "brandKey": "rusty_taco",
+          "moduleId": "daily-sales"
+        },
+        {
+          "brandKey": "rusty_taco",
+          "moduleId": "weekly-sales"
+        },
+        {
+          "brandKey": "rusty_taco",
+          "moduleId": "hourly-sales"
+        }
+      ]
+    },
+    {
+      "legacyFranchiseeId": 63,
+      "expectedName": "GCP Multi-Brand Viewer - jgregory",
+      "sourceFactsHash": null,
+      "classification": "corporate_scope",
+      "organizationId": null,
+      "organizationName": null,
+      "approvals": []
+    },
+    {
+      "legacyFranchiseeId": 64,
+      "expectedName": "GCP Dunn Viewers",
+      "sourceFactsHash": null,
+      "classification": "corporate_scope",
+      "organizationId": null,
+      "organizationName": null,
+      "approvals": []
+    }
+  ],
+  "ownership": [
+    {
+      "periodId": null,
+      "storeId": 8,
+      "expected": {
+        "brandKey": "rusty_taco",
+        "storeKey": "3770",
+        "ownerFranchiseeId": 62,
+        "ownershipRevision": null
+      },
+      "organizationId": null,
+      "isCurrent": true,
+      "startDate": null,
+      "endDateExclusive": null,
+      "evidence": "production-read-only-inspection:2026-11-15/stores.owner_franchisee_id=62; verified current legacy owner; acquisition date unknown"
+    },
+    {
+      "periodId": null,
+      "storeId": 9,
+      "expected": {
+        "brandKey": "rusty_taco",
+        "storeKey": "3826",
+        "ownerFranchiseeId": 62,
+        "ownershipRevision": null
+      },
+      "organizationId": null,
+      "isCurrent": true,
+      "startDate": null,
+      "endDateExclusive": null,
+      "evidence": "production-read-only-inspection:2026-11-15/stores.owner_franchisee_id=62; verified current legacy owner; acquisition date unknown"
+    },
+    {
+      "periodId": null,
+      "storeId": 10,
+      "expected": {
+        "brandKey": "rusty_taco",
+        "storeKey": "3769",
+        "ownerFranchiseeId": 62,
+        "ownershipRevision": null
+      },
+      "organizationId": null,
+      "isCurrent": true,
+      "startDate": null,
+      "endDateExclusive": null,
+      "evidence": "production-read-only-inspection:2026-11-15/stores.owner_franchisee_id=62; verified current legacy owner; acquisition date unknown"
+    },
+    {
+      "periodId": null,
+      "storeId": 11,
+      "expected": {
+        "brandKey": "rusty_taco",
+        "storeKey": "3830",
+        "ownerFranchiseeId": 62,
+        "ownershipRevision": null
+      },
+      "organizationId": null,
+      "isCurrent": true,
+      "startDate": null,
+      "endDateExclusive": null,
+      "evidence": "production-read-only-inspection:2026-11-15/stores.owner_franchisee_id=62; verified current legacy owner; acquisition date unknown"
+    }
+  ]
+}

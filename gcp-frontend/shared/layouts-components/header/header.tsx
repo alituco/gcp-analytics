@@ -1,3 +1,4 @@
+import { accessFetch, accessRoleLabel, readSelectedBrand, parseAccessView, selectAccessContext, type AccessView } from "@/src/lib/access/client";
 import Link from "next/link";
 import React, { Fragment, useEffect, useRef, useState, useMemo } from "react";
 import { basePath } from "@/next.config";
@@ -28,6 +29,7 @@ type AuthMeHeaderResponse = {
     email?: string;
     role?: string;
     accessProfile?: string;
+    access?: unknown;
     display_name?: string | null;
     organization?: string | null;
     accessibleBrands?: unknown;
@@ -45,6 +47,7 @@ const HEADER_THEME_SELECTOR_ENABLED = false;
 
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
   const [logoutError, setLogoutError] = useState(false);
+  const [accessView, setAccessView] = useState<AccessView>();
   const [loggingOut, setLoggingOut] = useState(false);
   const [organizationName, setOrganizationName] = useState<string | null>(null);
   const [userDisplayName, setUserDisplayName] = useState<string>("User");
@@ -68,11 +71,12 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(withBase("/api/auth/me"), {
+        const res = await accessFetch(withBase("/api/auth/me"), {
           credentials: "include",
         });
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as AuthMeHeaderResponse;
+        const access = parseAccessView(data.user?.access);
         const rawDisplayName = data?.user?.display_name;
         const rawEmail = data?.user?.email;
         const rawRole = data?.user?.role;
@@ -99,6 +103,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             ? rawOrg.trim()
             : null;
         if (!cancelled) {
+          setAccessView(access);
           setUserDisplayName(normalizedDisplayName);
           setUserRole(normalizedRole);
           setOrganizationName(normalizedOrg);
@@ -106,9 +111,10 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             filterMenuItemsForAccess(MENUITEMS, {
               role: normalizedRole,
               accessProfile: data.user?.accessProfile,
+              access,
               accessibleBrands,
               capabilities,
-              selectedBrand: localStorage.getItem("selectedBrand"),
+              selectedBrand: readSelectedBrand(),
             }),
           );
         }
@@ -837,6 +843,19 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
 
           {/* <!-- Start::header-content-right --> */}
           <ul className="header-content-right">
+            {accessView && (
+              <li className="header-element d-flex align-items-center gap-2 px-2">
+                <label className="visually-hidden" htmlFor="access-context-selector">Business or workspace</label>
+                <select id="access-context-selector" className="form-select form-select-sm" style={{ maxWidth: 230 }}
+                  value={accessView.selectedContext ?? ""}
+                  onChange={(event) => selectAccessContext(event.target.value, event.target.value === "platform" ? "/app/access" : "/app/analytics")}>
+                  <option value="" disabled>Select a workspace</option>
+                  {accessView.contexts.map((context) => <option key={context.key} value={context.key}>{context.label}</option>)}
+                </select>
+                {accessView.canManagePlatform && <Link href="/app/access" className="btn btn-sm btn-outline-primary text-nowrap">Access</Link>}
+                {!accessView.canManagePlatform && accessView.canManageTeam && <Link href="/app/team" className="btn btn-sm btn-outline-primary text-nowrap">Manage team</Link>}
+              </li>
+            )}
             {/* <!-- Start::header-element --> */}
             <li className="header-element d-md-none d-block">
               <Link href="#!" className="header-link" onClick={handleShow}>
@@ -981,7 +1000,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
               <Dropdown.Item className="text-center border-bottom">
                 <div>
                   <span>{userDisplayName}</span>
-                  <span className="d-block fs-12 text-muted">{userRole}</span>
+                  <span className="d-block fs-12 text-muted">{accessRoleLabel(accessView) ?? userRole}</span>
                 </div>
               </Dropdown.Item>
               {organizationName && (

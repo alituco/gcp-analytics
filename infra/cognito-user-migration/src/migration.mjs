@@ -1,3 +1,5 @@
+import { ACCESS_TEST_TARGET } from "./access-test-target.mjs";
+
 // This first rollout is intentionally restricted to the isolated test targets.
 export const TEST_TARGET = Object.freeze({
   account: "377790490017",
@@ -29,10 +31,20 @@ export function configuration(env) {
   const fromSecretsManager = secretArn !== undefined;
   const fromEnvironment = databaseUrl !== undefined;
   const databaseHost = env.EXPECTED_DATABASE_HOST;
+  const accessPreview = env.ACCESS_ENROLLMENT_PREVIEW === "true";
+  const expectedHost = accessPreview
+    ? ACCESS_TEST_TARGET.databaseHost
+    : TEST_TARGET.databaseHost;
   if (
     region !== TEST_TARGET.region ||
     poolId !== TEST_TARGET.poolId ||
-    databaseHost !== TEST_TARGET.databaseHost ||
+    !expectedHost ||
+    databaseHost !== expectedHost ||
+    (accessPreview &&
+      (!ACCESS_TEST_TARGET.branchId ||
+        !ACCESS_TEST_TARGET.sourceBranchId ||
+        ACCESS_TEST_TARGET.branchId === ACCESS_TEST_TARGET.sourceBranchId ||
+        clientId !== ACCESS_TEST_TARGET.clientId)) ||
     typeof clientId !== "string" ||
     !/^[a-z0-9]{1,128}$/.test(clientId) ||
     fromSecretsManager === fromEnvironment ||

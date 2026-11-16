@@ -75,6 +75,7 @@ function harness() {
       email: string;
       migrationId: string;
     }): Promise<IdentityRecord> => {
+      void _input;
       throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
     },
   };
@@ -322,6 +323,11 @@ test("native login sends PKCE/state/nonce and prompt=login, storing no plaintext
   assert.equal(url.searchParams.get("prompt"), "login");
   assert.ok(!tx.verifier_enc.includes(verifier));
   assert.equal(tx.browser_binding_hash, hashToken(start.bindingToken));
+  const ordinaryGoogle = await h.service.startLogin({ provider: "google" });
+  assert.equal(
+    new URL(ordinaryGoogle.authorizationUrl).searchParams.get("prompt"),
+    null,
+  );
 });
 
 test("wrong browser cannot consume valid state, callback replay cannot exchange again", async () => {
@@ -360,6 +366,10 @@ test("Google linking requires recent native authentication and the exact bound a
   const h = harness();
   const login = await h.login();
   const start = await h.service.beginGoogleLink(login.sessionToken);
+  assert.equal(
+    new URL(start.authorizationUrl).searchParams.get("prompt"),
+    "select_account",
+  );
   h.tokens.subject = "google-subject";
   h.tokens.provider = "google";
   await assert.rejects(
@@ -1360,4 +1370,147 @@ test("Google migration does not leave a mapping or cutover when session creation
   assert.equal(h.rows.size, 0);
   assert.equal(h.nativeMigration.calls, 0);
   assert.ok(h.revoked.includes("private-refresh"));
+});
+
+test("enrollment login requires the server's exact browser-bound approval before provider authentication", async () => {
+  const h = nativeHarness();
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const binding = randomToken();
+  await assert.rejects(
+    () => h.begin({ onboardingId: id, bindingToken: binding }),
+    { code: "INVALID_TRANSACTION" },
+  );
+  let approvals = 0;
+  h.repository.prepareEnrollmentLogin = async (input) => {
+    approvals++;
+    assert.equal(input.id, id);
+    assert.equal(input.bindingHash, hashToken(binding));
+    assert.equal(input.issuer, h.config.issuer);
+    assert.equal(input.clientId, h.config.clientId);
+    return { email: "wrong@example.com" };
+  };
+  await assert.rejects(
+    () => h.begin({ onboardingId: id, bindingToken: binding }),
+    { code: "INVALID_AUTH" },
+  );
+  assert.equal(approvals, 1);
+  assert.equal(h.nativeTransactions.size, 0);
+  await assert.rejects(
+    () =>
+      h.service.startLogin({
+        provider: "cognito",
+        onboardingId: id,
+        bindingToken: binding,
+      }),
+    { code: "INVALID_TRANSACTION" },
+  );
+});
+
+test("native enrollment resolves the reserved subject only after exact EMAIL_OTP completion, never legacy provenance", async () => {
+  for (const marker of [undefined, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]) {
+    const h = nativeHarness();
+    const binding = randomToken();
+    h.repository.prepareEnrollmentLogin = async () => ({
+      email: h.identity.email,
+    });
+    let resolutions = 0;
+    const locked = h.repository.withLockedNativeTransaction;
+    h.repository.withLockedNativeTransaction = (hash, bindingHash, operation) =>
+      locked(hash, bindingHash, (tx, writer) =>
+        operation(tx, {
+          ...writer,
+          resolveNativeEnrollmentIdentity: async (input) => {
+            resolutions++;
+            assert.equal(input.subject, h.tokens.subject);
+            assert.equal(input.email, h.tokens.email);
+            return h.identity;
+          },
+        }),
+      );
+    h.tokens.legacyMigrationId = marker;
+    const start = await h.begin({
+      onboardingId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      bindingToken: binding,
+    });
+    assert.equal(
+      h.nativeTransactions.get(hashToken(start.transactionId))?.onboarding_id,
+      "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    );
+    const finish = () =>
+      h.service.continueNativeLogin({
+        transactionId: start.transactionId,
+        bindingToken: binding,
+        code: "123456",
+      });
+    if (marker) {
+      await assert.rejects(finish, { code: "INVALID_AUTH" });
+      assert.equal(resolutions, 0);
+      assert.equal(h.rows.size, 0);
+    } else {
+      assert.equal((await finish()).type, "authenticated");
+      assert.equal(resolutions, 1);
+      assert.equal(h.rows.size, 1);
+    }
+    assert.equal(h.nativeMigration.calls, 0);
+  }
+});
+
+test("Google enrollment requires fresh authoritative mailbox proof and never falls through ordinary email linking", async () => {
+  for (const scenario of ["valid", "unproven", "stale", "native"] as const) {
+    const h = harness();
+    const binding = randomToken();
+    const onboardingId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    h.repository.prepareEnrollmentLogin = async () => ({
+      email: h.identity.email,
+    });
+    h.tokens.provider = scenario === "native" ? "cognito" : "google";
+    h.tokens.subject =
+      scenario === "native" ? h.identity.subject : "new-google-subject";
+    h.tokens.googleEmailAuthoritative = scenario !== "unproven";
+    if (scenario === "stale") h.tokens.authTime = new Date(h.now() - 10_000);
+    let resolutions = 0;
+    h.repository.withEnrolledGoogleIdentity = async (input, operation) => {
+      resolutions++;
+      assert.equal(input.onboardingId, onboardingId);
+      assert.equal(input.bindingHash, hashToken(binding));
+      assert.equal(input.subject, h.tokens.subject);
+      assert.equal(input.email, h.tokens.email);
+      const mapped = {
+        ...h.identity,
+        id: "11",
+        provider: "google" as const,
+        subject: input.subject,
+      };
+      h.identities.set(mapped.subject, mapped);
+      return operation(mapped, async (value) => {
+        await h.repository.createSession(value);
+      });
+    };
+    const start = await h.service.startLogin({
+      provider: "google",
+      onboardingId,
+      bindingToken: binding,
+    });
+    assert.equal(
+      new URL(start.authorizationUrl).searchParams.get("prompt"),
+      "select_account",
+    );
+    const finish = () =>
+      h.service.completeLogin({
+        code: "synthetic-code",
+        state: start.state,
+        bindingToken: binding,
+      });
+    if (scenario === "valid") {
+      assert.equal((await finish()).provider, "google");
+      assert.equal(resolutions, 1);
+      assert.equal(h.rows.size, 1);
+    } else {
+      await assert.rejects(finish);
+      assert.equal(resolutions, 0);
+      assert.equal(h.rows.size, 0);
+      assert.ok(h.revoked.includes("private-refresh"));
+    }
+    assert.equal(h.automaticLinks(), 0);
+  }
 });

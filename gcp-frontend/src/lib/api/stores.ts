@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "./client";
 
 export type Store = {
@@ -41,7 +42,7 @@ export async function fetchStores(
 ): Promise<Store[]> {
   const url = withBase(`/api/stores?${buildBrandQuery(brandKeys, options)}`);
 
-  const res = await fetch(url, {
+  const res = await accessFetch(url, {
     credentials: "include",
   });
 

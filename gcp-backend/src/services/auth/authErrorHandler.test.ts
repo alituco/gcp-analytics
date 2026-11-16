@@ -42,6 +42,24 @@ test("auth parser and unexpected errors never expose credentials in HTTP respons
       400,
       "INVALID_AUTH_REQUEST",
     ],
+    ...[
+      "/api/access/enrollment/start",
+      "/api/access/enrollment/confirm",
+      "/api/access/enrollment/password",
+      "/api/access/enrollment/native-link",
+      "/api/access/invitations/inspect",
+      "/api/access/invitations/accept",
+      "/api/access/admin/invitations",
+      "/API/ACCESS/enrollment/start",
+    ].map(
+      (path) =>
+        [
+          path,
+          `{"password":"${secret}","invitationToken":"${secret}", broken}`,
+          400,
+          "INVALID_AUTH_REQUEST",
+        ] as const,
+    ),
     [
       "/api/auth/cognito/password",
       JSON.stringify({ password: secret.repeat(100) }),

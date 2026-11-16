@@ -753,6 +753,7 @@ export function DunnHotColdDashboard() {
           </div>
         ) : null}
         {loading && !data ? <DashboardSkeleton /> : null}
+        {data?.accessCoverage?.partialWeeksWithheld && <div className={styles.inlineError} role="status">Weeks outside your ownership period are unavailable. Select a complete week within your permitted dates.</div>}
 
         {data && selected ? (
           <>

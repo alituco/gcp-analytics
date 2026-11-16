@@ -1,4 +1,6 @@
+import { accessFetch, accessRoleLabel } from "@/src/lib/access/client";
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Alert, Button, Card, Form, Spinner } from "react-bootstrap";
 import { useRouter } from "next/router";
 import { useDispatch, useSelector } from "react-redux";
@@ -113,7 +115,7 @@ export default function AccountPage() {
         setLoadingIdentity(true);
         setError(null);
 
-        const res = await fetch(withBase("/api/auth/me"), {
+        const res = await accessFetch(withBase("/api/auth/me"), {
           credentials: "include",
         });
 
@@ -177,7 +179,7 @@ export default function AccountPage() {
     setLoadingGoogleLink(true);
     setError(null);
     try {
-      const response = await fetch(withBase("/api/auth/google/link"), {
+      const response = await accessFetch(withBase("/api/auth/google/link"), {
         method: "POST",
         credentials: "include",
       });
@@ -275,6 +277,36 @@ export default function AccountPage() {
                   </Form.Select>
                 </Form.Group>
 
+                {user?.access && (
+                  <div
+                    className="d-flex flex-wrap gap-2 mb-3"
+                    aria-label="Workspace controls"
+                  >
+                    <Link
+                      className="btn btn-outline-primary"
+                      href="/app/choose-context"
+                    >
+                      Switch workspace
+                    </Link>
+                    {user.access.canManagePlatform && (
+                      <Link
+                        className="btn btn-outline-primary"
+                        href="/app/access"
+                      >
+                        Manage access
+                      </Link>
+                    )}
+                    {!user.access.canManagePlatform &&
+                      user.access.canManageTeam && (
+                        <Link
+                          className="btn btn-outline-primary"
+                          href="/app/team"
+                        >
+                          Manage team
+                        </Link>
+                      )}
+                  </div>
+                )}
                 <div className="mobile-account-page__details">
                   <div className="mobile-account-page__detail-row">
                     <span className="mobile-account-page__label">Name</span>
@@ -285,7 +317,7 @@ export default function AccountPage() {
                   <div className="mobile-account-page__detail-row">
                     <span className="mobile-account-page__label">Role</span>
                     <span className="mobile-account-page__value">
-                      {identity.role}
+                      {accessRoleLabel(user?.access) ?? identity.role}
                     </span>
                   </div>
                   <div className="mobile-account-page__detail-row">
@@ -310,6 +342,21 @@ export default function AccountPage() {
                   </div>
                 </div>
               </>
+            )}
+
+            {user?.canCreatePassword && (
+              <div className="mt-3">
+                <Link
+                  href="/invite?mode=add-password"
+                  className="btn btn-outline-primary"
+                >
+                  Add a password
+                </Link>
+                <p className="small text-muted mt-2">
+                  Keep Google sign-in and also sign in with a password and
+                  emailed code.
+                </p>
+              </div>
             )}
 
             {googleEnabled &&

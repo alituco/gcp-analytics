@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 import type { RustySystemScope } from "@/src/lib/api/rusty";
 
@@ -13,7 +14,7 @@ import type {
 } from "./types";
 
 async function postJson<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -58,7 +59,7 @@ export async function downloadRustyPlumDailyFlashPdf(opts: {
   systemScope?: RustySystemScope;
 }): Promise<void> {
   const path = "/api/rusty/plum/daily-flash-pdf";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -96,7 +97,7 @@ export async function downloadRustyPlumDailyTrafficPdf(opts: {
   systemScope?: RustySystemScope;
 }): Promise<void> {
   const path = "/api/rusty/plum/daily-traffic-pdf";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -130,7 +131,7 @@ export async function downloadRustyPlumDailyTrafficPdf(opts: {
 
 export async function getRustyPlumSettings(): Promise<RustyPlumSettings> {
   const path = "/api/rusty/plum/settings";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -145,7 +146,7 @@ export async function putRustyPlumSettings(
   body: RustyPlumSettingsPutBody,
 ): Promise<RustyPlumSettings> {
   const path = "/api/rusty/plum/settings";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: {
@@ -178,7 +179,7 @@ export async function getRustyPlumRuns(
   limit = 10,
 ): Promise<RustyPlumReportRun[]> {
   const path = `/api/rusty/plum/runs?limit=${encodeURIComponent(String(limit))}`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -194,7 +195,7 @@ export async function putRustyPlumStoreComp(
   body: RustyPlumCompStoresPutBody,
 ): Promise<RustyPlumCompStoresResponse> {
   const path = "/api/rusty/plum/store-comp";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: {

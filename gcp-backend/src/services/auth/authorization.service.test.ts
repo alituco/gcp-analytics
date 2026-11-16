@@ -44,6 +44,7 @@ function dbUser(overrides: Partial<DbUser>): DbUser {
     role: "viewer",
     franchisee_id: 200,
     is_active: true,
+    authorization_version: 1,
     ...overrides,
   };
 }
@@ -105,6 +106,11 @@ function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
   });
   return queries;
 }
+
+test("missing authorization sentinel cannot fall back to legacy administrator access", async (t) => {
+  mockAuthorizationQueries(t, { user: dbUser({ role: "admin", authorization_version: undefined }), accessibleBrands: ["rusty_taco"] });
+  await assert.rejects(buildRequestAuthContext(100), { code: "INVALID_AUTHORIZATION_VERSION", status: 503 });
+});
 
 test("admin without Dunn brand access cannot export or manage LTO campaigns", async (t) => {
   mockAuthorizationQueries(t, {

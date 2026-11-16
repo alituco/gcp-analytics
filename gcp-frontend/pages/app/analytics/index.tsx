@@ -197,6 +197,7 @@ const AnalyticsHome = () => {
   const accessContext = {
     role: user?.role,
     accessProfile: user?.accessProfile,
+    access: user?.access,
     accessibleBrands,
     capabilities,
     selectedBrand,

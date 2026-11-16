@@ -15,6 +15,7 @@ test("Dunn Item Sales is available to standard users while only Rusty Item Sales
     password_hash: "unused",
     franchisee_id: 200,
     is_active: true,
+    authorization_version: 1,
     access_profile: "standard",
   };
   let brands = ["dunn_brothers", "rusty_taco"];

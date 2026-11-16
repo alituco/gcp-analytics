@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import React, {
   Fragment,
   useCallback,
@@ -140,7 +141,7 @@ export default function PlumDryRunsDashboard() {
           ? settings.selectedStoreIds
           : undefined;
 
-      const res = await fetch(withBase("/api/rusty/plum/daily-flash-pdf"), {
+      const res = await accessFetch(withBase("/api/rusty/plum/daily-flash-pdf"), {
         method: "POST",
         credentials: "include",
         headers: {

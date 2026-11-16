@@ -1,3 +1,5 @@
+import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
+import { canReadAccessModule } from "../services/accessV2/readBoundary";
 import type { Request, Response } from "express";
 
 import {
@@ -146,7 +148,10 @@ async function resolveBrandAndStoreScope(
   if (!authz) return null;
 
   const capability = requireCapability(authz, "rusty.plum.admin");
-  if (!capability.ok) {
+  if (
+    !capability.ok &&
+    !canReadAccessModule("cogs-items", resolveBrandKey(req.params.brand) ?? "")
+  ) {
     res.status(capability.status).json({
       error: capability.error,
       detail: capability.detail,
@@ -661,6 +666,7 @@ export async function getCogsComboItemReceiptExamples(
   req: Request,
   res: Response,
 ) {
+  const canDeliver = createAccessDeliveryGuard(req);
   try {
     const requestedStoreIds = parseStoreIds(req.query.storeIds);
     const scoped = await resolveBrandAndStoreScope(req, res, requestedStoreIds);
@@ -687,6 +693,7 @@ export async function getCogsComboItemReceiptExamples(
       offset: offsetRaw,
     });
 
+    if (!(await canDeliver(res))) return;
     return res.status(200).json({
       brand: result.brandKey,
       sourceSystem: result.sourceSystem,
@@ -709,6 +716,7 @@ export async function getCogsComboItemReceiptExamples(
 }
 
 export async function getCogsReceiptDetails(req: Request, res: Response) {
+  const canDeliver = createAccessDeliveryGuard(req);
   try {
     const storeIdNum = parsePositiveInt(req.query.storeId);
     if (!storeIdNum) {
@@ -743,6 +751,7 @@ export async function getCogsReceiptDetails(req: Request, res: Response) {
       receiptKey,
     });
 
+    if (!(await canDeliver(res))) return;
     return res.status(200).json({
       brand: result.brandKey,
       sourceSystem: result.sourceSystem,
@@ -978,6 +987,7 @@ export async function getCogsStoreDayMetrics(req: Request, res: Response) {
 }
 
 export async function getCogsStoreItemMetrics(req: Request, res: Response) {
+  const canDeliver = createAccessDeliveryGuard(req);
   try {
     const storeIdNum = parsePositiveInt(req.query.storeId);
     if (!storeIdNum) {
@@ -1000,6 +1010,7 @@ export async function getCogsStoreItemMetrics(req: Request, res: Response) {
       storeIdNum,
     });
 
+    if (!(await canDeliver(res))) return;
     return res.status(200).json({
       brand: result.brandKey,
       sourceSystem: result.sourceSystem,

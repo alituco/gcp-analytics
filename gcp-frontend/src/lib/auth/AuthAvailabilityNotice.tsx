@@ -18,8 +18,8 @@ export function AuthAvailabilityNotice() {
       style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 1100 }}
     >
       <span>
-        We couldn't check your session. Please try again when the connection is
-        available.
+        We couldn&apos;t check your session. Please try again when the
+        connection is available.
       </span>
       <button
         type="button"

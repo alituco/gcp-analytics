@@ -1,0 +1,72 @@
+name: Authentication and access checks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  auth-access:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: access_test
+          POSTGRES_PASSWORD: isolated-ci-test
+          POSTGRES_DB: access_v2_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U access_test -d access_v2_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ACCESS_TEST_DATABASE_URL: postgresql://access_test:isolated-ci-test@127.0.0.1:5432/access_v2_test
+      ACCESS_TEST_DATABASE_HOST: 127.0.0.1
+      ACCESS_TEST_ALLOW_WRITES: access-test
+      ACCESS_TEST_REQUIRE_DATABASE: "true"
+      AUTH_INTEGRATION_DATABASE_URL: postgresql://access_test:isolated-ci-test@127.0.0.1:5432/access_v2_test
+      AUTH_INTEGRATION_DATABASE_HOST: 127.0.0.1
+      AUTH_INTEGRATION_ALLOW_WRITES: cognito-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            gcp-backend/package-lock.json
+            gcp-frontend/package-lock.json
+            infra/cognito-user-migration/package-lock.json
+      - run: npm ci
+        working-directory: gcp-backend
+      - run: npm run access:prepare-testdb
+        working-directory: gcp-backend
+      - run: npm run typecheck
+        working-directory: gcp-backend
+      - run: npm run test:auth
+        working-directory: gcp-backend
+      - run: npm run test:access
+        working-directory: gcp-backend
+      - run: npm ci
+        working-directory: gcp-frontend
+      - run: npm run test:auth
+        working-directory: gcp-frontend
+      - run: npm run test:access-ui
+        working-directory: gcp-frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: gcp-frontend
+      - run: npm run test:access-browser
+        working-directory: gcp-frontend
+        env:
+          ACCESS_BROWSER_ALLOW_RUN: synthetic-local-preview
+          ACCESS_BROWSER_MANAGE_SERVERS: "true"
+      - run: npx tsc --noEmit
+        working-directory: gcp-frontend
+      - run: npm ci
+        working-directory: infra/cognito-user-migration
+      - run: npm test
+        working-directory: infra/cognito-user-migration

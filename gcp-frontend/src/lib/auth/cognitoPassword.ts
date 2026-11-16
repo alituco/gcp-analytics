@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "../api/client";
 
 export type PasswordChallenge = {
@@ -111,7 +112,7 @@ async function request(
   body: Record<string, unknown>,
 ): Promise<PasswordAuthResult> {
   try {
-    const response = await fetch(withBase(path), {
+    const response = await accessFetch(withBase(path), {
       method: "POST",
       credentials: "include",
       cache: "no-store",
@@ -173,7 +174,7 @@ export async function cancelPasswordChallenge(
   transactionId: string,
 ): Promise<void> {
   try {
-    await fetch(withBase("/api/auth/cognito/cancel"), {
+    await accessFetch(withBase("/api/auth/cognito/cancel"), {
       method: "POST",
       credentials: "include",
       cache: "no-store",

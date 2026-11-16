@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -94,7 +95,7 @@ async function fetchRoyalty(
   const params = new URLSearchParams({ period });
   if (asOf) params.set("asOf", asOf);
 
-  const res = await fetch(withBase(`/api/rusty/royalty?${params.toString()}`), {
+  const res = await accessFetch(withBase(`/api/rusty/royalty?${params.toString()}`), {
     credentials: "include",
   });
   if (!res.ok) throw new Error(`${res.status}`);
@@ -138,9 +139,10 @@ function previousCompletedSunday(): string {
 }
 
 const RoyaltyPage = () => {
-  const { checking } = useRequireAnalyticsModule("royalty", {
+  const { checking, user } = useRequireAnalyticsModule("royalty", {
     brandOverride: "rusty_taco",
   });
+  const canManage = !user?.access || user.access.selectedContext === "platform";
   const [period, setPeriod] = useState<Period>("MTD");
   const [selectedAsOf, setSelectedAsOf] = useState<string | null>(null);
   const [data, setData] = useState<RoyaltyResponse | null>(null);
@@ -324,7 +326,7 @@ const RoyaltyPage = () => {
                 ["export", "Export CSV"],
                 ["options", "Options"],
               ] as Array<[PageView, string]>
-            ).map(([view, label]) => (
+            ).filter(([view]) => canManage || view === "report").map(([view, label]) => (
               <Button
                 key={view}
                 variant={activeView === view ? "primary" : "outline-secondary"}

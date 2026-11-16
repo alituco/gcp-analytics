@@ -1,7 +1,18 @@
+import {
+  readSelectedBrand,
+  storeSelectedBrand,
+  accessFetch,
+} from "@/src/lib/access/client";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
 import { shouldRedirectToSignIn } from "./authClient";
 import { setAuthUnavailable } from "./authAvailability";
+import {
+  parseAccessView,
+  storeAccessContext,
+  type AccessView,
+} from "../access/client";
+import { pendingInvitation } from "../access/invitationClient";
 
 import { withBase } from "../api/client";
 import {
@@ -30,6 +41,8 @@ export type AuthUser = {
   accessProfile: "standard" | "dbac_reporting";
   authProvider?: "legacy" | "cognito" | "google";
   googleLinked?: boolean;
+  access?: AccessView;
+  canCreatePassword?: boolean;
 };
 
 export type UseRequireAuthOptions = {
@@ -38,6 +51,7 @@ export type UseRequireAuthOptions = {
   requiredAnyCapabilities?: string[];
   requiredBrand?: string;
   unauthorizedRedirect?: string;
+  guardedModuleId?: string;
 };
 
 function normalizeStringArray(value: unknown): string[] {
@@ -52,6 +66,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
     requiredAnyCapabilities,
     requiredBrand,
     unauthorizedRedirect = "/app/analytics/daily-sales",
+    guardedModuleId,
   } = options;
   const router = useRouter();
   const [checking, setChecking] = useState(true);
@@ -86,14 +101,14 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           "store_profiles.edit",
         ],
       };
-      const storedBrand = localStorage.getItem("selectedBrand");
+      const storedBrand = readSelectedBrand();
       const nextSelectedBrand = bypassUser.accessibleBrands.includes(
         storedBrand ?? "",
       )
         ? storedBrand
         : bypassUser.accessibleBrands[0];
       if (nextSelectedBrand) {
-        localStorage.setItem("selectedBrand", nextSelectedBrand);
+        storeSelectedBrand(nextSelectedBrand);
       }
       setUser(bypassUser);
       setAccessibleBrands(bypassUser.accessibleBrands);
@@ -107,7 +122,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
     (async () => {
       let keepCheckingForRedirect = false;
       try {
-        const res = await fetch(withBase("/api/auth/me"), {
+        const res = await accessFetch(withBase("/api/auth/me"), {
           credentials: "include",
         });
         if (cancelled) return;
@@ -164,7 +179,27 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
             ? (rawUser.authProvider as "legacy" | "cognito" | "google")
             : undefined,
           googleLinked: rawUser.googleLinked === true,
+          access: parseAccessView(rawUser.access),
+          canCreatePassword: rawUser.canCreatePassword === true,
         };
+
+        if (pendingInvitation() && router.pathname !== "/invite") {
+          keepCheckingForRedirect = true;
+          router.replace("/invite");
+          return;
+        }
+
+        if (nextUser.access && !nextUser.access.selectedContext) {
+          storeAccessContext(null);
+          if (
+            router.pathname !== "/app/choose-context" &&
+            router.pathname !== "/invite"
+          ) {
+            keepCheckingForRedirect = true;
+            router.replace("/app/choose-context");
+            return;
+          }
+        }
 
         setUser(nextUser);
         setAccessibleBrands(nextAccessibleBrands);
@@ -182,8 +217,12 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           return;
         }
 
+        const modulePermissionReplacesLegacyCapability = Boolean(
+          nextUser.access && guardedModuleId,
+        );
         if (
           requiredCapability &&
+          !modulePermissionReplacesLegacyCapability &&
           !nextCapabilities.includes(requiredCapability)
         ) {
           keepCheckingForRedirect = true;
@@ -193,6 +232,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
 
         if (
           requiredAnyCapabilities &&
+          !modulePermissionReplacesLegacyCapability &&
           requiredAnyCapabilities.length > 0 &&
           !requiredAnyCapabilities.some((capability) =>
             nextCapabilities.includes(capability),
@@ -203,15 +243,15 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           return;
         }
 
-        const storedBrand = localStorage.getItem("selectedBrand");
+        const storedBrand = readSelectedBrand();
         const nextSelectedBrand = selectAuthenticationBrand(
           nextUser,
           storedBrand,
         );
         if (nextSelectedBrand) {
-          localStorage.setItem("selectedBrand", nextSelectedBrand);
+          storeSelectedBrand(nextSelectedBrand);
         } else {
-          localStorage.removeItem("selectedBrand");
+          storeSelectedBrand(null);
         }
         setSelectedBrandState(nextSelectedBrand);
       } catch {
@@ -235,6 +275,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
     requiredAnyCapabilities,
     router,
     unauthorizedRedirect,
+    guardedModuleId,
   ]);
 
   return {

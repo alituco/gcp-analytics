@@ -6,10 +6,11 @@ import { NodeHttpHandler } from "@smithy/node-http-handler";
 import bcrypt from "bcryptjs";
 import pg from "pg";
 import { createMigrationHandler, TEST_TARGET } from "./migration.mjs";
+import { createAdmissionHandler } from "./admission.mjs";
 
 let secrets;
 
-export const handler = createMigrationHandler({
+const dependencies = {
   env: process.env,
   async getSecret(config, abortSignal) {
     secrets ??= new SecretsManagerClient({
@@ -31,4 +32,14 @@ export const handler = createMigrationHandler({
   },
   createPool: (config) => new pg.Pool(config),
   comparePassword: (password, hash) => bcrypt.compare(password, hash),
-});
+};
+const migrate = createMigrationHandler(dependencies);
+const admit = createAdmissionHandler(dependencies);
+
+// Attaching this same package to PreSignUp does not broaden migration sources.
+// Each handler independently checks the exact pool/client and refuses all
+// unknown sources. Missing admission configuration denies signup only.
+export const handler = (event, context) =>
+  event?.triggerSource?.startsWith("PreSignUp_")
+    ? admit(event, context)
+    : migrate(event, context);

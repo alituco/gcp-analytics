@@ -6,6 +6,10 @@ import {
 } from "../../repositories/users.repo";
 import { getUserAccessibleStores } from "../../repositories/stores.repo";
 import { getDbacAccessLevel } from "../../repositories/dbacAccess.repo";
+import { pool } from "../../config/db";
+import { AccessRepository } from "../accessV2/repository";
+import { AccessHttpError, buildV2RequestAuthContext, type AccessView } from "../accessV2/http";
+import type { AccessExecution } from "../accessV2/runtime";
 
 export type AuthCapability =
   | "analytics.read"
@@ -30,6 +34,8 @@ export type RequestAuthContext = {
   capabilities: AuthCapability[];
   hasBrandAccess: (brandKey: string) => boolean;
   hasCapability: (capability: AuthCapability) => boolean;
+  accessV2?: AccessExecution;
+  accessView?: AccessView;
 };
 
 type AuthedRequest = Request & {
@@ -116,9 +122,19 @@ const FEATURE_PREVIEW_EMAILS = parseEnvLowerSet(
 
 export async function buildRequestAuthContext(
   userId: number,
+  request?: Request,
 ): Promise<RequestAuthContext | null> {
   const rawUser = await findUserById(userId);
   if (!rawUser || !rawUser.is_active) return null;
+
+  if (rawUser.authorization_version === 2) {
+    if (!request) throw new AccessHttpError("CONTEXT_REQUIRED");
+    const loaded = await new AccessRepository(pool).load(userId);
+    if (!loaded) return null;
+    return buildV2RequestAuthContext(loaded, request);
+  }
+  if (rawUser.authorization_version !== 1)
+    throw new AccessHttpError("INVALID_AUTHORIZATION_VERSION", 503);
 
   const normalizedUserId = toPositiveInt(rawUser.id);
   if (!normalizedUserId) return null;
@@ -239,7 +255,7 @@ export async function requireRequestAuthContext(
 
   const cached = (req as AuthedRequest).authz;
   const authz =
-    cached?.user.id === userId ? cached : await buildRequestAuthContext(userId);
+    cached?.user.id === userId ? cached : await buildRequestAuthContext(userId, req);
   if (!authz) {
     res.status(403).json({ error: "forbidden", detail: "user not active" });
     return null;

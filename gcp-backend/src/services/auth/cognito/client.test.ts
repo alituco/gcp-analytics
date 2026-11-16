@@ -83,6 +83,137 @@ function client() {
 const isUnauthorized = (error: unknown) =>
   error instanceof AuthError && error.status === 401;
 
+test("invited native signup sends only email and server proof and returns immutable signup subject", async () => {
+  const subject = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const provider = new HttpCognitoClient(config, (async (_url, init) => {
+    assert.equal(
+      new Headers(init?.headers).get("X-Amz-Target"),
+      "AWSCognitoIdentityProviderService.SignUp",
+    );
+    const input = JSON.parse(String(init?.body));
+    assert.deepEqual(input, {
+      ClientId: config.clientId,
+      Username: "invited@example.test",
+      Password: "New-test-password123!",
+      SecretHash: createHmac("sha256", config.clientSecret)
+        .update(`invited@example.test${config.clientId}`)
+        .digest("base64"),
+      UserAttributes: [{ Name: "email", Value: "invited@example.test" }],
+      ClientMetadata: { enrollment_proof: "signed-test-proof" },
+    });
+    return Response.json({
+      UserSub: subject,
+      UserConfirmed: false,
+      Session: "ignored-passwordless-session",
+      CodeDeliveryDetails: {
+        AttributeName: "email",
+        DeliveryMedium: "EMAIL",
+        Destination: "i***@example.test",
+      },
+    });
+  }) as typeof fetch);
+  assert.deepEqual(
+    await provider.signUp({
+      email: " INVITED@example.test ",
+      password: "New-test-password123!",
+      enrollmentProof: "signed-test-proof",
+    }),
+    { subject, deliveryDestination: "i***@example.test" },
+  );
+});
+
+test("signup confirmation cannot take an alias or turn the confirmation grant into a session", async () => {
+  const provider = new HttpCognitoClient(config, (async (_url, init) => {
+    const input = JSON.parse(String(init?.body));
+    assert.equal(
+      new Headers(init?.headers).get("X-Amz-Target"),
+      "AWSCognitoIdentityProviderService.ConfirmSignUp",
+    );
+    assert.deepEqual(input, {
+      ClientId: config.clientId,
+      Username: "invited@example.test",
+      ConfirmationCode: "123456",
+      ForceAliasCreation: false,
+      SecretHash: createHmac("sha256", config.clientSecret)
+        .update(`invited@example.test${config.clientId}`)
+        .digest("base64"),
+    });
+    return Response.json({ Session: "ignored-passwordless-session" });
+  }) as typeof fetch);
+  assert.equal(
+    await provider.confirmSignUp({
+      email: "invited@example.test",
+      code: "123456",
+    }),
+    undefined,
+  );
+});
+
+test("signup rejects auto-confirmation, malformed subjects, SMS delivery and unexpected provider results", async () => {
+  const base = {
+    UserSub: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    UserConfirmed: false,
+    CodeDeliveryDetails: { AttributeName: "email", DeliveryMedium: "EMAIL" },
+  };
+  for (const patch of [
+    { UserConfirmed: true },
+    { UserConfirmed: undefined },
+    { UserSub: "arbitrary-subject" },
+    {
+      CodeDeliveryDetails: {
+        AttributeName: "phone_number",
+        DeliveryMedium: "SMS",
+      },
+    },
+    { CodeDeliveryDetails: undefined },
+  ]) {
+    const provider = new HttpCognitoClient(config, (async () =>
+      Response.json({ ...base, ...patch })) as typeof fetch);
+    await assert.rejects(
+      () =>
+        provider.signUp({
+          email: "invited@example.test",
+          password: "synthetic-password",
+          enrollmentProof: "signed-proof",
+        }),
+      { code: "AUTH_UNAVAILABLE" },
+    );
+  }
+});
+
+test("registration provider failures retain safe codes without exposing raw messages or resetting profiles", async () => {
+  for (const [providerCode, code] of [
+    ["UsernameExistsException", "IDENTITY_CONFLICT"],
+    ["InvalidPasswordException", "PASSWORD_POLICY"],
+    ["LimitExceededException", "RATE_LIMITED"],
+  ]) {
+    const provider = new HttpCognitoClient(config, (async () =>
+      Response.json(
+        { __type: providerCode, message: "private provider details" },
+        { status: 400 },
+      )) as typeof fetch);
+    await assert.rejects(
+      () =>
+        provider.signUp({
+          email: "invited@example.test",
+          password: "synthetic-password",
+          enrollmentProof: "signed-proof",
+        }),
+      { code, message: code },
+    );
+  }
+  const provider = new HttpCognitoClient(config, (async () =>
+    Response.json(
+      { __type: "CodeMismatchException", message: "private code" },
+      { status: 400 },
+    )) as typeof fetch);
+  await assert.rejects(
+    () =>
+      provider.confirmSignUp({ email: "invited@example.test", code: "123456" }),
+    { code: "INVALID_CODE", message: "INVALID_CODE" },
+  );
+});
+
 test("custom password authentication uses public Cognito API and keeps confidential credentials server-side", async () => {
   const subject = new HttpCognitoClient(config, (async (url, options) => {
     assert.equal(String(url), "https://cognito-idp.us-west-2.amazonaws.com/");

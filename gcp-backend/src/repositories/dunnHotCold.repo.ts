@@ -1,3 +1,8 @@
+import {
+  postgresAccessPredicate,
+  queryWithAccessScope,
+} from "../services/accessV2/sqlScope";
+import { getAccessExecution } from "../services/accessV2/runtime";
 import type { PoolClient } from "pg";
 
 import { pool } from "../config/db";
@@ -441,16 +446,27 @@ export async function listDunnHotColdAvailableWeeks(): Promise<
     isPartial: boolean;
   }>
 > {
-  const { rows } = await pool.query<{
+  const { rows } = await queryWithAccessScope<{
     week_start: string;
     refresh_run_id: string;
     published_at: string;
     data_through: string;
   }>(
+    pool,
+    "dunn_brothers",
     `SELECT p.week_start::text, p.refresh_run_id::text, p.published_at::text,
             COALESCE(r.metadata->>'dataThrough', (p.week_start + 6)::text) AS data_through
        FROM public.dunn_hot_cold_week_publications p
        JOIN public.dunn_hot_cold_refresh_runs r ON r.id = p.refresh_run_id
+      WHERE ${
+        !getAccessExecution()
+          ? "TRUE"
+          : `EXISTS (
+        SELECT 1 FROM serving.dunn_hot_cold_weekly_item_v1 f
+        WHERE f.refresh_run_id = p.refresh_run_id
+          AND ${postgresAccessPredicate({ store: "f.store_id_num", identity: "number", date: "p.week_start", endDateExclusive: "p.week_start + 7" })}
+      )`
+      }
       ORDER BY p.week_start DESC`,
   );
   return rows.map((row) => ({
@@ -679,24 +695,32 @@ export async function getDunnHotColdAnalysisData(input: {
   ];
   const [totalsResult, weeksResult, periodsResult, itemsResult, storesResult] =
     await Promise.all([
-      pool.query<Record<string, unknown>>(
+      queryWithAccessScope<Record<string, unknown>>(
+        pool,
+        "dunn_brothers",
         `SELECT ${AGG_SQL}
            FROM ${pinnedPublicationsSql(4)}
            JOIN serving.dunn_hot_cold_weekly_item_v1 f ON f.refresh_run_id = p.refresh_run_id
           WHERE p.week_start BETWEEN $2::date AND $3::date
-            AND f.store_id_num = ANY($1::int[])`,
+            AND f.store_id_num = ANY($1::int[])
+            AND ${postgresAccessPredicate({ store: "f.store_id_num", identity: "number", date: "p.week_start", endDateExclusive: "p.week_start + 7" })}`,
         selectionParams,
       ),
-      pool.query<Record<string, unknown>>(
+      queryWithAccessScope<Record<string, unknown>>(
+        pool,
+        "dunn_brothers",
         `SELECT p.week_start::text AS key, p.week_start::text AS label, ${AGG_SQL}
            FROM ${pinnedPublicationsSql(4)}
            JOIN serving.dunn_hot_cold_weekly_item_v1 f ON f.refresh_run_id = p.refresh_run_id
           WHERE p.week_start BETWEEN $2::date AND $3::date
             AND f.store_id_num = ANY($1::int[])
+            AND ${postgresAccessPredicate({ store: "f.store_id_num", identity: "number", date: "p.week_start", endDateExclusive: "p.week_start + 7" })}
           GROUP BY p.week_start ORDER BY p.week_start`,
         windowParams,
       ),
-      pool.query<Record<string, unknown>>(
+      queryWithAccessScope<Record<string, unknown>>(
+        pool,
+        "dunn_brothers",
         `SELECT fp.fiscal_year::text || '-P' || fp.period_number::text AS key,
                 'P' || fp.period_number::text AS label,
                 ${AGG_SQL}
@@ -707,11 +731,14 @@ export async function getDunnHotColdAnalysisData(input: {
             AND p.week_start BETWEEN fp.start_date AND fp.end_date
           WHERE p.week_start <= $2::date
             AND f.store_id_num = ANY($1::int[])
+            AND ${postgresAccessPredicate({ store: "f.store_id_num", identity: "number", date: "p.week_start", endDateExclusive: "p.week_start + 7" })}
           GROUP BY fp.fiscal_year, fp.period_number
           ORDER BY fp.period_number`,
         [input.storeIds, input.selectedWeekCutoff, snapshot],
       ),
-      pool.query<Record<string, unknown>>(
+      queryWithAccessScope<Record<string, unknown>>(
+        pool,
+        "dunn_brothers",
         `SELECT f.item_id || '|' || f.item_name AS key,
                 -- Prefer the reviewed human mapping label; fall back to the
                 -- exact POS button name for unmapped review candidates.
@@ -721,11 +748,14 @@ export async function getDunnHotColdAnalysisData(input: {
            JOIN serving.dunn_hot_cold_weekly_item_v1 f ON f.refresh_run_id = p.refresh_run_id
           WHERE p.week_start BETWEEN $2::date AND $3::date
             AND f.store_id_num = ANY($1::int[])
+            AND ${postgresAccessPredicate({ store: "f.store_id_num", identity: "number", date: "p.week_start", endDateExclusive: "p.week_start + 7" })}
           GROUP BY f.item_id, f.item_name
           ORDER BY abs(COALESCE(SUM(f.quantity), 0)) DESC, label`,
         selectionParams,
       ),
-      pool.query<Record<string, unknown>>(
+      queryWithAccessScope<Record<string, unknown>>(
+        pool,
+        "dunn_brothers",
         `SELECT f.store_id_num::text AS key,
                 COALESCE(NULLIF(max(s.display_name), ''), f.store_id_num::text) AS label,
                 ${AGG_SQL}
@@ -737,6 +767,7 @@ export async function getDunnHotColdAnalysisData(input: {
             AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = f.store_id_num
           WHERE p.week_start BETWEEN $2::date AND $3::date
             AND f.store_id_num = ANY($1::int[])
+            AND ${postgresAccessPredicate({ store: "f.store_id_num", identity: "number", date: "p.week_start", endDateExclusive: "p.week_start + 7" })}
           GROUP BY f.store_id_num
           ORDER BY label`,
         selectionParams,
@@ -817,12 +848,18 @@ export async function listDunnHotColdFiscalPeriods(
 export async function listDunnHotColdStores(
   storeIds: number[],
 ): Promise<Array<{ storeId: number; storeName: string }>> {
-  const { rows } = await pool.query<{ store_id: number; store_name: string }>(
+  const { rows } = await queryWithAccessScope<{
+    store_id: number;
+    store_name: string;
+  }>(
+    pool,
+    "dunn_brothers",
     `SELECT COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int AS store_id,
             COALESCE(NULLIF(s.display_name, ''), s.store_key) AS store_name
        FROM public.stores s
       WHERE s.brand_key = 'dunn_brothers'
-        AND s.is_active = true
+        AND ${postgresAccessPredicate({ store: "s.id" })}
+        AND (s.is_active = true OR ${Boolean(getAccessExecution())})
         AND s.store_key ~ '^[0-9]+$'
         AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($1::int[])
       ORDER BY store_name`,

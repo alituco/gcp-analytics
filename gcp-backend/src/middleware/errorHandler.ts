@@ -9,7 +9,7 @@ export function authErrorHandler(
   res: Response,
   next: NextFunction,
 ): void {
-  if (!/^\/api\/auth(?:\/|$)/i.test(req.path)) {
+  if (!/^\/api\/(?:auth|access)(?:\/|$)/i.test(req.path)) {
     next(err);
     return;
   }

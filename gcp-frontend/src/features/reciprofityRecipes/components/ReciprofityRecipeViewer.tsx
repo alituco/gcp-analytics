@@ -91,7 +91,7 @@ function ErrorView({
   );
 }
 
-export default function ReciprofityRecipeViewer() {
+export default function ReciprofityRecipeViewer({ readOnly = false }: { readOnly?: boolean }) {
   const router = useRouter();
   const selectedRecipeId = router.isReady
     ? parseCatalogId(router.query.recipeId)
@@ -402,7 +402,7 @@ export default function ReciprofityRecipeViewer() {
         onOpenRecipe={openRecipe}
         onOpenIngredient={openIngredient}
         onOpenProduct={openProduct}
-        onSaveTags={saveTags}
+        onSaveTags={readOnly ? undefined : saveTags}
       />
     );
   }

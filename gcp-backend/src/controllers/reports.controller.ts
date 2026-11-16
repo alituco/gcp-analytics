@@ -1,3 +1,4 @@
+import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
 /**
  * Reports controller — generates downloadable PDF reports.
  */
@@ -84,6 +85,7 @@ async function resolveRustyScopedStoreIds(
  * Returns: application/pdf
  */
 export async function getDailyFlashPdf(req: Request, res: Response) {
+  const canDeliver = createAccessDeliveryGuard(req);
   try {
     const asOf = requireAsOf(req, res);
     if (!asOf) return;
@@ -102,6 +104,7 @@ export async function getDailyFlashPdf(req: Request, res: Response) {
 
     // 3. Return as downloadable PDF
     const filename = `Rusty_Taco_Daily_Flash_${asOf}.pdf`;
+    if (!(await canDeliver(res))) return;
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("Content-Length", pdfBuffer.length);

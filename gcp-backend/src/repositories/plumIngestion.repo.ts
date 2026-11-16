@@ -1,3 +1,7 @@
+import {
+  postgresAccessPredicate,
+  queryWithAccessScope,
+} from "../services/accessV2/sqlScope";
 import { createHash } from "node:crypto";
 import { pool } from "../config/db";
 
@@ -2397,7 +2401,7 @@ export async function getPlumDailySalesForDates(
       p.source,
       p.scraped_at
     FROM plum_daily_store_sales p
-    JOIN stores s ON s.id = p.store_id
+    JOIN stores s ON s.id = p.store_id AND s.brand_key = p.brand_key
     WHERE p.brand_key = $1
       AND p.business_date >= $2::date
       AND p.business_date <= $3::date
@@ -2503,7 +2507,7 @@ export async function getPosCanonicalDailySalesForDates(
       p.source_system AS source,
       p.source_scraped_at AS scraped_at
     FROM public.pos_daily_store_sales_canonical p
-    JOIN public.stores s ON s.id = p.store_id
+    JOIN public.stores s ON s.id = p.store_id AND s.brand_key = p.brand_key
     WHERE p.brand_key = $1
       AND p.business_date >= $2::date
       AND p.business_date <= $3::date
@@ -2573,6 +2577,7 @@ export async function getRustyAuthoritativeDailySalesTrafficForDates(
      AND serving.store_id = p.store_id
      AND serving.business_date = p.business_date
     WHERE p.brand_key = $1
+      AND ${postgresAccessPredicate({ store: "p.store_id", date: "p.business_date" })}
       AND p.business_date >= $2::date
       AND p.business_date <= $3::date
       ${storeFilter}
@@ -2580,7 +2585,9 @@ export async function getRustyAuthoritativeDailySalesTrafficForDates(
   `;
 
   const { rows } =
-    await pool.query<DbRustyAuthoritativeDailySalesTrafficQueryRow>(
+    await queryWithAccessScope<DbRustyAuthoritativeDailySalesTrafficQueryRow>(
+      pool,
+      "rusty_taco",
       sql,
       params,
     );
@@ -2655,7 +2662,7 @@ export async function getPlumDailyLaborForDates(
       p.source,
       p.scraped_at
     FROM plum_daily_store_labor p
-    JOIN stores s ON s.id = p.store_id
+    JOIN stores s ON s.id = p.store_id AND s.brand_key = p.brand_key
     WHERE p.brand_key = $1
       AND p.business_date >= $2::date
       AND p.business_date <= $3::date

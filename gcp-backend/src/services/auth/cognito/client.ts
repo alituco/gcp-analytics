@@ -51,6 +51,10 @@ export type NativeChallengeInput = {
   code?: string;
   newPassword?: string;
 };
+export type NativeSignUpResult = {
+  subject: string;
+  deliveryDestination?: string;
+};
 export interface CognitoClient {
   exchange(
     code: string,
@@ -67,6 +71,12 @@ export interface CognitoClient {
   respondNativeChallenge?(
     input: NativeChallengeInput,
   ): Promise<NativeAuthResponse>;
+  signUp?(input: {
+    email: string;
+    password: string;
+    enrollmentProof: string;
+  }): Promise<NativeSignUpResult>;
+  confirmSignUp?(input: { email: string; code: string }): Promise<void>;
 }
 
 function invalid(): never {
@@ -402,7 +412,11 @@ export class HttpCognitoClient implements CognitoClient {
   }
 
   private async nativeRequest(
-    operation: "InitiateAuth" | "RespondToAuthChallenge",
+    operation:
+      | "InitiateAuth"
+      | "RespondToAuthChallenge"
+      | "SignUp"
+      | "ConfirmSignUp",
     body: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     // Cognito public authentication API: the confidential client secret stays
@@ -428,7 +442,11 @@ export class HttpCognitoClient implements CognitoClient {
         type === "LimitExceededException"
       )
         throw new AuthError("RATE_LIMITED", 429);
-      if (operation === "RespondToAuthChallenge") {
+      if (
+        operation === "RespondToAuthChallenge" ||
+        operation === "ConfirmSignUp" ||
+        operation === "SignUp"
+      ) {
         if (type === "CodeMismatchException")
           throw new AuthError("INVALID_CODE", 400);
         if (
@@ -443,6 +461,11 @@ export class HttpCognitoClient implements CognitoClient {
           throw new AuthError("PASSWORD_POLICY", 400);
       }
       if (
+        (operation === "SignUp" || operation === "ConfirmSignUp") &&
+        ["UsernameExistsException", "AliasExistsException"].includes(type ?? "")
+      )
+        throw new AuthError("IDENTITY_CONFLICT", 409);
+      if (
         [
           "NotAuthorizedException",
           "UserNotFoundException",
@@ -455,6 +478,74 @@ export class HttpCognitoClient implements CognitoClient {
       throw new AuthError("AUTH_UNAVAILABLE", 503);
     }
     return result;
+  }
+
+  async signUp(input: {
+    email: string;
+    password: string;
+    enrollmentProof: string;
+  }): Promise<NativeSignUpResult> {
+    const email = input.email.trim().toLowerCase();
+    if (
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      email.length > 320 ||
+      typeof input.password !== "string" ||
+      !input.password ||
+      input.password.length > 256 ||
+      typeof input.enrollmentProof !== "string" ||
+      !input.enrollmentProof ||
+      input.enrollmentProof.length > 4096
+    )
+      throw new AuthError("INVALID_TRANSACTION", 400);
+    const response = await this.nativeRequest("SignUp", {
+      Username: email,
+      Password: input.password,
+      SecretHash: this.secretHash(email),
+      UserAttributes: [{ Name: "email", Value: email }],
+      ClientMetadata: { enrollment_proof: input.enrollmentProof },
+    });
+    // A signup response is provenance only, never an application session. Do not
+    // accept automatic confirmation or USER_AUTH's optional passwordless grant.
+    if (
+      response.UserConfirmed !== false ||
+      typeof response.UserSub !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        response.UserSub,
+      )
+    )
+      throw new AuthError("AUTH_UNAVAILABLE", 503);
+    const delivery = response.CodeDeliveryDetails
+      ? object(response.CodeDeliveryDetails)
+      : {};
+    if (
+      delivery.DeliveryMedium !== "EMAIL" ||
+      delivery.AttributeName !== "email"
+    )
+      throw new AuthError("AUTH_UNAVAILABLE", 503);
+    return {
+      subject: response.UserSub,
+      ...(typeof delivery.Destination === "string" &&
+      delivery.Destination.length <= 320
+        ? { deliveryDestination: delivery.Destination }
+        : {}),
+    };
+  }
+
+  async confirmSignUp(input: { email: string; code: string }): Promise<void> {
+    const email = input.email.trim().toLowerCase();
+    if (
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      email.length > 320 ||
+      !/^\d{6}$/.test(input.code)
+    )
+      throw new AuthError("INVALID_CODE", 400);
+    await this.nativeRequest("ConfirmSignUp", {
+      Username: email,
+      SecretHash: this.secretHash(email),
+      ConfirmationCode: input.code,
+      ForceAliasCreation: false,
+    });
+    // Ignore any response Session. Normal password + EMAIL_OTP must still run.
   }
 
   private async nativeResponse(

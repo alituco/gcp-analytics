@@ -5,6 +5,7 @@ export type DbUser = {
   email: string;
   password_hash: string | null;
   auth_policy?: "legacy" | "cognito";
+  authorization_version?: 1 | 2;
   legacy_auth_valid_after?: Date | string | null;
   role: string;
   franchisee_id: number | null;

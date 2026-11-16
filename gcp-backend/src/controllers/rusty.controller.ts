@@ -1,3 +1,6 @@
+import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
+import { canReadAccessModule } from "../services/accessV2/readBoundary";
+import { getAccessExecution } from "../services/accessV2/runtime";
 /**
  * Rusty Taco controller — Express request handlers.
  *
@@ -227,6 +230,8 @@ async function shouldShowScopedMomosRating(
   authz: RequestAuthContext,
 ): Promise<boolean> {
   if (parseBooleanFlag(req.query.showMomosRating)) return true;
+  const execution = getAccessExecution();
+  if (execution) return execution.context?.kind === "organization";
 
   const activeReportStoreIds = await getActiveRustyPlumStoreIds();
   const accessibleStoreIds =
@@ -585,7 +590,7 @@ async function resolveRustyPlumAdminScope(
   if (!scoped) return null;
 
   const cap = requireCapability(scoped.authz, "rusty.plum.admin");
-  if (!cap.ok) {
+  if (!cap.ok && !canReadAccessModule("daily-reports", RUSTY_BRAND_KEY)) {
     res.status(cap.status).json({
       error: cap.error,
       detail: cap.detail,
@@ -594,6 +599,36 @@ async function resolveRustyPlumAdminScope(
   }
 
   return scoped;
+}
+
+/** Reporting bootstrap deliberately excludes scheduler and recipient settings. */
+export async function getRustyReportOptions(req: Request, res: Response) {
+  const scoped = await resolveRustyPlumAdminScope(req, res);
+  if (!scoped) return;
+  const allowed = new Set(scoped.storeIds);
+  const [stores, activeIds] = await Promise.all([
+    getBrandStoreMetadata(RUSTY_BRAND_KEY),
+    getActiveRustyPlumStoreIds(),
+  ]);
+  const active = new Set(activeIds);
+  return res.json({
+    brandKey: RUSTY_BRAND_KEY,
+    stores: stores.flatMap((store) => {
+      const storeIdNum = normalizeStoreIdNum(store.store_key);
+      return storeIdNum !== null &&
+        allowed.has(storeIdNum) &&
+        active.has(storeIdNum)
+        ? [
+            {
+              storeIdNum,
+              storeKey: store.store_key,
+              displayName: store.display_name,
+            },
+          ]
+        : [];
+    }),
+    reportTypes: ["sales", "traffic"],
+  });
 }
 
 async function resolveRustyPlumReportStoreScope(
@@ -1710,6 +1745,7 @@ export async function listDailySalesTrafficExportStores(
  * Verified sales-bearing Plum traffic gaps fall back to serving check counts.
  */
 export async function exportDailySalesTrafficCsv(req: Request, res: Response) {
+  const canDeliver = createAccessDeliveryGuard(req);
   const body = (req.body || {}) as {
     startDate?: unknown;
     endDate?: unknown;
@@ -1786,6 +1822,7 @@ export async function exportDailySalesTrafficCsv(req: Request, res: Response) {
     });
     const filename = `Rusty_Taco_Daily_Sales_Traffic_${startDate}_to_${endDate}.csv`;
 
+    if (!(await canDeliver(res))) return;
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("X-Export-Row-Count", String(result.rowCount));
@@ -2160,6 +2197,7 @@ export async function getPlumLaborTrends(req: Request, res: Response) {
  * Generates the source-selected Daily Sales Report PDF.
  */
 export async function runPlumDailyFlashPdf(req: Request, res: Response) {
+  const canDeliver = createAccessDeliveryGuard(req);
   const body = (req.body || {}) as {
     asOf?: unknown;
     busi_date?: unknown;
@@ -2240,6 +2278,7 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
     );
     const pdfBuffer = await generateDailyFlashPdf(data);
     const filename = `Rusty_Taco_Daily_Sales_Report_${asOf}.pdf`;
+    if (!(await canDeliver(res))) return;
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("Content-Length", pdfBuffer.length);
@@ -2257,6 +2296,7 @@ export async function runPlumDailyFlashPdf(req: Request, res: Response) {
  * sales-bearing Plum traffic gaps use serving store-day check counts.
  */
 export async function runPlumDailyTrafficPdf(req: Request, res: Response) {
+  const canDeliver = createAccessDeliveryGuard(req);
   const body = (req.body || {}) as {
     asOf?: unknown;
     busi_date?: unknown;
@@ -2340,6 +2380,7 @@ export async function runPlumDailyTrafficPdf(req: Request, res: Response) {
       valueFormat: "integer",
     });
     const filename = `Rusty_Taco_Daily_Traffic_Report_${asOf}.pdf`;
+    if (!(await canDeliver(res))) return;
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("Content-Length", pdfBuffer.length);

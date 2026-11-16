@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { findUserById } from "../repositories/users.repo";
 import { getUserAccessibleStores } from "../repositories/stores.repo";
+import { getAccessExecution } from "../services/accessV2/runtime";
 import {
   getRustyPlumSettings,
   resolveEffectiveRustyPlumStoreIds,
@@ -54,13 +55,14 @@ export async function getStores(req: Request, res: Response) {
   }
 
   const user = await findUserById(userId);
-  if (!user || !user.franchisee_id) {
+  const scoped = getAccessExecution();
+  if (!user || (!scoped && !user.franchisee_id)) {
     return res.status(403).json({ error: "user has no franchisee access" });
   }
 
   const storesNested = await Promise.all(
     brandKeys.map((brandKey) =>
-      getUserAccessibleStores(user.franchisee_id as number, brandKey),
+      getUserAccessibleStores(user.franchisee_id ?? 0, brandKey, Boolean(scoped)),
     ),
   );
 

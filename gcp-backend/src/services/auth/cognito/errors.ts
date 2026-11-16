@@ -9,6 +9,7 @@ export type AuthErrorCode =
   | "INVALID_CODE"
   | "PASSWORD_POLICY"
   | "CHALLENGE_EXPIRED"
+  | "ENROLLMENT_RECONCILIATION_REQUIRED"
   | "RATE_LIMITED";
 export class AuthError extends Error {
   constructor(

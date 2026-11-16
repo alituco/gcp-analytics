@@ -1,3 +1,4 @@
+import { HotColdScopeUnavailableError } from "../services/accessV2/hotColdScope";
 import type { Request, Response } from "express";
 
 import {
@@ -102,6 +103,14 @@ async function authorizeAnalysisAdmin(req: Request, res: Response) {
 }
 
 function handleError(res: Response, error: unknown): Response {
+  if (error instanceof HotColdScopeUnavailableError)
+    return res
+      .status(403)
+      .json({
+        error: "scope_unavailable",
+        detail: error.message,
+        accessCoverage: error.accessCoverage,
+      });
   if (error instanceof DunnHotColdError) {
     const status = error.code === "not_published" ? 404 : 400;
     return res

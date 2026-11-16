@@ -21,6 +21,7 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
     password_hash: "unused",
     franchisee_id: 200,
     is_active: true,
+    authorization_version: 1,
     access_profile: "standard",
   };
   let grant: "read" | "manage" | null = null;

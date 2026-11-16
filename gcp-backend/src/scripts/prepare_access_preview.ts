@@ -1,0 +1,225 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import path from "node:path";
+import bcrypt from "bcrypt";
+import { ACCESS_MANIFEST } from "../services/accessV2/manifest";
+import {
+  createAccessTestPool,
+  createIsolatedAccessTestDatabase,
+} from "../services/accessV2/databaseTestSupport";
+
+// Entirely synthetic. This script never imports app/config/env or reads .env.
+export const ACCESS_PREVIEW_PASSWORD = "AccessPreview!2026";
+export async function prepareAccessPreview(): Promise<{
+  filename: string;
+  cleanup: () => Promise<void>;
+}> {
+  assert.equal(
+    process.env.ACCESS_PREVIEW_ALLOW_SETUP,
+    "synthetic-local-preview",
+  );
+  const isolated = await createIsolatedAccessTestDatabase("preview");
+  const db = createAccessTestPool(isolated.databaseUrl);
+  let completed = false;
+  try {
+    const hash = await bcrypt.hash(ACCESS_PREVIEW_PASSWORD, 10);
+    const names = [
+      "platform",
+      "corporate",
+      "owner",
+      "admin",
+      "viewer",
+      "accountant",
+      "elizabeth",
+    ];
+    const users: Record<string, number> = {};
+    for (const name of names) {
+      const result = await db.query(
+        "INSERT INTO public.users(email,password_hash,role,auth_policy) VALUES($1,$2,'viewer','legacy') RETURNING id",
+        [`${name}@access-preview.example.invalid`, hash],
+      );
+      users[name] = Number(result.rows[0].id);
+      await db.query(
+        "INSERT INTO public.authorization_rollout_state(user_id,state) VALUES($1,'v2_enforced')",
+        [users[name]],
+      );
+    }
+    await db.query(
+      "INSERT INTO public.platform_admin_assignments(user_id,is_active) VALUES($1,true)",
+      [users.platform],
+    );
+    const legacy = (
+      await db.query(
+        "INSERT INTO public.franchisees(name) VALUES('Preview Valley Restaurants'),('Preview Lake Restaurants'),('Preview Coffee Group') RETURNING id,name",
+      )
+    ).rows;
+    const organizations: string[] = [];
+    for (const row of legacy)
+      organizations.push(
+        (
+          await db.query(
+            "INSERT INTO public.access_organizations(name,legacy_franchisee_id) VALUES($1,$2) RETURNING id",
+            [row.name, row.id],
+          )
+        ).rows[0].id,
+      );
+    const stores = (
+      await db.query(
+        `INSERT INTO public.stores(store_key,brand_key,display_name,owner_franchisee_id)
+      VALUES('9001','rusty_taco','Preview Valley Central',$1),('9002','rusty_taco','Preview Valley North',$1),
+        ('9003','rusty_taco','Preview Lake West',$2),('9001','dunn_brothers','Preview Coffee Central',$3),('9002','dunn_brothers','Preview Coffee East',$3) RETURNING id`,
+        [legacy[0].id, legacy[1].id, legacy[2].id],
+      )
+    ).rows.map((row) => Number(row.id));
+    for (const [index, storeId] of stores.entries()) {
+      const org =
+        index < 2
+          ? organizations[0]
+          : index === 2
+            ? organizations[1]
+            : organizations[2];
+      await db.query(
+        "INSERT INTO public.store_ownership_periods(store_id,organization_id,start_business_date,is_current,evidence) VALUES($1,$2,'2024-01-01',true,'Synthetic preview record, not real ownership')",
+        [storeId, org],
+      );
+    }
+    await db.query(
+      "INSERT INTO public.store_ownership_periods(store_id,organization_id,start_business_date,end_business_date,evidence) VALUES($1,$2,'2020-01-01','2024-01-01','Synthetic former ownership')",
+      [stores[1], organizations[1]],
+    );
+    for (const [index, org] of organizations.entries()) {
+      const brand = index === 2 ? "dunn_brothers" : "rusty_taco";
+      const modules = [
+        "daily-sales",
+        "weekly-sales",
+        "hourly-sales",
+        ...(index === 2 ? ["dunn-hot-cold-analysis"] : []),
+      ];
+      for (const module of modules)
+        await db.query(
+          "INSERT INTO public.organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,$2,$3,true)",
+          [org, brand, module],
+        );
+    }
+    for (const [name, role] of [
+      ["owner", "owner"],
+      ["admin", "admin"],
+    ]) {
+      await db.query(
+        "INSERT INTO public.organization_memberships(user_id,organization_id,role,store_mode,module_mode) VALUES($1,$2,$3,'all_eligible','all_approved')",
+        [users[name], organizations[0], role],
+      );
+    }
+    for (const [name, org, store, modules] of [
+      ["viewer", organizations[0], stores[0], ["daily-sales"]],
+      ["accountant", organizations[0], stores[0], ["daily-sales"]],
+      [
+        "accountant",
+        organizations[1],
+        stores[2],
+        ["daily-sales", "weekly-sales"],
+      ],
+    ] as [string, string, number, string[]][]) {
+      const membership = (
+        await db.query(
+          "INSERT INTO public.organization_memberships(user_id,organization_id,role) VALUES($1,$2,'viewer') RETURNING id",
+          [users[name], org],
+        )
+      ).rows[0].id;
+      await db.query(
+        "INSERT INTO public.membership_store_selections VALUES($1,$2)",
+        [membership, store],
+      );
+      for (const module of modules)
+        await db.query(
+          "INSERT INTO public.membership_module_selections VALUES($1,$2)",
+          [membership, module],
+        );
+    }
+    for (const name of ["corporate", "elizabeth"]) {
+      const profile = (
+        await db.query(
+          "INSERT INTO public.staff_access_profiles(user_id,profile_kind,brand_mode) VALUES($1,$2,$3) RETURNING id",
+          [
+            users[name],
+            name === "corporate" ? "corporate_viewer" : "custom_staff",
+            name === "corporate" ? "all" : "selected",
+          ],
+        )
+      ).rows[0].id;
+      if (name === "elizabeth")
+        await db.query(
+          "INSERT INTO public.staff_brand_selections VALUES($1,'dunn_brothers')",
+          [profile],
+        );
+      const modules =
+        name === "corporate"
+          ? Object.entries(ACCESS_MANIFEST)
+              .filter(([, module]) => module.corporateEligible)
+              .map(([id]) => id)
+          : [
+              "daily-sales",
+              "weekly-sales",
+              "hourly-sales",
+              "dunn-hot-cold-analysis",
+            ];
+      for (const module of modules)
+        for (const action of ["read", "export"])
+          await db.query(
+            "INSERT INTO public.staff_module_grants VALUES($1,$2,$3)",
+            [profile, module, action],
+          );
+      await db.query(
+        "INSERT INTO public.dbac_access_grants(user_id,access_level) VALUES($1,$2)",
+        [users[name], name === "corporate" ? "read" : "manage"],
+      );
+    }
+    const directory = await mkdtemp("/tmp/gcp-access-preview-");
+    await chmod(directory, 0o700);
+    const filename = path.join(directory, "runtime.json");
+    await writeFile(
+      filename,
+      JSON.stringify(
+        {
+          kind: "synthetic-access-preview",
+          databaseUrl: isolated.databaseUrl,
+          frontendOrigin: "http://localhost:3040",
+          port: 4041,
+          cookieName: "gcp_access_preview",
+          jwtSecret: randomBytes(48).toString("base64url"),
+          password: ACCESS_PREVIEW_PASSWORD,
+          accounts: names.map((name) => ({
+            name,
+            email: `${name}@access-preview.example.invalid`,
+            userId: users[name],
+          })),
+          organizations,
+        },
+        null,
+        2,
+      ),
+      { mode: 0o600 },
+    );
+    completed = true;
+    return { filename, cleanup: isolated.cleanup };
+  } finally {
+    await db.end();
+    if (!completed) await isolated.cleanup();
+  }
+}
+
+if (require.main === module) {
+  prepareAccessPreview()
+    .then(({ filename }) => {
+      process.stdout.write(
+        `Synthetic access preview ready: ${filename}\nFrontend: http://localhost:3040\nAccounts: platform, corporate, owner, admin, viewer, accountant, elizabeth @access-preview.example.invalid\nSynthetic password: ${ACCESS_PREVIEW_PASSWORD}\n`,
+      );
+    })
+    .catch(() => {
+      process.stderr.write(
+        "Synthetic preview setup failed; no production configuration was read.\n",
+      );
+      process.exitCode = 1;
+    });
+}
