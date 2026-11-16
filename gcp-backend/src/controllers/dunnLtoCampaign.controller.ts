@@ -1,3 +1,4 @@
+import { auditUser } from "../services/auth/impersonation";
 import type { Request, Response } from "express";
 
 import {
@@ -543,7 +544,7 @@ export async function createDunnLtoCampaign(req: Request, res: Response) {
       minDate: effectiveStartDate,
       effectiveEndDate,
       filenamePrefix: filenamePrefixForKey(key),
-      createdByUserId: authz.user.id,
+      createdByUserId: auditUser(req, authz.user).id,
       items: cloneSource
         ? cloneSource.items.map((item, index) => ({
             itemId: item.itemId,
@@ -602,7 +603,7 @@ export async function saveDunnLtoCampaign(req: Request, res: Response) {
       effectiveEndDate: metadata.effectiveEndDate,
       filenamePrefix: current.filenamePrefix,
       items: draftItemsFromBody(body),
-      updatedByUserId: authz.user.id,
+      updatedByUserId: auditUser(req, authz.user).id,
     });
     return res.status(200).json({ campaign: campaignResponse(saved) });
   } catch (error) {
@@ -742,7 +743,7 @@ export async function publishDunnLtoCampaign(req: Request, res: Response) {
     const published = await publishDunnLtoCampaignRevision({
       revisionId: detail.revisionId,
       expectedRowVersion: expectedVersion,
-      publishedByUserId: authz.user.id,
+      publishedByUserId: auditUser(req, authz.user).id,
       reason,
     });
     return res.status(200).json({ campaign: campaignResponse(published) });
@@ -777,7 +778,7 @@ export async function archiveDunnLtoCampaignController(
     await archiveDunnLtoCampaign({
       campaignId: detail.campaignId,
       expectedRowVersion: detail.campaignRowVersion,
-      archivedByUserId: authz.user.id,
+      archivedByUserId: auditUser(req, authz.user).id,
       reason,
     });
     const archived = await loadCampaignOr404(campaignKey);

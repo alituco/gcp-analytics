@@ -2,6 +2,9 @@ import {
   readSelectedBrand,
   storeSelectedBrand,
   accessFetch,
+  currentAccountAuthority,
+  readActAsUser,
+  type Impersonation,
 } from "@/src/lib/access/client";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
@@ -43,6 +46,8 @@ export type AuthUser = {
   googleLinked?: boolean;
   access?: AccessView;
   canCreatePassword?: boolean;
+  canSwitchAccounts?: boolean;
+  impersonation?: Impersonation;
 };
 
 export type UseRequireAuthOptions = {
@@ -180,10 +185,17 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
             : undefined,
           googleLinked: rawUser.googleLinked === true,
           access: parseAccessView(rawUser.access),
-          canCreatePassword: rawUser.canCreatePassword === true,
+          canCreatePassword:
+            rawUser.canCreatePassword === true && readActAsUser() === null,
+          canSwitchAccounts: rawUser.canSwitchAccounts === true,
+          impersonation: currentAccountAuthority()?.impersonation,
         };
 
-        if (pendingInvitation() && router.pathname !== "/invite") {
+        if (
+          readActAsUser() === null &&
+          pendingInvitation() &&
+          router.pathname !== "/invite"
+        ) {
           keepCheckingForRedirect = true;
           router.replace("/invite");
           return;

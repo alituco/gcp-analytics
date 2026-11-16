@@ -2,6 +2,11 @@ import { Router } from "express";
 import { accessManagementController as controller } from "../controllers/accessManagement.controller";
 import { requireAuth } from "../middleware/requireAuth";
 import {
+  searchAccounts,
+  startImpersonation,
+  stopImpersonation,
+} from "../controllers/impersonation.controller";
+import {
   requireAuthOrigin,
   privateAuthResponse,
   authenticatedRateKey,
@@ -15,6 +20,17 @@ const guards = [
   requireAuth,
   createAuthRateLimit(120, 60_000, authenticatedRateKey),
 ];
+accessManagementRoutes.get("/access/admin/accounts", ...guards, searchAccounts);
+accessManagementRoutes.post(
+  "/access/impersonation/start",
+  ...guards,
+  startImpersonation,
+);
+accessManagementRoutes.post(
+  "/access/impersonation/stop",
+  ...guards,
+  stopImpersonation,
+);
 accessManagementRoutes.get(
   "/access/admin/overview",
   ...guards,

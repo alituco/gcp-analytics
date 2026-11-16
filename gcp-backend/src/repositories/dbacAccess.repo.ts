@@ -1,12 +1,14 @@
 import { pool } from "../config/db";
+import type { PoolClient } from "pg";
 
 export type DbacAccessLevel = "read" | "manage";
 
 export async function getDbacAccessLevel(
   userId: number,
+  db: Pick<PoolClient, "query"> = pool,
 ): Promise<DbacAccessLevel | null> {
   try {
-    const { rows } = await pool.query<{ access_level: string }>(
+    const { rows } = await db.query<{ access_level: string }>(
       `SELECT access_level FROM public.dbac_access_grants WHERE user_id = $1`,
       [userId],
     );

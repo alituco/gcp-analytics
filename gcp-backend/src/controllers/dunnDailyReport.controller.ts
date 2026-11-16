@@ -1,3 +1,4 @@
+import { auditUser } from "../services/auth/impersonation";
 import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
 import { canReadAccessModule } from "../services/accessV2/readBoundary";
 import type { Request, Response } from "express";
@@ -439,7 +440,7 @@ export async function sendDunnReportManually(req: Request, res: Response) {
     return res.status(200).json(
       await sendDunnDailyReportManually({
         asOf,
-        requestedByUserId: scoped.authz.user.id,
+        requestedByUserId: auditUser(req, scoped.authz.user).id,
         storeIds: scoped.storeIds,
         recipient:
           typeof body.recipient === "string"

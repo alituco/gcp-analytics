@@ -7,6 +7,7 @@ import {
 } from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
+import type { ActingRequest } from "../services/auth/impersonation";
 import { canCreateNativePassword } from "../services/accessV2/enrollment.service";
 import {
   authCookieOptions,
@@ -136,6 +137,7 @@ async function passwordLogin(req: Request, res: Response) {
 }
 
 async function currentUser(req: Request, res: Response) {
+  const acting = req as ActingRequest;
   // requireAuth already verified token, but we can return a fresh user record
   const userId = (req as AuthedRequest).auth?.userId;
   if (!userId) return res.status(401).json({ error: "unauthorized" });
@@ -144,8 +146,12 @@ async function currentUser(req: Request, res: Response) {
   if (!authz) return;
   const { user } = authz;
   const organization = authz.accessView
-    ? authz.accessView.contexts.find((context) => context.key === authz.accessView?.selectedContext)?.label ?? null
-    : user.franchisee_id ? await getFranchiseeNameById(user.franchisee_id) : null;
+    ? (authz.accessView.contexts.find(
+        (context) => context.key === authz.accessView?.selectedContext,
+      )?.label ?? null)
+    : user.franchisee_id
+      ? await getFranchiseeNameById(user.franchisee_id)
+      : null;
   const displayName = buildUserDisplayName(user);
 
   return res.json({
@@ -159,12 +165,20 @@ async function currentUser(req: Request, res: Response) {
       accessibleBrands: authz.accessibleBrands,
       capabilities: authz.capabilities,
       accessProfile: authz.accessProfile,
-      authProvider: (req as AuthedRequest).authSession?.provider ?? "legacy",
-      googleLinked: (req as AuthedRequest).authSession?.googleLinked ?? false,
-      canCreatePassword: await canCreateNativePassword(
-        user.id,
-        (req as AuthedRequest).authSession?.provider,
-      ),
+      authProvider: acting.impersonation
+        ? "impersonation"
+        : ((req as AuthedRequest).authSession?.provider ?? "legacy"),
+      googleLinked: acting.impersonation
+        ? false
+        : ((req as AuthedRequest).authSession?.googleLinked ?? false),
+      canSwitchAccounts: acting.canSwitchAccounts === true,
+      ...(acting.impersonation ? { impersonation: acting.impersonation } : {}),
+      canCreatePassword:
+        !acting.impersonation &&
+        (await canCreateNativePassword(
+          user.id,
+          (req as AuthedRequest).authSession?.provider,
+        )),
       ...(authz.accessView ? { access: authz.accessView } : {}),
     },
   });

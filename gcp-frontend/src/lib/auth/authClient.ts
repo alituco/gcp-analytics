@@ -1,4 +1,8 @@
-import { accessFetch, storeAccessContext } from "@/src/lib/access/client";
+import {
+  accessFetch,
+  storeAccessContext,
+  storeActAsUser,
+} from "@/src/lib/access/client";
 import { withBase } from "../api/client";
 
 export type AuthConfiguration = {
@@ -113,6 +117,7 @@ export async function logoutRedirect(origin: string): Promise<string> {
   });
   if (!response.ok) throw new Error("Unable to sign out. Please try again.");
   const payload = await response.json().catch(() => ({}));
+  storeActAsUser(null);
   storeAccessContext(null);
   return safeAuthRedirect(payload.logoutUrl ?? "/", origin);
 }

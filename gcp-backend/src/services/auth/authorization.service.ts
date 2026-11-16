@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import type { PoolClient } from "pg";
 import type { DbUser } from "../../repositories/users.repo";
 import {
   findUserById,
@@ -8,7 +9,11 @@ import { getUserAccessibleStores } from "../../repositories/stores.repo";
 import { getDbacAccessLevel } from "../../repositories/dbacAccess.repo";
 import { pool } from "../../config/db";
 import { AccessRepository } from "../accessV2/repository";
-import { AccessHttpError, buildV2RequestAuthContext, type AccessView } from "../accessV2/http";
+import {
+  AccessHttpError,
+  buildV2RequestAuthContext,
+  type AccessView,
+} from "../accessV2/http";
 import type { AccessExecution } from "../accessV2/runtime";
 
 export type AuthCapability =
@@ -122,14 +127,18 @@ const FEATURE_PREVIEW_EMAILS = parseEnvLowerSet(
 
 export async function buildRequestAuthContext(
   userId: number,
-  request?: Request,
+  request?: Pick<Request, "method" | "baseUrl" | "path" | "query" | "headers">,
+  db?: Pick<PoolClient, "query">,
 ): Promise<RequestAuthContext | null> {
-  const rawUser = await findUserById(userId);
+  const rawUser = await findUserById(userId, db);
   if (!rawUser || !rawUser.is_active) return null;
 
   if (rawUser.authorization_version === 2) {
     if (!request) throw new AccessHttpError("CONTEXT_REQUIRED");
-    const loaded = await new AccessRepository(pool).load(userId);
+    const repository = new AccessRepository(pool);
+    const loaded = db
+      ? await repository.loadWithClient(db, userId)
+      : await repository.load(userId);
     if (!loaded) return null;
     return buildV2RequestAuthContext(loaded, request);
   }
@@ -155,9 +164,9 @@ export async function buildRequestAuthContext(
   // The optional reporting profile remains an independent restriction.
   const dbacAccess = ADMIN_ROLES.has(role)
     ? "manage"
-    : await getDbacAccessLevel(user.id);
+    : await getDbacAccessLevel(user.id, db);
   const accessibleBrands = franchiseeId
-    ? await getUserAccessibleBrands(user.id)
+    ? await getUserAccessibleBrands(user.id, db)
     : [];
 
   const accessibleStoreIdsByBrand: Record<string, number[]> = {};
@@ -170,6 +179,7 @@ export async function buildRequestAuthContext(
           franchiseeId,
           brandKey,
           true,
+          db,
         );
         return { brandKey, stores };
       }),
@@ -255,7 +265,9 @@ export async function requireRequestAuthContext(
 
   const cached = (req as AuthedRequest).authz;
   const authz =
-    cached?.user.id === userId ? cached : await buildRequestAuthContext(userId, req);
+    cached?.user.id === userId
+      ? cached
+      : await buildRequestAuthContext(userId, req);
   if (!authz) {
     res.status(403).json({ error: "forbidden", detail: "user not active" });
     return null;

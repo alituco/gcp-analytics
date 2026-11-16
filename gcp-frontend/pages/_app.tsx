@@ -1,3 +1,4 @@
+import { ActingAccountBoundary } from "@/src/features/accountSwitching/AccountSwitching";
 import "../styles/globals.scss";
 import ContentLayout from "@/shared/layouts-components/layout/content-layout";
 import Authenticationlayout from "@/shared/layouts-components/layout/authentication-layout";
@@ -44,9 +45,11 @@ function MyApp({ Component, pageProps }: AppPropsWithLayout) {
       </Head>
       <div className={appFont.className}>
         <AuthAvailabilityNotice />
-        <Layout>
-          <Component {...pageProps} />
-        </Layout>
+        <ActingAccountBoundary>
+          <Layout>
+            <Component {...pageProps} />
+          </Layout>
+        </ActingAccountBoundary>
       </div>
     </>
   );

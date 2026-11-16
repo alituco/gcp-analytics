@@ -12,7 +12,12 @@ const nextConfig = {
   reactStrictMode: false,
   // Authorization codes and OAuth state must not appear in development logs.
   logging: {
-    incomingRequests: { ignore: [/^\/api\/auth\/cognito\/callback(?:[/?]|$)/, /^\/api\/access\/(?:enrollment|invitations)(?:[/?]|$)/] },
+    incomingRequests: {
+      ignore: [
+        /^\/api\/auth\/cognito\/callback(?:[/?]|$)/,
+        /^\/api\/access\/(?:enrollment|invitations)(?:[/?]|$)/,
+      ],
+    },
   },
   experimental: {
     // Match the backend's bounded Athena timeout so CSV exports are not
@@ -37,7 +42,15 @@ const nextConfig = {
   },
 
   async headers() {
-    return [{ source: "/api/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "Vary", value: "Cookie, X-Access-Context" }] }];
+    return [
+      {
+        source: "/api/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Vary", value: "Cookie, X-Access-Context, X-Act-As-User" },
+        ],
+      },
+    ];
   },
   async rewrites() {
     return [

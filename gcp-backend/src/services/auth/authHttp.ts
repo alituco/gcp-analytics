@@ -141,7 +141,14 @@ export function loginAccountRateKey(req: Request): string {
 
 export function authenticatedRateKey(req: Request): string {
   return String(
-    (req as Request & { auth?: { userId?: number } }).auth?.userId ?? "unknown",
+    (
+      req as Request & {
+        authActor?: { userId: number };
+        auth?: { userId?: number };
+      }
+    ).authActor?.userId ??
+      (req as Request & { auth?: { userId?: number } }).auth?.userId ??
+      "unknown",
   );
 }
 

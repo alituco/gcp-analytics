@@ -1,3 +1,7 @@
+import {
+  SwitchAccountControl,
+  useAccountAuthority,
+} from "@/src/features/accountSwitching/AccountSwitching";
 import { accessFetch, accessRoleLabel } from "@/src/lib/access/client";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -80,6 +84,7 @@ function normalizeIdentity(payload: AuthMeResponse): AccountIdentity {
 }
 
 export default function AccountPage() {
+  const acting = useAccountAuthority();
   const router = useRouter();
   const dispatch = useDispatch();
   const themeMode = useSelector((state: any) => state.dataThemeMode);
@@ -353,7 +358,8 @@ export default function AccountPage() {
               </div>
             )}
 
-            {googleEnabled &&
+            {!user?.impersonation &&
+              googleEnabled &&
               user?.authProvider &&
               user.authProvider !== "legacy" && (
                 <div className="mt-3">
@@ -384,6 +390,9 @@ export default function AccountPage() {
                 </div>
               )}
 
+            <div className="mb-3 d-lg-none">
+              <SwitchAccountControl />
+            </div>
             <div className="mobile-account-page__actions">
               <Button
                 className="mobile-account-page__action-btn"
@@ -393,14 +402,16 @@ export default function AccountPage() {
               >
                 {loadingSwitchBrand ? "Switching..." : "Switch Brand"}
               </Button>
-              <Button
-                className="mobile-account-page__action-btn"
-                variant="danger"
-                onClick={() => void handleLogout()}
-                disabled={loadingLogout || loadingSwitchBrand}
-              >
-                {loadingLogout ? "Logging out..." : "Log Out"}
-              </Button>
+              {acting.ready && acting.target === null && (
+                <Button
+                  className="mobile-account-page__action-btn"
+                  variant="danger"
+                  onClick={() => void handleLogout()}
+                  disabled={loadingLogout || loadingSwitchBrand}
+                >
+                  {loadingLogout ? "Logging out..." : "Log Out"}
+                </Button>
+              )}
             </div>
           </Card.Body>
         </Card>

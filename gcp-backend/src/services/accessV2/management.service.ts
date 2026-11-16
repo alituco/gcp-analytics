@@ -1,4 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
+import {
+  getActingIdentity,
+  requireImpersonationActor,
+} from "../auth/impersonation";
 import type { Pool, PoolClient } from "pg";
 import { ACCESS_MANIFEST } from "./manifest";
 import { AccessRepository } from "./repository";
@@ -250,6 +254,19 @@ export class AccessManagementService {
       await client.query("SET LOCAL lock_timeout='5s'");
       await client.query("SET LOCAL statement_timeout='10s'");
       await lockAccessManagement(client);
+      const acting = getActingIdentity();
+      if (acting && acting.actor.userId !== actor.userId) {
+        if (acting.effectiveUserId !== actor.userId) return forbidden();
+        await client.query(
+          "SELECT id FROM public.users WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE",
+          [[acting.actor.userId, actor.userId]],
+        );
+        try {
+          await requireImpersonationActor(client, acting.actor, true);
+        } catch {
+          return forbidden();
+        }
+      }
       const selected = await lockActor(client, actor);
       const loaded = await this.repository.loadWithClient(client, actor.userId);
       if (!loaded) return forbidden();
@@ -1171,13 +1188,15 @@ export class AccessManagementService {
           return badInput();
       }
       const reason = text(input.reason, 1000);
+      const acting = getActingIdentity();
+      const impersonated = acting && acting.actor.userId !== context.userId;
       await client.query(
         `INSERT INTO public.access_audit_events(actor_user_id,actor_context_kind,actor_context_id,action,target_type,target_id,previous_revision,resulting_revision,reason,details)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [
-          context.userId,
-          context.kind,
-          context.contextKey,
+          impersonated ? acting.actor.userId : context.userId,
+          impersonated ? "platform" : context.kind,
+          impersonated ? "platform" : context.contextKey,
           command,
           result.type,
           result.id,
@@ -1185,6 +1204,12 @@ export class AccessManagementService {
           result.revision || null,
           reason,
           {
+            ...(impersonated
+              ? {
+                  effectiveUserId: context.userId,
+                  effectiveContext: context.contextKey,
+                }
+              : {}),
             changes: Object.fromEntries(
               Object.entries(input).filter(
                 ([key]) => key !== "reason" && key !== "expectedRevision",

@@ -1,4 +1,6 @@
 import { pool } from "../config/db";
+import type { PoolClient } from "pg";
+type Queryable = Pick<PoolClient, "query">;
 
 export type DbUser = {
   id: number;
@@ -28,8 +30,11 @@ export async function findUserByEmail(email: string): Promise<DbUser | null> {
   return rows[0] ?? null;
 }
 
-export async function findUserById(id: number): Promise<DbUser | null> {
-  const { rows } = await pool.query(
+export async function findUserById(
+  id: number,
+  db: Queryable = pool,
+): Promise<DbUser | null> {
+  const { rows } = await db.query(
     `SELECT *
      FROM users
      WHERE id = $1
@@ -55,15 +60,16 @@ export async function createUser(
 
 export async function getUserAccessibleBrands(
   userId: number,
+  db: Queryable = pool,
 ): Promise<string[]> {
-  const user = await findUserById(userId);
+  const user = await findUserById(userId, db);
   if (!user) return [];
 
   // All users are scoped by their franchisee
   // Role (admin/exec/etc) only affects permissions within the franchisee, not brand access
   if (!user.franchisee_id) return [];
 
-  const { rows } = await pool.query(
+  const { rows } = await db.query(
     `
     SELECT DISTINCT s.brand_key
     FROM stores s

@@ -1,4 +1,8 @@
 import {
+  SwitchAccountControl,
+  useAccountAuthority,
+} from "@/src/features/accountSwitching/AccountSwitching";
+import {
   accessFetch,
   BRAND_CHANGE_EVENT,
   enterAccountAccess,
@@ -60,6 +64,7 @@ const BYPASS_AUTH =
 const HEADER_THEME_SELECTOR_ENABLED = false;
 
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
+  const acting = useAccountAuthority();
   const [logoutError, setLogoutError] = useState(false);
   const [accessView, setAccessView] = useState<AccessView>();
   const [brandOptions, setBrandOptions] = useState<string[]>([]);
@@ -886,6 +891,9 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
 
           {/* <!-- Start::header-content-right --> */}
           <ul className="header-content-right">
+            <li className="header-element align-items-center px-2">
+              <SwitchAccountControl />
+            </li>
             {accessView && brandOptions.length > 0 && (
               <li className="header-element d-none d-lg-flex align-items-center px-2">
                 {brandOptions.length > 1 ? (
@@ -1100,22 +1108,24 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                   </div>
                 </Dropdown.Item>
               )}
-              <li>
-                <button
-                  className="dropdown-item d-flex align-items-center"
-                  onClick={handleLogout}
-                  disabled={loggingOut}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    width: "100%",
-                    textAlign: "left",
-                  }}
-                >
-                  <i className="fe fe-lock p-1 rounded-circle bg-primary-transparent me-2 fs-16"></i>
-                  {loggingOut ? "Logging out..." : "Log Out"}
-                </button>
-              </li>
+              {acting.ready && acting.target === null && (
+                <li>
+                  <button
+                    className="dropdown-item d-flex align-items-center"
+                    onClick={handleLogout}
+                    disabled={loggingOut}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      width: "100%",
+                      textAlign: "left",
+                    }}
+                  >
+                    <i className="fe fe-lock p-1 rounded-circle bg-primary-transparent me-2 fs-16"></i>
+                    {loggingOut ? "Logging out..." : "Log Out"}
+                  </button>
+                </li>
+              )}
             </SpkDropdown>
             {/* <!-- End::header-element --> */}
 

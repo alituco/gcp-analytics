@@ -134,6 +134,38 @@ test.beforeEach(() => {
   statusCalls = 0;
 });
 
+test("switched refresh checks the effective role but records the real admin", async () => {
+  const request = {
+    body: { weekStart: "2026-09-14" },
+    auth: { userId: 7, role: "viewer" },
+    authActor: { userId: 99, email: "platform@example.invalid", role: "admin" },
+  } as unknown as Request;
+
+  authMode = "viewer";
+  const denied = responseRecorder();
+  await controller.refreshDunnHotColdAnalysisController(
+    request,
+    denied.response,
+  );
+  assert.equal(denied.status(), 403);
+  assert.equal(refreshInputs.length, 0);
+
+  authMode = "allowed";
+  const allowed = responseRecorder();
+  await controller.refreshDunnHotColdAnalysisController(
+    request,
+    allowed.response,
+  );
+  assert.equal(allowed.status(), 202);
+  assert.deepEqual(refreshInputs, [
+    {
+      weekStart: "2026-09-14",
+      triggerType: "manual",
+      requestedByUserId: 99,
+    },
+  ]);
+});
+
 test("requires authentication, analytics read capability, and Dunn brand", async () => {
   for (const [mode, expected] of [
     ["unauthenticated", 401],

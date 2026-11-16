@@ -23,6 +23,14 @@ One person can have multiple business memberships. Reporting opens directly with
 
 Corporate all-brand scope includes future brands, stores, and franchisees. Selected-brand staff scope includes future stores in those selected brands, not new brands. A new reporting module still requires GCP approval. Readiness is evaluated separately for every brand/module; granting a module does not publish it.
 
+### Platform Admin account switching
+
+Platform Admins can search for and select another active account. The user explicitly approved allowing actions with the selected account's permissions on November 16, 2026. The selected account supplies the effective role, modules, stores, and team-management authority; the admin's own grants must never be added to them. Only the actual signed-in actor's current, explicit Platform Admin assignment permits switching. An ordinary viewer, franchisee owner/admin, or stale admin token cannot enable it.
+
+The original admin login remains intact. Switching is specific to the browser tab, uses no target password, creates no target login session, and changes no identity-provider links. A persistent indicator identifies the selected account and provides Return to my account. Changing accounts clears reporting caches and discards requests from the previous selection. Inactive targets and revoked admin authority fail closed. Returning to the original account remains possible even when the target is unavailable.
+
+Every acted application request rechecks the real actor and resolves the target's current permissions. Exports recheck both identities before delivery, and rate limits remain attached to the real actor. Audits retain the real admin, effective account, and safe operation metadata; failed audit persistence must not permit an unattributed action. Account-password, provider-link, onboarding, and other credential operations are unavailable while switching. Normal business actions remain subject to the target's usual authorization and validation.
+
 ### Approved modules
 
 Franchisee MVP eligibility is limited to Daily Sales, Weekly Sales, Hourly Sales, and Dunn Hot/Cold Analysis. GCP chooses which of these each business receives. Store and module selections are independent. No franchisee receives metrics outside its permitted stores, including peer benchmarks, global totals, rankings, denominators, comparisons, or exports. The Franchisee Dashboard module is excluded from franchisee MVP.
@@ -270,6 +278,8 @@ Create synthetic fixtures with two businesses in the same brand, another brand s
 
 Add required PR and deploy authorization/auth jobs. Real database integration must run against an isolated Postgres service or exact allowlisted test branch and fail CI if skipped. Preserve the current guards: AUTH_INTEGRATION_DATABASE_URL, AUTH_INTEGRATION_DATABASE_HOST, and AUTH_INTEGRATION_ALLOW_WRITES=cognito-test. Do not treat mock controller tests or green existing CI as proof of SQL isolation.
 
+Account-switching acceptance also covers legacy and v2 targets, both supported actor session types, denied ordinary users, active-account search, target-only writes, real-actor audit attribution, per-tab isolation, stale responses, unavailable targets, bounded exit after a failed request, and revocation while an export is being generated. Explicit Next API proxies must retain the target header and private cache policy. Credential operations must require exit. The original admin and target sessions must remain unchanged by switching.
+
 Existing auth validation is a regression baseline, not evidence the new model passes. Run targeted checks after each unit, then the full required integration/browser matrix at release-candidate time; repeat only after relevant changes or failures.
 
 ## 10. Future production rollout and rollback
@@ -285,6 +295,7 @@ Prepare before requesting rollout approval:
 Only after separate, explicit production authorization, execute:
 
 1. Deploy a compatibility-capable backend and additive schema before activating any v2 account; every serving instance must enforce the account-wide fence. No legacy/no-context entry point may bypass it. Keep enrollment/delegation disabled until mappings and tests pass.
+   Every serving backend must also enforce the account-switching header before publishing its frontend control. An older backend that ignores the target header is not a compatible rollback build.
 2. Apply the reviewed mapping and approved ownership records with dry-run/exact-host/pool guards, transactional writes and audit. Preserve IDs, credentials, identity subjects, migration cohort state and current revocations. Complete the reviewed legacy-account translations before enabling self-service business invitations to those accounts.
 3. Validate a named, nonadmin pilot for both brands, combined multi-business reporting, direct API denials, approved downloads, DBAC exceptions and both login methods. Use controlled recipients; invitations are not bulk-sent as a migration side effect.
 4. Verify the named replacement Platform Admin access, then disable admin@dunn.com as authorized for rollout. Never reactivate YY. Expand only after the pilot's exact access diff and operational checks pass.

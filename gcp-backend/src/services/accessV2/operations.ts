@@ -380,6 +380,9 @@ for (const [method, path] of [
 ] as const)
   bind(method, path, { kind: "access-management" });
 for (const [method, path] of [
+  ["GET", "/access/admin/accounts"],
+  ["POST", "/access/impersonation/start"],
+  ["POST", "/access/impersonation/stop"],
   ["GET", "/access/admin/overview"],
   ["POST", "/access/organizations/:organizationId/members"],
   ["POST", "/access/admin/invitations"],

@@ -124,6 +124,13 @@ transactions were copied. All seven report controller requests and the permitted
 store picker succeed for the controlled account, with normal empty-data results;
 this does not validate production financial totals.
 
+The Daily Sales picker also intersects those permissions with the Rusty report
+checklist. The controlled preview now includes its test store number `990001`
+in that checklist, with no recipients and both scheduling and manual sending
+disabled. The exact filtered request returns only the permitted store. The
+synthetic browser regression checks both that request and the rendered picker,
+including selection of its one assigned store.
+
 Password setup keeps the password just entered in component memory through
 email confirmation, then automatically starts password sign-in and email MFA.
 Resuming an existing signup uses that entered password as a login attempt; it
@@ -161,3 +168,32 @@ its exact SELECT grant before updating the admission handler. Unknown, inactive,
 ambiguous and conflicting identities remain denied. The callback retains
 current Google mailbox-ownership verification; historical credentials and
 existing membership/module/store permissions are preserved.
+
+## Platform Admin account switching
+
+Sign in as an account with an explicit Platform Admin assignment and choose
+**Switch account** in the desktop header, or on the Account page on mobile.
+Search by name/email or select an account from the list. Inactive accounts are
+unavailable. The selected account's normal permissions determine reports,
+stores, downloads, and allowed business actions. The banner identifies both
+the selected account and the administrator; **Return to my account** restores
+the original view, including when the target becomes unavailable.
+
+Selection stays in that browser tab. The real administrator's session remains
+unchanged, and no target session or provider identity is created. Credential and
+invitation-onboarding operations require exit. Other tabs retain their own
+view. A stalled stop-audit request cannot indefinitely prevent returning.
+
+The backend rechecks the real administrator's explicit grant on every acted
+request. Central audit attempts are persisted before handlers run, with safe
+outcome records afterward. Existing audit/creator fields record the actual
+actor; fields that also define resource ownership retain the effective target,
+including invoice-test run ownership. Exports recheck both principals and their
+scope before sending bytes. Explicit Next proxies preserve the target and
+private cache headers, and browser requests reject mismatched account metadata
+and stale responses.
+
+Synthetic coverage includes legacy/v2 targets, owner actions, viewer denials,
+per-tab selection, actor/target revocation, malformed responses, private proxy
+delivery, and recovery when the stop request fails or stalls. These tests use
+the guarded local database and do not send real invitations or emails.

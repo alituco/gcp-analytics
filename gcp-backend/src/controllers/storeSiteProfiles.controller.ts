@@ -1,3 +1,4 @@
+import { auditUser } from "../services/auth/impersonation";
 import { canReadAccessModule } from "../services/accessV2/readBoundary";
 import type { Request, Response } from "express";
 import { pool } from "../config/db";
@@ -313,7 +314,7 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
       saved = await upsertStoreSiteProfile(
         {
           storeId,
-          updatedByUserId: authz.user.id,
+          updatedByUserId: auditUser(req, authz.user).id,
           address: nullableText(req.body?.address, "address", 1000),
           areaSqft: nullableInt(req.body?.areaSqft, "areaSqft"),
           realEstateType: nullableText(
@@ -356,7 +357,7 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
             kind: "royalty",
             rateBps: Math.round(royaltyRate * 10000),
             effectiveStartDate: rateEffectiveDate,
-            changedByUserId: authz.user.id,
+            changedByUserId: auditUser(req, authz.user).id,
           },
           client,
         );
@@ -370,7 +371,7 @@ export async function putStoreSiteProfile(req: Request, res: Response) {
             kind: "adFund",
             rateBps: Math.round(adFundRate * 10000),
             effectiveStartDate: rateEffectiveDate,
-            changedByUserId: authz.user.id,
+            changedByUserId: auditUser(req, authz.user).id,
           },
           client,
         );
@@ -493,7 +494,7 @@ export async function putStoreSiteProfileTags(req: Request, res: Response) {
     const tags = parseStoreTags(req.body?.tags);
     const saved = await upsertStoreSiteProfileTags({
       storeId,
-      updatedByUserId: authz.user.id,
+      updatedByUserId: auditUser(req, authz.user).id,
       tags,
     });
 

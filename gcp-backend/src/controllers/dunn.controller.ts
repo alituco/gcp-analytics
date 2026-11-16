@@ -1,3 +1,4 @@
+import { auditUser } from "../services/auth/impersonation";
 import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
 import { getAccessExecution } from "../services/accessV2/runtime";
 import type { Request, Response } from "express";
@@ -272,8 +273,8 @@ export async function exportDunnLtoDailyFrequencyCsv(
   try {
     const exportRun = await recordDunnLtoExportRun({
       revisionId: publishedCampaign.revisionId,
-      requestedByUserId: authz.user.id,
-      requestedByEmail: authz.user.email,
+      requestedByUserId: auditUser(req, authz.user).id,
+      requestedByEmail: auditUser(req, authz.user).email,
       startDate,
       endDate,
       metadata: { campaignKey: campaign },

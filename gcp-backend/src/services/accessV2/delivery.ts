@@ -7,12 +7,20 @@ import { legacyCredentialsAllowed } from "../auth/authHttp";
 import { getCognitoConfig, getAuthMode } from "../auth/cognito/config";
 import { hashToken, isOpaqueSession } from "../auth/cognito/crypto";
 import type { AuthenticatedSession } from "../auth/cognito/service";
-import type { RequestAuthContext } from "../auth/authorization.service";
+import {
+  buildRequestAuthContext,
+  type RequestAuthContext,
+} from "../auth/authorization.service";
+import {
+  ACT_AS_HEADER,
+  requireImpersonationActor,
+  type ActingRequest,
+} from "../auth/impersonation";
 import { AccessHttpError, buildV2RequestAuthContext } from "./http";
 import { AccessRepository } from "./repository";
 import { getAccessExecution, type AccessExecution } from "./runtime";
 
-type DeliveryRequest = Request & {
+type DeliveryRequest = ActingRequest & {
   cookies?: Record<string, string | undefined>;
   auth?: { userId: number };
   authSession?: AuthenticatedSession;
@@ -46,8 +54,25 @@ function requestBinding(req: Request) {
     query: structuredClone(req.query),
     params: structuredClone(req.params),
     body: structuredClone(req.body),
-    headers: { "x-access-context": req.headers["x-access-context"] },
+    headers: {
+      "x-access-context": req.headers["x-access-context"],
+      [ACT_AS_HEADER]: req.headers[ACT_AS_HEADER],
+    },
   };
+}
+function legacyFingerprint(authz: RequestAuthContext) {
+  return JSON.stringify({
+    userId: authz.user.id,
+    active: authz.user.is_active,
+    version: authz.user.authorization_version,
+    franchiseeId: authz.user.franchisee_id,
+    role: authz.role,
+    profile: authz.accessProfile,
+    brands: authz.accessibleBrands,
+    stores: authz.accessibleStoreIdsByBrand,
+    storeNums: authz.accessibleStoreIdNumsByBrand,
+    capabilities: authz.capabilities,
+  });
 }
 
 /** Capture before generating a buffered artifact. Invoke the returned guard
@@ -62,14 +87,22 @@ export function createAccessDeliveryGuard(req: Request) {
     !original &&
     (request.authz?.accessV2 ||
       request.authz?.user.authorization_version === 2);
-  if (!original && !fencedWithoutScope) return async () => true;
+  const impersonation = request.impersonation;
+  const actor = request.authActor;
+  const actorBinding = JSON.stringify({ actor, impersonation });
+  if (!original && !fencedWithoutScope && !impersonation)
+    return async () => true;
   const binding = requestBinding(req);
   const bindingJson = JSON.stringify(binding);
   const token = request.cookies?.[env.COOKIE_NAME];
   const sessionId = request.authSession?.sessionId;
   const provider = request.authSession?.provider;
-  const userId = original?.loaded.snapshot.account.userId;
+  const userId =
+    original?.loaded.snapshot.account.userId ??
+    (impersonation ? request.authz?.user.id : undefined);
   const originalFingerprint = original && fingerprint(original);
+  const originalLegacy =
+    !original && request.authz && legacyFingerprint(request.authz);
 
   return async (
     res: Response,
@@ -84,6 +117,7 @@ export function createAccessDeliveryGuard(req: Request) {
     res.setHeader("Cache-Control", "private, no-store");
     res.vary("Cookie");
     res.vary("X-Access-Context");
+    res.vary("X-Act-As-User");
     const fail = (status: 403 | 503) => {
       res.status(status).json(
         status === 403
@@ -101,12 +135,17 @@ export function createAccessDeliveryGuard(req: Request) {
       return false;
     };
     try {
-      if (!original || !userId) return fail(503);
+      if ((!original && !impersonation) || !userId) return fail(503);
       if (
         !token ||
         request.auth?.userId !== userId ||
         request.cookies?.[env.COOKIE_NAME] !== token ||
         request.authSession?.sessionId !== sessionId ||
+        request.authSession?.provider !== provider ||
+        JSON.stringify({
+          actor: request.authActor,
+          impersonation: request.impersonation,
+        }) !== actorBinding ||
         JSON.stringify(requestBinding(req)) !== bindingJson
       )
         return fail(403);
@@ -114,6 +153,48 @@ export function createAccessDeliveryGuard(req: Request) {
       const client = await pool.connect();
       try {
         await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        if (impersonation) {
+          if (
+            !actor ||
+            impersonation.actor.id !== actor.userId ||
+            impersonation.targetUserId !== userId ||
+            (request.authSession && request.authSession.userId !== actor.userId)
+          )
+            throw new AccessHttpError("ACCESS_CHANGED");
+          await requireImpersonationActor(client, actor);
+          if (original) {
+            const target = await new AccessRepository(pool).loadWithClient(
+              client,
+              userId,
+            );
+            if (!target || !target.user.is_active)
+              throw new AccessHttpError("ACCESS_CHANGED");
+            const fresh = buildV2RequestAuthContext(target, binding).accessV2;
+            if (!fresh || fingerprint(fresh) !== originalFingerprint)
+              throw new AccessHttpError("ACCESS_CHANGED");
+          } else {
+            const fresh = await buildRequestAuthContext(
+              userId,
+              binding,
+              client,
+            );
+            const current = await client.query(
+              "SELECT is_active,authorization_version FROM public.users WHERE id=$1",
+              [userId],
+            );
+            if (
+              !fresh ||
+              fresh.accessV2 ||
+              fresh.user.authorization_version !== 1 ||
+              !current.rows[0]?.is_active ||
+              current.rows[0].authorization_version !== 1 ||
+              legacyFingerprint(fresh) !== originalLegacy
+            )
+              throw new AccessHttpError("ACCESS_CHANGED");
+          }
+          await client.query("COMMIT");
+          return true;
+        }
         const loaded = await new AccessRepository(pool).loadWithClient(
           client,
           userId,

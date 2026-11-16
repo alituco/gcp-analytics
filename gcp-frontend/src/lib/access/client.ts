@@ -21,6 +21,111 @@ export type AccessView = {
 export const BRAND_CHANGE_EVENT = "dashboard-brand-changed";
 const CONTEXT_KEY = "dashboard-access-context-v2";
 let accessGeneration = 0;
+const ACT_AS_KEY = "dashboard-act-as-user-v1";
+export const ACT_AS_EVENT = "dashboard-acting-account-changed";
+export type Impersonation = {
+  active: true;
+  mode: "full";
+  actor: { id: number; email: string; displayName: string };
+  targetUserId: number;
+};
+export type AccountAuthority = {
+  canSwitchAccounts: boolean;
+  impersonation?: Impersonation;
+  email?: string;
+};
+let accountAuthority: AccountAuthority | null = null;
+let navigationPending = false;
+export function accountNavigationPending() {
+  return navigationPending;
+}
+export function currentAccountAuthority() {
+  return accountAuthority;
+}
+export function readActAsUser(): string | null {
+  return typeof window === "undefined"
+    ? null
+    : window.sessionStorage.getItem(ACT_AS_KEY);
+}
+export function canonicalAccountId(value: unknown): number | null {
+  const text = String(value ?? "");
+  if (!/^[1-9][0-9]*$/.test(text)) return null;
+  const id = Number(text);
+  return Number.isSafeInteger(id) ? id : null;
+}
+export function parseImpersonation(
+  value: unknown,
+  expectedTarget: number,
+): Impersonation {
+  const data = value as Impersonation | undefined;
+  if (
+    !data ||
+    data.active !== true ||
+    data.mode !== "full" ||
+    canonicalAccountId(data.targetUserId) !== expectedTarget ||
+    !data.actor ||
+    !canonicalAccountId(data.actor.id) ||
+    typeof data.actor.email !== "string" ||
+    !data.actor.email.trim() ||
+    (data.actor.displayName !== null &&
+      data.actor.displayName !== undefined &&
+      typeof data.actor.displayName !== "string")
+  )
+    throw new Error(
+      "Account switching is unavailable. Return to your account to continue.",
+    );
+  return {
+    ...data,
+    targetUserId: expectedTarget,
+    actor: {
+      id: Number(data.actor.id),
+      email: data.actor.email,
+      displayName: data.actor.displayName || data.actor.email,
+    },
+  };
+}
+export function storeActAsUser(id: number | null): void {
+  if (typeof window === "undefined") return;
+  if (id !== null && canonicalAccountId(id) !== id)
+    throw new Error("Invalid target account");
+  accessGeneration++;
+  accountAuthority = null;
+  navigationPending = true;
+  const storage = window.sessionStorage;
+  for (const key of Array.from({ length: storage.length }, (_, index) =>
+    storage.key(index),
+  ))
+    if (key?.startsWith("dashboard-access-brand:")) storage.removeItem(key);
+  storage.removeItem(CONTEXT_KEY);
+  if (id === null) storage.removeItem(ACT_AS_KEY);
+  else storage.setItem(ACT_AS_KEY, String(id));
+  window.dispatchEvent?.(new Event(ACT_AS_EVENT));
+}
+function validateAccountResponse(
+  payload: unknown,
+  target: string | null,
+): void {
+  const user = (payload as { user?: Record<string, unknown> })?.user;
+  if (!user) throw new Error("Invalid account response");
+  const expected = target === null ? null : canonicalAccountId(target);
+  let impersonation: Impersonation | undefined;
+  if (target !== null) {
+    if (!expected || canonicalAccountId(user.id) !== expected)
+      throw new Error(
+        "Account switching is unavailable. Return to your account to continue.",
+      );
+    impersonation = parseImpersonation(user.impersonation, expected);
+  } else if ((user.impersonation as { active?: unknown })?.active === true) {
+    throw new Error("Unexpected acting account response");
+  }
+  accountAuthority = {
+    canSwitchAccounts: user.canSwitchAccounts === true,
+    impersonation,
+    email: typeof user.email === "string" ? user.email : undefined,
+  };
+  window.dispatchEvent?.(new Event(ACT_AS_EVENT));
+}
+
 export function accessRoleLabel(access: AccessView | undefined): string | null {
   if (access?.selectedContext === "account") {
     if (access.canManagePlatform) return "Platform Admin";
@@ -192,12 +297,38 @@ export async function accessFetch(
   )
     return fetch(input, init);
   const generation = accessGeneration;
+  const target = readActAsUser();
+  if (target !== null && !canonicalAccountId(target))
+    throw new Error(
+      "Account switching is unavailable. Return to your account to continue.",
+    );
+  if (
+    target !== null &&
+    ((url.pathname.startsWith("/api/auth/") &&
+      !["/api/auth/me", "/api/auth/brands", "/api/auth/config"].includes(
+        url.pathname,
+      )) ||
+      url.pathname.startsWith("/api/access/enrollment") ||
+      url.pathname === "/api/access/invitations/inspect")
+  )
+    throw new Error("Return to your account to manage sign-in.");
   const headers = new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined),
   );
   headers.delete("X-Access-Context");
-  const response = await fetch(input, { ...init, headers });
+  const suppliedTarget = headers.get("X-Act-As-User");
+  if (suppliedTarget !== null && suppliedTarget !== target)
+    throw new Error("The acting account changed");
+  headers.delete("X-Act-As-User");
+  if (target !== null) headers.set("X-Act-As-User", target);
+  const response = await fetch(input, { ...init, headers, cache: "no-store" });
   if (accessGeneration !== generation)
     throw new DOMException("Account access changed", "AbortError");
+  if (url.pathname === "/api/auth/me" && response.ok) {
+    const payload: unknown = await response.clone().json();
+    if (accessGeneration !== generation || readActAsUser() !== target)
+      throw new DOMException("Account access changed", "AbortError");
+    validateAccountResponse(payload, target);
+  }
   return response;
 }

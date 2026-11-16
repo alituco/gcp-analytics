@@ -1,3 +1,4 @@
+import { auditUser } from "../services/auth/impersonation";
 import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
 import { canReadAccessModule } from "../services/accessV2/readBoundary";
 import { getAccessExecution } from "../services/accessV2/runtime";
@@ -2593,7 +2594,7 @@ export async function sendPlumManualReport(req: Request, res: Response) {
     storeIds ?? undefined,
   );
   if (!scoped) return;
-  const requestedByUserId = scoped.authz.user.id;
+  const requestedByUserId = auditUser(req, scoped.authz.user).id;
 
   try {
     const populations = await resolveRustyDailySalesPopulations(
@@ -2679,7 +2680,7 @@ export async function getPlumIngestionSettings(req: Request, res: Response) {
 export async function putPlumIngestionSettings(req: Request, res: Response) {
   const scoped = await resolveRustyPlumAdminScope(req, res);
   if (!scoped) return;
-  const updatedByUserId = scoped.authz.user.id;
+  const updatedByUserId = auditUser(req, scoped.authz.user).id;
 
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -2831,7 +2832,7 @@ export async function resolvePlumIngestionSalesAnomaly(
 export async function runPlumManualIngestion(req: Request, res: Response) {
   const scoped = await resolveRustyPlumAdminScope(req, res);
   if (!scoped) return;
-  const requestedByUserId = scoped.authz.user.id;
+  const requestedByUserId = auditUser(req, scoped.authz.user).id;
   const body = (req.body || {}) as {
     brandKey?: unknown;
     targetDate?: unknown;
@@ -2878,7 +2879,7 @@ export async function runPlumManualDryIngestion(req: Request, res: Response) {
   try {
     const run = await queueRustyPlumManualDryRun({
       targetDate,
-      requestedByUserId: scoped.authz.user.id,
+      requestedByUserId: auditUser(req, scoped.authz.user).id,
     });
     return res.status(200).json({ ok: true, run });
   } catch (err) {

@@ -1,3 +1,4 @@
+import { auditUser } from "../services/auth/impersonation";
 import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
 import type { Request, Response } from "express";
 import { isAccessReportingContext } from "../services/accessV2/readBoundary";
@@ -194,8 +195,8 @@ export async function postDunnItemSalesGroup(
     const defaults = defaultStoreSelection(req.body?.defaultStoreIds);
     if (defaults.length && !scopeStores(authz, res, defaults)) return;
     const group = await createDunnItemSalesGroup(req.body, {
-      id: authz.user.id,
-      email: authz.user.email,
+      id: auditUser(req, authz.user).id,
+      email: auditUser(req, authz.user).email,
     });
     res.status(201).json({ group });
   } catch (error) {
@@ -221,8 +222,8 @@ export async function putDunnItemSalesGroup(
     );
     if (added.length && !scopeStores(authz, res, added)) return;
     const group = await updateDunnItemSalesGroup(id, version, req.body, {
-      id: authz.user.id,
-      email: authz.user.email,
+      id: auditUser(req, authz.user).id,
+      email: auditUser(req, authz.user).email,
     });
     res.json({ group });
   } catch (error) {
@@ -240,7 +241,10 @@ export async function deleteDunnItemSalesGroup(
     const group = await archiveDunnItemSalesGroup(
       positiveInteger(req.params.id, "Group ID"),
       positiveInteger(req.body?.version, "Version"),
-      { id: authz.user.id, email: authz.user.email },
+      {
+        id: auditUser(req, authz.user).id,
+        email: auditUser(req, authz.user).email,
+      },
     );
     res.json({ group });
   } catch (error) {
