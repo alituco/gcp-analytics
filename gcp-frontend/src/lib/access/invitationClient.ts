@@ -37,6 +37,8 @@ export async function invitationRequest<T>(
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
     const messages: Record<string, string> = {
+      INVALID_AUTH:
+        "That password was not accepted. Enter the password you originally chose.",
       INVALID_TRANSACTION:
         "This invitation or verification attempt is no longer available. Reopen your invitation or contact your administrator.",
       REAUTH_REQUIRED: "Please sign in again, then reopen this invitation.",

@@ -103,7 +103,7 @@ test("confirmed signup survives password-start failure and reloads in the origin
     ),
   ).toBeVisible();
   await expect(
-    page.getByRole("alert").filter({ hasText: "Account setup" }),
+    page.locator('main [role="alert"]').filter({ hasText: "Account setup" }),
   ).toContainText("temporarily unavailable");
   expect(passwordCalls).toBe(1);
   await page.reload();
@@ -118,7 +118,7 @@ test("confirmed signup survives password-start failure and reloads in the origin
   });
 });
 
-test("resumed signup discards a newly typed password and asks for the original after confirmation [provider contract]", async ({
+test("resumed signup tries the entered password once and falls back when it is wrong [provider contract]", async ({
   page,
 }) => {
   await inspectNewInvite(page);
@@ -144,7 +144,7 @@ test("resumed signup discards a newly typed password and asks for the original a
   let passwordCalls = 0;
   await page.route("**/api/access/enrollment/password", (route) => {
     passwordCalls++;
-    return route.fulfill({ status: 503, json: { code: "AUTH_UNAVAILABLE" } });
+    return route.fulfill({ status: 401, json: { code: "INVALID_AUTH" } });
   });
   await page.goto(`/invite#token=${token}`);
   await enterSyntheticPassword(page);
@@ -154,7 +154,16 @@ test("resumed signup discards a newly typed password and asks for the original a
     .click();
   await expect(page.locator("#resume-password")).toBeVisible();
   await expect(page.locator("#resume-password")).toHaveValue("");
-  expect(passwordCalls).toBe(0);
+  expect(passwordCalls).toBe(1);
+  await expect(page.locator('main [role="alert"]')).toContainText(
+    "That password was not accepted. Enter the password you originally chose.",
+  );
+  expect(new URL(page.url()).pathname).toBe("/invite");
+  expect(
+    (await page.context().cookies()).some(
+      (cookie) => cookie.name === "gcp_access_preview",
+    ),
+  ).toBe(false);
 });
 
 test("completed authoritative state clears pending state before inspection and opens the chooser [provider contract]", async ({

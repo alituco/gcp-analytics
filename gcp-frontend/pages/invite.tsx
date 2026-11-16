@@ -42,6 +42,7 @@ export default function InvitationPage() {
     | "choose"
     | "confirmation"
     | "password"
+    | "signing-in"
     | "mfa"
     | "pending"
     | "blocked"
@@ -264,49 +265,67 @@ export default function InvitationPage() {
     setCode("");
   }
   function finish() {
+    setPassword("");
+    setConfirmation("");
     rememberInvitation(null);
     window.sessionStorage.removeItem(ENROLLMENT_KEY);
     storeAccessContext(null);
     window.location.assign("/app/choose-context");
   }
-  async function beginPassword(id: string) {
-    const raw = await requestInvitation<unknown>("enrollment/password", {
-      enrollmentId: id,
-      password,
-      rememberMe: false,
-    });
-    const result = parsePasswordAuthResult(raw);
-    setPassword("");
-    setConfirmation("");
-    if (result.status !== "challenge" || result.challenge !== "EMAIL_OTP")
-      throw new Error(
-        "Email verification could not start. Please contact your administrator.",
-      );
-    setChallenge(result);
-    saveState("mfa", id, enrollmentExpiresAt, result);
+  async function beginPassword(
+    id: string,
+    expiresAt: string,
+    candidate: string,
+  ) {
+    const scope = initialization.current;
+    setPhase("signing-in");
+    try {
+      const raw = await requestInvitation<unknown>("enrollment/password", {
+        enrollmentId: id,
+        password: candidate,
+        rememberMe: false,
+      });
+      const result = parsePasswordAuthResult(raw);
+      if (result.status !== "challenge" || result.challenge !== "EMAIL_OTP")
+        throw new Error(
+          "Email verification could not start. Please contact your administrator.",
+        );
+      setChallenge(result);
+      saveState("mfa", id, expiresAt, result);
+    } catch (failure) {
+      if (scope === initialization.current && !scope?.signal.aborted)
+        setPhase("password");
+      throw failure;
+    } finally {
+      if (scope === initialization.current && !scope?.signal.aborted) {
+        setPassword("");
+        setConfirmation("");
+      }
+    }
   }
   async function start() {
-    const message = newPasswordError(password, confirmation);
+    const candidate = password;
+    const message = newPasswordError(candidate, confirmation);
     if (message) throw new Error(message);
     const result = await requestInvitation<Enrollment>(
       nativeLink ? "enrollment/native-link" : "enrollment/start",
       nativeLink
-        ? { password }
+        ? { password: candidate }
         : {
             invitationToken: token,
             method: "native",
-            password,
+            password: candidate,
           },
     );
-    if (result.resumed) {
-      setPassword("");
+    // A resumed setup keeps this value only as a candidate for normal login.
+    if (result.status === "confirmation_required") {
+      setPassword(candidate);
       setConfirmation("");
-    }
-    if (result.status === "confirmation_required")
       saveState("confirmation", result.enrollmentId, result.expiresAt);
-    else if (result.status === "password_and_mfa_required")
+    } else if (result.status === "password_and_mfa_required") {
       saveState("password", result.enrollmentId, result.expiresAt);
-    else if (
+      await beginPassword(result.enrollmentId, result.expiresAt, candidate);
+    } else if (
       result.status === "in_progress" ||
       result.status === "manual_reconciliation_required"
     ) {
@@ -451,7 +470,12 @@ export default function InvitationPage() {
                         code,
                       });
                       saveState("password", enrollmentId, enrollmentExpiresAt);
-                      if (password) await beginPassword(enrollmentId);
+                      if (password)
+                        await beginPassword(
+                          enrollmentId,
+                          enrollmentExpiresAt,
+                          password,
+                        );
                     } else if (challenge) {
                       const result = await currentInvitation(() =>
                         answerPasswordChallenge({
@@ -499,11 +523,14 @@ export default function InvitationPage() {
                 </button>
               </form>
             )}
+            {phase === "signing-in" && <p role="status">Continuing sign-in…</p>}
             {phase === "password" && (
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void run(() => beginPassword(enrollmentId));
+                  void run(() =>
+                    beginPassword(enrollmentId, enrollmentExpiresAt, password),
+                  );
                 }}
               >
                 <p>
@@ -539,6 +566,8 @@ export default function InvitationPage() {
               className="btn btn-link mt-3 px-0"
               onClick={() => {
                 initialization.current?.abort();
+                setPassword("");
+                setConfirmation("");
                 rememberInvitation(null);
                 window.sessionStorage.removeItem(ENROLLMENT_KEY);
                 window.location.assign("/");

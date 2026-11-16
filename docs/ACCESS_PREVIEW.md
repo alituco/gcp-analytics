@@ -67,8 +67,9 @@ being a read. These UI fixtures do not prove financial calculations or database
 scope; the separate PostgreSQL and HTTP suites cover those paths.
 
 Tests marked `[provider contract]` mock invitation inspection, enrollment state,
-and provider responses. They check fragment removal, password retry after signup
-confirmation, resumed-signup password clearing, completed-invitation cleanup,
+and provider responses. They check fragment removal, automatic password sign-in
+after signup confirmation, resumed-signup continuation, password retry after a
+failed sign-in or page reload, completed-invitation cleanup,
 and cancelled Google sign-in. They do not create Cognito accounts, send email,
 or prove provider configuration. The completed-invitation case uses a real
 synthetic application login before exercising the mocked completion response.
@@ -104,6 +105,14 @@ setup only; normal Google sign-in remains on the login page and automatically
 links an existing active account after verified mailbox-ownership proof. Native
 confirmation/MFA and subsequent Google login require the account owner's
 interaction; automated provider-contract tests do not replace these live checks.
+
+Password setup keeps the password just entered in component memory through
+email confirmation, then automatically starts password sign-in and email MFA.
+Resuming an existing signup uses that entered password as a login attempt; it
+does not change the provider password. The password is never saved in browser
+storage and is cleared after successful sign-in initiation or leaving setup.
+A reload without an active MFA challenge requires the original password again;
+this continuation does not implement forgotten-password recovery.
 
 Invitation delivery currently means **copying a one-time link** from Access
 Management and giving it to the recipient. Automatic invitation email delivery
