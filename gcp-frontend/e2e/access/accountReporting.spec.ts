@@ -199,16 +199,55 @@ test("mixed report grants keep Daily on Rusty and Weekly on Dunn without forbidd
     if (new URL(request.url()).pathname.startsWith("/api/"))
       requests.push(request.url());
   });
-  const stores = page.waitForResponse(
-    (response) =>
-      response.url().includes("/api/stores?") &&
-      response.url().includes("accessModule=daily-sales"),
+  const permitted = await page.request.get(
+    "/api/stores?brand=rusty_taco&accessModule=daily-sales",
   );
+  expect(permitted.status()).toBe(200);
+  const permittedStores = (await permitted.json()).stores;
+  expect(
+    permittedStores.map((store: { store_key: string }) => store.store_key),
+  ).toEqual(["9001"]);
+  const stores = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === "/api/stores" &&
+      url.searchParams.get("accessModule") === "daily-sales"
+    );
+  });
   await page.goto("/app/analytics/daily-sales");
   await expect(
     page.getByRole("heading", { name: "Main Dashboard", exact: true }),
   ).toBeVisible();
-  await stores;
+  const storeResponse = await stores;
+  expect(storeResponse.status()).toBe(200);
+  expect(Object.fromEntries(new URL(storeResponse.url()).searchParams)).toEqual(
+    {
+      brand: "rusty_taco",
+      accessModule: "daily-sales",
+      rustyPlumChecklistOnly: "true",
+    },
+  );
+  const selectedStores = (await storeResponse.json()).stores;
+  expect(selectedStores.map((store: { id: number }) => store.id)).toEqual(
+    permittedStores.map((store: { id: number }) => store.id),
+  );
+  expect(
+    selectedStores.map(
+      (store: {
+        brand_key: string;
+        store_key: string;
+        display_name: string;
+      }) => [store.brand_key, store.store_key, store.display_name],
+    ),
+  ).toEqual([["rusty_taco", "9001", "Preview Valley Central"]]);
+  const picker = page.locator(".daily-sales-header__store-select");
+  await expect(picker).toBeEnabled();
+  await expect(picker.locator("option")).toHaveText([
+    "All Stores",
+    "Preview Valley Central (9001)",
+  ]);
+  await picker.selectOption("9001");
+  await expect(picker).toHaveValue("9001");
   await expect(page.locator(".daily-sales-header__brand-select")).toHaveCount(
     0,
   );

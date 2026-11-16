@@ -85,6 +85,59 @@ export async function prepareAccessPreview(
         [legacy[0].id, legacy[1].id, legacy[2].id],
       )
     ).rows.map((row) => Number(row.id));
+    // Daily/Hourly selectors use the report checklist in addition to permissions.
+    // Keep that exact path realistic, with every delivery path disabled.
+    await db.query(`
+      CREATE TABLE public.report_delivery_configs (
+        id bigserial PRIMARY KEY, brand_key text NOT NULL, report_key text NOT NULL,
+        is_active boolean NOT NULL DEFAULT true,
+        store_mode text NOT NULL CHECK (store_mode IN ('include','exclude')),
+        schedule_enabled boolean NOT NULL DEFAULT false,
+        schedule_cron text, schedule_frequency text NOT NULL DEFAULT 'daily',
+        schedule_day_of_week integer, schedule_day_of_month integer,
+        schedule_time_local text NOT NULL DEFAULT '04:00',
+        schedule_timezone text NOT NULL DEFAULT 'America/Los_Angeles',
+        manual_send_enabled boolean NOT NULL DEFAULT false,
+        email_subject_template text, email_body_template text,
+        created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE(brand_key,report_key)
+      );
+      CREATE TABLE public.report_delivery_selected_stores (
+        config_id bigint NOT NULL REFERENCES public.report_delivery_configs(id) ON DELETE CASCADE,
+        store_id_num integer NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY(config_id,store_id_num)
+      );
+      CREATE TABLE public.report_delivery_recipients (
+        config_id bigint NOT NULL REFERENCES public.report_delivery_configs(id) ON DELETE CASCADE,
+        email text NOT NULL, is_active boolean NOT NULL DEFAULT false,
+        created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(config_id,email)
+      );
+      INSERT INTO public.report_delivery_configs(brand_key,report_key,store_mode,schedule_enabled,manual_send_enabled)
+        VALUES('rusty_taco','plum_daily_sales','include',false,false);
+      INSERT INTO public.report_delivery_selected_stores(config_id,store_id_num)
+        SELECT config.id,store.store_key::integer
+        FROM public.report_delivery_configs config CROSS JOIN public.stores store
+        WHERE config.brand_key='rusty_taco' AND config.report_key='plum_daily_sales'
+          AND store.brand_key='rusty_taco';
+    `);
+    const checklist = (
+      await db.query(`
+      SELECT config.schedule_enabled,config.manual_send_enabled,
+        ARRAY(SELECT selected.store_id_num FROM public.report_delivery_selected_stores selected
+          WHERE selected.config_id=config.id ORDER BY selected.store_id_num) AS store_ids,
+        (SELECT count(*)::integer FROM public.report_delivery_recipients) AS recipient_count
+      FROM public.report_delivery_configs config
+      WHERE config.brand_key='rusty_taco' AND config.report_key='plum_daily_sales'
+    `)
+    ).rows;
+    assert.deepEqual(checklist, [
+      {
+        schedule_enabled: false,
+        manual_send_enabled: false,
+        store_ids: [9001, 9002, 9003],
+        recipient_count: 0,
+      },
+    ]);
     for (const [index, storeId] of stores.entries()) {
       const org =
         index < 2
