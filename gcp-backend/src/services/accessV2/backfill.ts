@@ -36,6 +36,10 @@ const PROTECTED_TABLES = [
   "stores",
   "franchisee_store_access",
   "brands",
+  "access_invitations",
+  "invitation_store_selections",
+  "invitation_module_selections",
+  "access_onboarding_transactions",
 ] as const;
 type AccountFacts = {
   userId: number;
@@ -283,13 +287,89 @@ async function protectedStateHash(
       COALESCE(jsonb_agg(to_jsonb(s) ORDER BY s.id),'[]')::text,'UTF8')),'hex') AS digest
       FROM public.auth_sessions s`)
   ).rows[0].digest;
+  // Account translation must not consume/revoke a pending invitation or alter
+  // an in-progress enrollment, even when mixed with already migrated accounts.
+  const onboarding: Record<string, string> = {};
+  for (const table of [
+    "access_invitations",
+    "invitation_store_selections",
+    "invitation_module_selections",
+    "access_onboarding_transactions",
+  ])
+    onboarding[table] = (
+      await client.query(`SELECT encode(sha256(convert_to(
+      COALESCE(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),'[]')::text,'UTF8')),'hex') AS digest
+      FROM public.${table} t`)
+    ).rows[0].digest;
   return backfillHash({
     accounts: state.accounts.map((a) => [a.userId, a.sourceFactsHash]),
     sessions,
+    onboarding,
   });
 }
 function accountIds(manifest: BackfillManifest) {
   return manifest.accounts.map((a) => a.userId);
+}
+/** An incremental translation can add only the reviewed account grants and
+ * new franchisee bridges. Existing accounts/bridges, ownership and all brand
+ * availability must remain byte-for-byte unchanged in the same transaction. */
+function unchangedIncrementalStateHash(
+  state: BackfillSnapshot,
+  manifest: BackfillManifest,
+  before: BackfillSnapshot,
+): string {
+  const users = new Set(accountIds(manifest));
+  const memberships = new Set(
+    manifest.accounts.flatMap((a) =>
+      a.target.kind === "membership" ? [a.target.membershipId] : [],
+    ),
+  );
+  const profiles = new Set(
+    manifest.accounts.flatMap((a) =>
+      a.target.kind === "staff" ? [a.target.profileId] : [],
+    ),
+  );
+  const newOrganizations = new Set(
+    manifest.groups.flatMap((g) =>
+      g.organizationId &&
+      !before.accessState.access_organizations.some(
+        (o) => o.id === g.organizationId,
+      )
+        ? [g.organizationId]
+        : [],
+    ),
+  );
+  const excluded = (table: string, row: Record<string, unknown>) => {
+    if (
+      table === "authorization_rollout_state" ||
+      table === "platform_admin_assignments"
+    )
+      return users.has(num(row.user_id));
+    if (table === "organization_memberships")
+      return memberships.has(String(row.id));
+    if (
+      table === "membership_store_selections" ||
+      table === "membership_module_selections"
+    )
+      return memberships.has(String(row.membership_id));
+    if (table === "staff_access_profiles") return profiles.has(String(row.id));
+    if (table === "staff_brand_selections" || table === "staff_module_grants")
+      return profiles.has(String(row.profile_id));
+    if (table === "access_organizations")
+      return newOrganizations.has(String(row.id));
+    return false;
+  };
+  return backfillHash({
+    accounts: state.accounts.filter((a) => !users.has(a.userId)),
+    groups: state.groups,
+    stores: state.stores,
+    accessState: Object.fromEntries(
+      Object.entries(state.accessState).map(([table, rows]) => [
+        table,
+        rows.filter((row) => !excluded(table, row)),
+      ]),
+    ),
+  });
 }
 function validateCoverage(manifest: BackfillManifest, state: BackfillSnapshot) {
   if (
@@ -298,14 +378,24 @@ function validateCoverage(manifest: BackfillManifest, state: BackfillSnapshot) {
     deny("AUTH_POOL_TARGET_MISMATCH");
   const ids = new Set(accountIds(manifest));
   if (
-    manifest.mode === "initial" &&
-    state.accounts.some((a) => a.isActive && !ids.has(a.userId))
+    manifest.mode !== "block" &&
+    state.accounts.some(
+      (a) =>
+        a.isActive &&
+        !ids.has(a.userId) &&
+        (manifest.mode === "initial" || a.authorizationVersion !== 2),
+    )
   )
     deny("UNMAPPED_ACTIVE_ACCOUNT");
   if (
-    manifest.mode === "initial" &&
+    manifest.mode !== "block" &&
     state.unsupportedGrantUserIds.some((id) =>
-      state.accounts.some((a) => a.userId === id && a.isActive),
+      state.accounts.some(
+        (a) =>
+          a.userId === id &&
+          a.isActive &&
+          (manifest.mode === "initial" || ids.has(id)),
+      ),
     )
   )
     deny("UNTRANSLATED_LEGACY_RECIPE_GRANTS");
@@ -328,6 +418,15 @@ function validateBefore(manifest: BackfillManifest, state: BackfillSnapshot) {
     (r) => num(r.user_id) === actor.userId,
   );
   if (actorRollout?.state === "blocked") deny("ROLLOUT_ACTOR_BLOCKED");
+  if (
+    manifest.mode === "incremental" &&
+    !(
+      activePlatform &&
+      actor.authorizationVersion === 2 &&
+      actorRollout?.state === "v2_enforced"
+    )
+  )
+    deny("ROLLOUT_ACTOR_NOT_AUTHORIZED");
   for (const account of manifest.accounts) {
     const current = state.accounts.find((a) => a.userId === account.userId);
     const e = account.expected;
@@ -385,13 +484,20 @@ function validateBefore(manifest: BackfillManifest, state: BackfillSnapshot) {
   }
   if (manifest.mode === "block") return;
   const classified = new Set(manifest.groups.map((g) => g.legacyFranchiseeId));
+  const cohort = new Set(accountIds(manifest));
   const referenced = new Set(
     [
-      ...state.accounts.map((a) => a.legacyFranchiseeId),
-      ...state.stores.map((s) => s.ownerFranchiseeId),
-      ...state.groups
-        .filter((g) => g.visibleStoreIds.length)
-        .map((g) => g.legacyFranchiseeId),
+      ...state.accounts
+        .filter((a) => manifest.mode !== "incremental" || cohort.has(a.userId))
+        .map((a) => a.legacyFranchiseeId),
+      ...(manifest.mode === "incremental"
+        ? []
+        : state.stores.map((s) => s.ownerFranchiseeId)),
+      ...(manifest.mode === "incremental"
+        ? []
+        : state.groups
+            .filter((g) => g.visibleStoreIds.length)
+            .map((g) => g.legacyFranchiseeId)),
     ].filter((id): id is number => id !== null),
   );
   if ([...referenced].some((id) => !classified.has(id)))
@@ -408,12 +514,23 @@ function validateBefore(manifest: BackfillManifest, state: BackfillSnapshot) {
       deny("GROUP_SOURCE_FACTS_CHANGED");
     if (group.classification === "business" && !current.isActive)
       deny("INACTIVE_BUSINESS_SOURCE");
+    const existingOrganizations = group.organizationId
+      ? state.accessState.access_organizations.filter(
+          (o) =>
+            o.id === group.organizationId ||
+            num(o.legacy_franchisee_id) === group.legacyFranchiseeId,
+        )
+      : [];
     if (
-      group.organizationId &&
-      state.accessState.access_organizations.some(
-        (o) =>
-          o.id === group.organizationId ||
-          num(o.legacy_franchisee_id) === group.legacyFranchiseeId,
+      existingOrganizations.length &&
+      !(
+        manifest.mode === "incremental" &&
+        existingOrganizations.length === 1 &&
+        existingOrganizations[0].id === group.organizationId &&
+        num(existingOrganizations[0].legacy_franchisee_id) ===
+          group.legacyFranchiseeId &&
+        existingOrganizations[0].is_active === true &&
+        existingOrganizations[0].name === group.organizationName
       )
     )
       deny("EXISTING_ORGANIZATION_CONFLICT");
@@ -421,12 +538,13 @@ function validateBefore(manifest: BackfillManifest, state: BackfillSnapshot) {
   const businesses = manifest.groups.filter(
     (g) => g.classification === "business",
   );
-  // Historical manifests may describe previous franchisee approvals, but a
-  // backfill must never publish a module globally. Configure brand availability
-  // explicitly first; the reviewed source snapshot fences concurrent changes.
+  // A backfill never publishes a module globally. Initial rollout keeps its
+  // existing live-approval requirement; incremental translation can retain
+  // reviewed selections dormant behind disabled brand settings.
   for (const group of businesses) {
     for (const approval of group.approvals) {
       if (
+        manifest.mode !== "incremental" &&
         !state.accessState.brand_module_approvals.some(
           (row) =>
             row.enabled === true &&
@@ -477,6 +595,50 @@ function validateBefore(manifest: BackfillManifest, state: BackfillSnapshot) {
     );
     if (!business || !business.approvals.length)
       deny("MEMBERSHIP_BUSINESS_APPROVALS_REQUIRED");
+    if (manifest.mode === "incremental") {
+      // Current store pointers are authoritative. Legacy visibility grants
+      // never establish ownership; historical access needs existing bounded
+      // evidence and is not inferred or created by this translation.
+      const eligibleStores = state.stores.filter(
+        (store) =>
+          store.ownerFranchiseeId === business.legacyFranchiseeId ||
+          state.accessState.store_ownership_periods.some(
+            (period) =>
+              num(period.store_id) === store.storeId &&
+              period.organization_id === business.organizationId &&
+              period.is_current === false &&
+              typeof period.start_business_date === "string" &&
+              typeof period.end_business_date === "string" &&
+              period.start_business_date < period.end_business_date,
+          ),
+      );
+      const selectedStores =
+        target.storeMode === "selected"
+          ? eligibleStores.filter((s) => target.storeIds.includes(s.storeId))
+          : eligibleStores;
+      if (
+        !selectedStores.length ||
+        (target.storeMode === "selected" &&
+          selectedStores.length !== target.storeIds.length)
+      )
+        deny("MEMBERSHIP_OWNERSHIP_EVIDENCE_REQUIRED");
+      const modules =
+        target.moduleMode === "selected"
+          ? target.moduleIds
+          : [...new Set(business.approvals.map((a) => a.moduleId))];
+      if (
+        modules.some(
+          (module) =>
+            !business.approvals.some(
+              (a) =>
+                a.moduleId === module &&
+                selectedStores.some((s) => s.brandKey === a.brandKey),
+            ),
+        )
+      )
+        deny("MEMBERSHIP_MODULE_APPROVAL_REQUIRED");
+      continue;
+    }
     const periods = manifest.ownership.filter(
       (o) => o.organizationId === target.organizationId,
     );
@@ -524,13 +686,18 @@ function preview(
     ownership: manifest.ownership,
   };
   const changes = [
+    ...(manifest.mode === "incremental"
+      ? [
+          "Preserve existing V2 access, invitations, ownership and brand availability; selected modules remain unavailable wherever the brand setting is disabled.",
+        ]
+      : []),
     ...manifest.accounts.map(
       (a) =>
         `Account ${a.userId}: ${a.target.kind}; authorization v2 ${a.target.kind === "disable" || a.target.kind === "block" ? "blocked" : "enforced"}`,
     ),
     ...after.organizations.map(
       (g) =>
-        `Create business ${g.organizationId} linked to legacy group ${g.legacyFranchiseeId}`,
+        `${state.accessState.access_organizations.some((o) => o.id === g.organizationId) ? "Reuse existing" : "Create"} franchisee access ${g.organizationId} linked to legacy group ${g.legacyFranchiseeId}`,
     ),
     ...manifest.ownership.map(
       (o) =>
@@ -621,15 +788,33 @@ export async function previewBackfill(
     client.release();
   }
 }
-async function writePlan(client: PoolClient, manifest: BackfillManifest) {
+async function writePlan(
+  client: PoolClient,
+  manifest: BackfillManifest,
+  before: BackfillSnapshot,
+) {
   for (const group of manifest.groups.filter(
     (g) => g.classification === "business",
   )) {
-    await client.query(
-      "INSERT INTO public.access_organizations(id,name,legacy_franchisee_id) VALUES($1,$2,$3)",
-      [group.organizationId, group.organizationName, group.legacyFranchiseeId],
-    );
-    for (const approval of group.approvals)
+    if (
+      !before.accessState.access_organizations.some(
+        (o) => o.id === group.organizationId,
+      )
+    )
+      await client.query(
+        "INSERT INTO public.access_organizations(id,name,legacy_franchisee_id) VALUES($1,$2,$3)",
+        [
+          group.organizationId,
+          group.organizationName,
+          group.legacyFranchiseeId,
+        ],
+      );
+    // Retired per-franchisee approval rows are historical evidence only. Do not
+    // write them when reusing a bridge: their trigger would change its revision
+    // and invalidate unrelated pending invitations.
+    for (const approval of manifest.mode === "incremental"
+      ? []
+      : group.approvals)
       await client.query(
         "INSERT INTO public.organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,$2,$3,true)",
         [group.organizationId, approval.brandKey, approval.moduleId],
@@ -783,11 +968,17 @@ export async function applyBackfill(
     const reviewed = preview(manifest, state);
     if (reviewed.reviewHash !== approvedReviewHash) deny("REVIEW_HASH_STALE");
     const protectedBefore = await protectedStateHash(client, state);
-    await writePlan(client, manifest);
+    await writePlan(client, manifest, state);
     await client.query("SET CONSTRAINTS ALL IMMEDIATE");
     const after = await snapshot(client);
     if ((await protectedStateHash(client, after)) !== protectedBefore)
       deny("PROTECTED_ACCOUNT_STATE_CHANGED");
+    if (
+      manifest.mode === "incremental" &&
+      unchangedIncrementalStateHash(after, manifest, state) !==
+        unchangedIncrementalStateHash(state, manifest, state)
+    )
+      deny("UNRELATED_AUTHORIZATION_STATE_CHANGED");
     const details = {
       manifestHash,
       policyHash: backfillHash(ACCESS_MANIFEST),

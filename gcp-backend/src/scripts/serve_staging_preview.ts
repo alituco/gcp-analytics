@@ -75,6 +75,9 @@ export function stagingPreviewEnvironment(input: {
     APP_PRODUCTION: "false",
     NODE_ENV: "development",
     COOKIE_SECURE: "false",
+    // The access preview must never serve broad legacy permissions for an
+    // account whose reviewed translation has not been applied yet.
+    ACCESS_REQUIRE_V2: "true",
     PORT: String(port),
   });
   for (const key of schedulerKeys) environment[key] = "false";

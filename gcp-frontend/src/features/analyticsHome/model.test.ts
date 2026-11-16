@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AnalyticsEntry } from "@/src/config/analyticsRegistry";
-import type { AccessView } from "@/src/lib/access/client";
+import {
+  accessFetch,
+  currentAccountAuthority,
+  parseAccessView,
+  storeActAsUser,
+  type AccessView,
+} from "@/src/lib/access/client";
 import type { ModuleAccessContext } from "@/src/lib/auth/moduleAccess";
 import { buildAnalyticsHomeModel } from "./model";
 
@@ -184,4 +190,189 @@ test("beta remains a live card, while hidden modules and unsupported brands stay
   assert.ok(home.reports[0].isBeta);
   assert.equal(home.adminTools[0].entry.id, "leaderboard");
   assert.equal(home.reports[0].entry.id, "item-sales");
+});
+
+test("empty v2 grants never revive legacy admin cards or stale brand preferences", () => {
+  const emptyGrants: Record<string, string[]>[] = [{}, { rusty_taco: [] }];
+  for (const effectiveModulesByBrand of emptyGrants) {
+    const context = v2(effectiveModulesByBrand, {
+      role: "admin",
+      accessibleBrands: ["rusty_taco", "dunn_brothers"],
+      capabilities: [
+        "analytics.read",
+        "features.preview",
+        "dbac.sales.read",
+        "dbac.sales.manage",
+        "data_validation.admin",
+        "rusty.plum.admin",
+        "dunn.plum.admin",
+      ],
+      selectedBrand: "rusty_taco",
+    });
+    // Even an administrative display flag cannot invent module grants.
+    context.access!.canManagePlatform = true;
+    for (const filter of ["all", "rusty_taco", "dunn_brothers"] as const) {
+      const home = buildAnalyticsHomeModel(context, filter);
+      assert.deepEqual(home.brands, []);
+      assert.deepEqual(home.reports, []);
+      assert.deepEqual(home.adminTools, []);
+      assert.deepEqual(home.development, []);
+      assert.deepEqual(home.counts, { all: 0, byBrand: {} });
+    }
+  }
+});
+
+test("successive target accounts show zero Rusty reports and exactly four granted Dunn reports", () => {
+  const staleLegacy = {
+    role: "admin",
+    accessibleBrands: ["rusty_taco", "dunn_brothers"],
+    capabilities: [
+      "analytics.read",
+      "features.preview",
+      "dbac.sales.read",
+      "data_validation.admin",
+    ],
+    selectedBrand: "rusty_taco",
+  };
+  // A previous actor's model must not seed the next target's navigation.
+  assert.ok(
+    buildAnalyticsHomeModel(
+      v2(
+        {
+          rusty_taco: [
+            "daily-sales",
+            "weekly-sales",
+            "royalty",
+            "ezcater-connection",
+          ],
+        },
+        staleLegacy,
+      ),
+    ).counts.all > 0,
+  );
+  const rustyTarget = buildAnalyticsHomeModel(
+    v2({ rusty_taco: [] }, staleLegacy),
+  );
+  assert.equal(rustyTarget.counts.all, 0);
+  assert.deepEqual(rustyTarget.reports, []);
+  assert.deepEqual(rustyTarget.adminTools, []);
+
+  const dunnModules = [
+    "daily-sales",
+    "weekly-sales",
+    "hourly-sales",
+    "dunn-hot-cold-analysis",
+  ];
+  const dunnTarget = buildAnalyticsHomeModel(
+    v2({ rusty_taco: [], dunn_brothers: dunnModules }, staleLegacy),
+  );
+  assert.deepEqual(
+    dunnTarget.reports.map((card) => card.entry.id).sort(),
+    [...dunnModules].sort(),
+  );
+  assert.deepEqual(dunnTarget.brands, ["dunn_brothers"]);
+  assert.deepEqual(dunnTarget.counts, {
+    all: 4,
+    byBrand: { dunn_brothers: 4 },
+  });
+  assert.ok(
+    dunnTarget.reports.every(
+      (card) =>
+        card.targetBrand === "dunn_brothers" &&
+        card.brands.length === 1 &&
+        card.brands[0] === "dunn_brothers",
+    ),
+  );
+  assert.deepEqual(dunnTarget.adminTools, []);
+  assert.deepEqual(dunnTarget.development, []);
+});
+
+test("a late administrator bootstrap cannot replace the switched target’s empty v2 grants", async (t) => {
+  const originalWindow = globalThis.window;
+  function storage() {
+    const values = new Map<string, string>();
+    return {
+      get length() {
+        return values.size;
+      },
+      key: (index: number) => [...values.keys()][index] ?? null,
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value);
+      },
+      removeItem: (key: string) => {
+        values.delete(key);
+      },
+    };
+  }
+  globalThis.window = {
+    sessionStorage: storage(),
+    localStorage: storage(),
+    location: { origin: "https://dashboard.example.invalid" },
+    dispatchEvent: () => true,
+  } as unknown as Window & typeof globalThis;
+  const target = {
+    id: 42,
+    email: "viewer@example.invalid",
+    role: "admin",
+    accessibleBrands: ["rusty_taco"],
+    capabilities: ["analytics.read", "dbac.sales.read"],
+    access: v2({}).access,
+    impersonation: {
+      active: true,
+      mode: "full",
+      targetUserId: 42,
+      actor: { id: 1, email: "actor@example.invalid", displayName: "Actor" },
+    },
+  };
+  let releaseActor!: (value: unknown) => void;
+  let parsingActor!: () => void;
+  const actorParsing = new Promise<void>((resolve) => {
+    parsingActor = resolve;
+  });
+  const actorPayload = new Promise<unknown>((resolve) => {
+    releaseActor = resolve;
+  });
+  const actorResponse = Response.json({ user: { id: 1 } });
+  t.mock.method(
+    actorResponse,
+    "clone",
+    () =>
+      ({
+        json: () => {
+          parsingActor();
+          return actorPayload;
+        },
+      }) as Response,
+  );
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () =>
+    ++calls === 1 ? actorResponse : Response.json({ user: target }),
+  );
+  try {
+    storeActAsUser(null);
+    const actorRequest = accessFetch("/api/auth/me");
+    await actorParsing;
+    storeActAsUser(42);
+    const targetResponse = await accessFetch("/api/auth/me");
+    const body = (await targetResponse.json()).user;
+    const access = parseAccessView(body.access);
+    assert.equal(access?.version, 2);
+    assert.deepEqual(access?.effectiveModulesByBrand, {});
+    assert.equal(buildAnalyticsHomeModel({ ...body, access }).counts.all, 0);
+    assert.equal(currentAccountAuthority()?.email, target.email);
+    releaseActor({
+      user: {
+        id: 1,
+        email: "actor@example.invalid",
+        role: "admin",
+        access: v2({ rusty_taco: ["daily-sales", "royalty"] }).access,
+      },
+    });
+    await assert.rejects(actorRequest, { name: "AbortError" });
+    assert.equal(currentAccountAuthority()?.email, target.email);
+    assert.equal(currentAccountAuthority()?.impersonation?.targetUserId, 42);
+  } finally {
+    globalThis.window = originalWindow;
+  }
 });

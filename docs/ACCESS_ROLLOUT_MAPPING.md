@@ -1,6 +1,6 @@
 # Reviewed access rollout package
 
-This package prepares an explicit account translation and an evidence-backed ownership ledger. It has been rehearsed only against disposable local PostgreSQL databases. It does not merge code, deploy services, change Cognito, create accounts, enroll migration credentials, or send invitations. Production execution requires the separately authorized release.
+This package prepares an explicit account translation and an evidence-backed ownership ledger. It does not merge code, deploy services, change Cognito, create accounts, enroll migration credentials, or send invitations. Production execution requires the separately authorized release.
 
 The implementation is in `gcp-backend/src/services/accessV2/backfill.ts`, its strict input contract in `backfillInput.ts`, and the operator CLI in `gcp-backend/src/scripts/backfill_access.ts`. The reviewed decisions remain in [the implementation plan](FRANCHISEE_ACCESS_IMPLEMENTATION_PLAN.md). [The example manifest](ACCESS_ROLLOUT_MAPPING.example.json) deliberately contains unresolved nulls and cannot be applied.
 
@@ -77,6 +77,40 @@ Apply takes the shared access-management advisory lock, locks the relevant sourc
 
 An unchanged repeat of the exact applied manifest and original hash returns `already_applied` without writes. Later authority changes or revocations cause a conflict rather than regranting access. The deliberately conservative receipt fingerprints the full authority state, so unrelated authority changes can also require review. In-flight competing applies commit at most once; a competing transaction can report a lock/conflict failure. Inspect the existing receipt before any retry. If a filesystem failure occurs after commit, the CLI explicitly reports `APPLY_COMMITTED_RECEIPT_WRITE_FAILED` with the committed result, rather than implying the database was unchanged.
 
+## Completing an existing partial rollout
+
+The application now requires V2 authorization by default. A legacy account receives
+`ACCESS_MIGRATION_REQUIRED` before legacy grants are read, for both direct requests
+and account switching. Only the exact setting `ACCESS_REQUIRE_V2=false` allows
+legacy compatibility. Reserve that exception for isolated compatibility tests;
+the Cognito staging launcher always forces the strict setting.
+
+For a database containing both old and new accounts, use `mode: "incremental"`
+with the same inspect, dry-run and exact-hash apply workflow. Include every active
+legacy account in the reviewed mapping and any explicitly disabled legacy
+accounts. Exclude accounts already using V2. The operator must be an active V2
+Platform Admin. Unknown active legacy accounts, changed source facts, existing
+authority on a legacy target, or attempts to remap a V2 account stop the apply.
+
+Classify the legacy groups referenced by those accounts. Existing franchisee
+bridges may only be reused with their exact reviewed ID, source, name and active
+status. Keep `ownership: []`: this mode cannot create ownership history or change
+store owners. Current store assignments supply current-owner scope, and existing
+dated evidence is required for historical former-owner scope.
+
+Selected reports can be retained while their brand switches are off. They remain
+inaccessible until enabled through Brand modules; migration never enables those
+switches. The transaction checks that other V2 accounts, existing grants,
+ownership, brand settings, invitations, enrollment, credentials and sessions are
+preserved. A blocked or revoked account cannot be restored by replaying the plan.
+
+The authorized staging database completed this incremental mapping on November
+16, 2026. IDs 2–12 were translated; existing V2 accounts were preserved. The
+post-apply check found zero active legacy accounts, the exact Ormi store/report
+selections, unchanged Dunn access, unchanged brand switches, and the approved
+account disables. Credentials, identities, sessions, invitations and ownership
+were preserved. Production has not been changed by this operation.
+
 ## Blocked rollback
 
 Never downgrade `users.authorization_version`, delete an enforced rollout row, or restore legacy authorization as a rollback. The database sentinel prevents that downgrade.
@@ -86,9 +120,9 @@ For a pilot that must be stopped, inspect current facts and create a new reviewe
 ## Release and pilot checks
 
 1. Pin the integrated release commit and passing CI artifacts. Preserve the chosen production baseline; do not copy unrelated worktree changes or infer normalized-recipe availability from a different branch. The current deployment workflow runs on a push to `prod`; merging there is a deployment action, separate from this package.
-2. Verify additive migrations 0070–0075, exact production authentication configuration, independent DBAC permissions, restrictive provider admission and reviewed source mappings. Exclude IDs 3 and 5 from any **new** historical-auth cohort enrollment; this tool leaves existing cohort rows intact and inactivity prevents their use.
+2. Verify additive migrations 0070–0078, exact production authentication configuration, independent DBAC permissions, restrictive provider admission and reviewed source mappings. Exclude IDs 3 and 5 from any **new** historical-auth cohort enrollment; this tool leaves existing cohort rows intact and inactivity prevents their use.
 3. Use a clean frontend artifact. SiteZeus records now come from an authorized backend API; remove retained old public build artifacts/CDN copies that contained the former bundle. New source scans cannot retract a previously published bundle.
-4. Apply only an approved dry-run hash. Validate named nonadmin pilots for both brands, direct denied APIs, combined reporting with module-specific store scopes, scoped CSV/PDF downloads, read-only UI, DBAC read/manage distinctions, both login methods, and current/former ownership boundaries. No invitation email or bulk account creation is a backfill side effect.
+4. Apply only an approved dry-run hash and confirm there are zero active legacy accounts before releasing access. Validate named nonadmin pilots for both brands, direct denied APIs, combined reporting with module-specific store scopes, scoped CSV/PDF downloads, read-only UI, DBAC read/manage distinctions, both login methods, and current/former ownership boundaries. No invitation email or bulk account creation is a backfill side effect.
 5. Keep the reviewed before/after artifact and audit ID. Use blocked rollback if a pilot fails. The factual mapping above comes from read-only production inspection; post-migration hashes/revisions and the final release target have not been reviewed, so the example remains intentionally incomplete.
 
 ## Rehearsal verification

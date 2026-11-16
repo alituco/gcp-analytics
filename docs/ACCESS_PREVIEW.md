@@ -132,8 +132,25 @@ Staging already had migrations 0065 and 0070–0073. This switch adds 0074–007
 and the explicitly approved Gmail Platform Admin assignment, preserving the
 existing users, identities, historical account cohort, store ownership and
 reporting data. Migration 0077 aligns signup admission with automatic franchisee
-store scope; initial ownership-ledger rows are not required. Other existing
-accounts keep their current authorization mapping until explicitly translated.
+store scope; initial ownership-ledger rows are not required.
+
+The November 16 permission correction translated the remaining 11 legacy
+accounts using the approved mappings. All active staging accounts now use V2
+authorization; the existing Platform Admin and two newly configured Dunn
+memberships were preserved. The GCP email's Ormi viewer membership is limited
+to stores 8–11 and the selected three sales reports. Because Rusty's franchisee
+switches are off, that account currently receives no reporting access. The
+existing Dunn owner/viewer still receive the four enabled Dunn reports. The
+approved yyang and admin@dunn account disables were applied to this snapshot.
+Passwords, identities, sessions, invitations, ownership and brand switches were
+preserved and checked after the transaction.
+
+The backend now denies unmigrated accounts by default, including when a Platform
+Admin switches to them. The staging launcher forces `ACCESS_REQUIRE_V2=true`.
+There is no legacy-permission fallback for accounts not yet translated; use the
+reviewed incremental workflow in [the rollout guide](ACCESS_ROLLOUT_MAPPING.md)
+to complete a partial migration before releasing account access.
+
 The reporting snapshot contains sales through November 9, 2026; choose that
 date or earlier for data-backed review. Later dates can have empty daily totals.
 

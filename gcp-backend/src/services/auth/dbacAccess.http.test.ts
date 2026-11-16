@@ -13,6 +13,13 @@ import { pool } from "../../config/db";
 import type { DbUser } from "../../repositories/users.repo";
 
 test("real authenticated APIs isolate DBAC grants and reporting profiles without changing restaurant scope", async (t) => {
+  const priorRequireV2 = process.env.ACCESS_REQUIRE_V2;
+  process.env.ACCESS_REQUIRE_V2 = "false"; // Exercise the explicit legacy-authorization compatibility mode.
+  t.after(() => {
+    if (priorRequireV2 === undefined) delete process.env.ACCESS_REQUIRE_V2;
+    else process.env.ACCESS_REQUIRE_V2 = priorRequireV2;
+  });
+
   const req = createRequire(__filename);
   const user: DbUser = {
     id: 72,

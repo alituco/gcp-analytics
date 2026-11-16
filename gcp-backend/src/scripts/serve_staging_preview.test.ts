@@ -58,6 +58,16 @@ test("explicit database overlay preserves auth and removes stale database config
   assert.equal(environment.RUSTY_PLUM_SCHEDULER_ENABLED, "false");
   assert.equal(environment.FRANCHISEE_INVOICE_SCHEDULER_ENABLED, "false");
   assert.equal(environment.PORT, "4041");
+  assert.equal(environment.ACCESS_REQUIRE_V2, "true");
+});
+
+test("access preview cannot enable legacy authorization through supplied environment", () => {
+  const environment = stagingPreviewEnvironment({
+    ...input,
+    auth: { ...auth, ACCESS_REQUIRE_V2: "false" },
+    database: { ...database, ACCESS_REQUIRE_V2: "false" },
+  });
+  assert.equal(environment.ACCESS_REQUIRE_V2, "true");
 });
 
 test("required TLS is upgraded to verified TLS without modifying the supplied configuration", () => {

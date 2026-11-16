@@ -49,7 +49,7 @@ export type BackfillAccountTarget =
     };
 export type BackfillManifest = {
   version: 1;
-  mode: "initial" | "block";
+  mode: "initial" | "incremental" | "block";
   target: BackfillTarget;
   actorUserId: number;
   reason: string;
@@ -303,7 +303,7 @@ export function parseBackfillManifest(value: unknown): BackfillManifest {
     "ownership",
   ]);
   if (v.version !== 1) return fail();
-  const mode = choice(v.mode, ["initial", "block"]);
+  const mode = choice(v.mode, ["initial", "incremental", "block"]);
   const accounts = unique(
     list(v.accounts, (x): BackfillManifest["accounts"][number] => {
       const a = object(x, ["userId", "expected", "target"]);
@@ -453,6 +453,10 @@ export function parseBackfillManifest(value: unknown): BackfillManifest {
       a.periodId.localeCompare(b.periodId),
   );
   if (mode === "block" && (groups.length || ownership.length)) return fail();
+  // Incremental account translation reuses current ownership and existing
+  // verified history. Ownership changes require their own reviewed operation.
+  if (mode === "incremental" && ownership.length)
+    return fail("INCREMENTAL_OWNERSHIP_CHANGES_FORBIDDEN");
   return {
     version: 1,
     mode,

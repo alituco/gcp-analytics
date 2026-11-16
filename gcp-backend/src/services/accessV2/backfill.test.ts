@@ -225,3 +225,40 @@ test("blocked rollback is an explicit separate intent and cannot smuggle organiz
     }),
   );
 });
+
+test("incremental translation is an explicit mode and cannot smuggle ownership edits", () => {
+  const input = { ...manifest(), mode: "incremental" };
+  assert.equal(parseBackfillManifest(input).mode, "incremental");
+  assert.throws(
+    () =>
+      parseBackfillManifest({
+        ...input,
+        ownership: [
+          {
+            periodId: randomUUID(),
+            storeId: 4,
+            expected: {
+              brandKey: "rusty_taco",
+              storeKey: "004",
+              ownerFranchiseeId: 3,
+              ownershipRevision: 0,
+            },
+            organizationId: randomUUID(),
+            isCurrent: true,
+            startDate: null,
+            endDateExclusive: null,
+            evidence: "fixture://owner",
+          },
+        ],
+      }),
+    code("INCREMENTAL_OWNERSHIP_CHANGES_FORBIDDEN"),
+  );
+  assert.throws(
+    () =>
+      parseBackfillManifest({
+        ...input,
+        accounts: [{ ...input.accounts[0], target: { kind: "block" } }],
+      }),
+    code("INVALID_BACKFILL_MANIFEST"),
+  );
+});

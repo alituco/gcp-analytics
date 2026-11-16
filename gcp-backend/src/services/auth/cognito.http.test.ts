@@ -10,6 +10,13 @@ import { AuthError } from "./cognito/errors";
 import { isOpaqueSession } from "./cognito/crypto";
 
 test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy credentials, and fail safely", async (t) => {
+  const priorRequireV2 = process.env.ACCESS_REQUIRE_V2;
+  process.env.ACCESS_REQUIRE_V2 = "false"; // Exercise the explicit legacy-authorization compatibility mode.
+  t.after(() => {
+    if (priorRequireV2 === undefined) delete process.env.ACCESS_REQUIRE_V2;
+    else process.env.ACCESS_REQUIRE_V2 = priorRequireV2;
+  });
+
   const require = createRequire(__filename);
   let mode = "hybrid";
   let upstreamFailure = false;

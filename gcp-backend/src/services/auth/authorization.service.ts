@@ -145,6 +145,11 @@ export async function buildRequestAuthContext(
   if (rawUser.authorization_version !== 1)
     throw new AccessHttpError("INVALID_AUTHORIZATION_VERSION", 503);
 
+  // This rollout must never reconstruct broad legacy permissions for an
+  // unmigrated account. Legacy compatibility requires an explicit opt-out.
+  if (process.env.ACCESS_REQUIRE_V2 !== "false")
+    throw new AccessHttpError("ACCESS_MIGRATION_REQUIRED", 403);
+
   const normalizedUserId = toPositiveInt(rawUser.id);
   if (!normalizedUserId) return null;
   const franchiseeId = toPositiveInt(rawUser.franchisee_id);

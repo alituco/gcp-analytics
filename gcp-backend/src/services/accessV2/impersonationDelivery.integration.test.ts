@@ -367,7 +367,14 @@ describe(
       "actor-revoked",
       "target-scope-revoked",
     ] as const) {
-      test(`legacy authorization target ${change} retains the dual-principal delivery boundary`, async () => {
+      test(`legacy authorization target ${change} retains the dual-principal delivery boundary`, async (t) => {
+        const priorRequireV2 = process.env.ACCESS_REQUIRE_V2;
+        process.env.ACCESS_REQUIRE_V2 = "false"; // Explicitly test the legacy compatibility exception.
+        t.after(() => {
+          if (priorRequireV2 === undefined)
+            delete process.env.ACCESS_REQUIRE_V2;
+          else process.env.ACCESS_REQUIRE_V2 = priorRequireV2;
+        });
         const who = await actor();
         const as = await legacyTarget();
         const { response } = await pending(who, as);

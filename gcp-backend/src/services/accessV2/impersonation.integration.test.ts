@@ -321,7 +321,13 @@ describe(
       assert.equal(audit[0].details.effectiveUserId, dbac);
       assert.equal(JSON.stringify(audit).includes("NEVER-AUDIT"), false);
     });
-    test("legacy target writes retain the actual v2 actor Origin requirement", async () => {
+    test("legacy target writes retain the actual v2 actor Origin requirement", async (t) => {
+      const priorRequireV2 = process.env.ACCESS_REQUIRE_V2;
+      process.env.ACCESS_REQUIRE_V2 = "false"; // Explicitly test the legacy compatibility exception.
+      t.after(() => {
+        if (priorRequireV2 === undefined) delete process.env.ACCESS_REQUIRE_V2;
+        else process.env.ACCESS_REQUIRE_V2 = priorRequireV2;
+      });
       for (const suppliedOrigin of [null, "https://untrusted.example.invalid"])
         assert.equal(
           (

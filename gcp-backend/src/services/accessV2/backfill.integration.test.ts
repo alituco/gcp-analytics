@@ -17,6 +17,7 @@ import {
 } from "./backfillInput";
 import { AccessRepository } from "./repository";
 import { resolveAccessContext } from "./policy";
+import { buildAccessView } from "./http";
 import { resolveStoreScope } from "./scope";
 import {
   accessDatabaseConfigured,
@@ -765,5 +766,397 @@ test(
         previewBackfill(db, manifest, target),
         code("EXISTING_AUTHORITY_OR_REVOCATION"),
       );
+    }),
+);
+
+type BackfillFixture = Parameters<Parameters<typeof fixture>[0]>[0];
+async function mixedIncrementalFixture(
+  f: BackfillFixture,
+  reuseBridge = false,
+) {
+  const { db, target, manifest, ids, org } = f;
+  await db.query(
+    "INSERT INTO platform_admin_assignments(user_id,is_active) VALUES($1,true)",
+    [ids[0]],
+  );
+  await db.query(
+    "INSERT INTO authorization_rollout_state(user_id,state) VALUES($1,'v2_enforced')",
+    [ids[0]],
+  );
+  const franchisee = Number(
+    (
+      await db.query(
+        "INSERT INTO franchisees(name) VALUES('Existing Dunn franchisee') RETURNING id",
+      )
+    ).rows[0].id,
+  );
+  const existingOrganization = (
+    await db.query(
+      "INSERT INTO access_organizations(name,legacy_franchisee_id) VALUES('Existing Dunn franchisee',$1) RETURNING id",
+      [franchisee],
+    )
+  ).rows[0].id;
+  const existingStore = Number(
+    (
+      await db.query(
+        "INSERT INTO stores(store_key,brand_key,display_name,owner_franchisee_id) VALUES('D2','dunn_brothers','Existing Dunn store',$1) RETURNING id",
+        [franchisee],
+      )
+    ).rows[0].id,
+  );
+  const existingUsers: number[] = [];
+  for (const role of ["owner", "viewer"]) {
+    const id = Number(
+      (
+        await db.query(
+          "INSERT INTO users(email,password_hash,role,franchisee_id) VALUES($1,'existing-private-password','viewer',$2) RETURNING id",
+          [`${role}@existing.invalid`, franchisee],
+        )
+      ).rows[0].id,
+    );
+    existingUsers.push(id);
+    await db.query(
+      "INSERT INTO authorization_rollout_state(user_id,state) VALUES($1,'v2_enforced')",
+      [id],
+    );
+    await db.query(
+      "INSERT INTO organization_memberships(user_id,organization_id,role,store_mode,module_mode) VALUES($1,$2,$3,'all_eligible','all_approved')",
+      [id, existingOrganization, role],
+    );
+  }
+  await db.query(
+    "INSERT INTO brand_module_approvals(brand_key,module_id,enabled) SELECT 'dunn_brothers',module,true FROM unnest(ARRAY['daily-sales','weekly-sales','hourly-sales','dunn-hot-cold-analysis']) module",
+  );
+  await db.query(
+    "UPDATE brand_module_approvals SET enabled=false WHERE brand_key='rusty_taco'",
+  );
+  const invitation = (
+    await db.query(
+      `INSERT INTO access_invitations(organization_id,email,token_hash,issuer_user_id,issuer_context_kind,issuer_revision,target_role,store_mode,module_mode,expires_at)
+    VALUES($1,'pending@example.invalid',$2,$3,'platform',1,'viewer','all_eligible','all_approved',now()+interval '1 day') RETURNING id`,
+      [existingOrganization, "f".repeat(64), ids[0]],
+    )
+  ).rows[0].id;
+  await db.query(
+    `INSERT INTO access_onboarding_transactions(invitation_id,browser_binding_hash,issuer,client_id,purpose,provider,email,expires_at)
+    VALUES($1,$2,$3,'synthetic-client','google_login','google','pending@example.invalid',now()+interval '1 hour')`,
+    [invitation, "e".repeat(64), target.cognitoIssuer],
+  );
+  if (reuseBridge) {
+    const group = manifest.groups.find((g) => g.organizationId === org)!;
+    await db.query(
+      "INSERT INTO access_organizations(id,name,legacy_franchisee_id) VALUES($1,$2,$3)",
+      [org, group.organizationName, group.legacyFranchiseeId],
+    );
+  }
+  const before = await inspectBackfill(db, target);
+  const incremental = parseBackfillManifest({
+    ...manifest,
+    mode: "incremental",
+    ownership: [],
+    accounts: manifest.accounts
+      .filter((a) => a.userId !== ids[0])
+      .map((a) => ({
+        ...a,
+        expected: expected(before.accounts.find((b) => b.userId === a.userId)!),
+      })),
+  });
+  const pending = async () => ({
+    invitations: (
+      await db.query("SELECT * FROM access_invitations ORDER BY id")
+    ).rows,
+    onboarding: (
+      await db.query("SELECT * FROM access_onboarding_transactions ORDER BY id")
+    ).rows,
+  });
+  return {
+    incremental,
+    before,
+    existingUsers,
+    existingOrganization,
+    existingStore,
+    pending,
+  };
+}
+
+test(
+  "incremental mixed-cohort translation preserves existing V2 access/invitations and dormant brand selections",
+  options,
+  async () =>
+    fixture(async (f) => {
+      const { db, target, ids, storeIds, org } = f;
+      const mixed = await mixedIncrementalFixture(f);
+      const pendingBefore = await mixed.pending();
+      const draft = await previewBackfill(db, mixed.incremental, target);
+      assert.deepEqual(await inspectBackfill(db, target), mixed.before);
+      assert.ok(draft.changes.some((c) => c.includes("remain unavailable")));
+      assert.equal(
+        (await applyBackfill(db, mixed.incremental, target, draft.reviewHash))
+          .status,
+        "applied",
+      );
+      const after = await inspectBackfill(db, target);
+      assert.ok(after.accounts.every((a) => a.authorizationVersion === 2));
+      const preservedIds = [ids[0], ...mixed.existingUsers];
+      assert.deepEqual(
+        after.accounts.filter((a) => preservedIds.includes(a.userId)),
+        mixed.before.accounts.filter((a) => preservedIds.includes(a.userId)),
+      );
+      assert.deepEqual(await mixed.pending(), pendingBefore);
+      for (const table of [
+        "brand_module_settings",
+        "brand_module_approvals",
+        "store_ownership_periods",
+        "store_access_revisions",
+        "organization_module_approvals",
+      ])
+        assert.deepEqual(
+          after.accessState[table],
+          mixed.before.accessState[table],
+        );
+      assert.deepEqual(after.stores, mixed.before.stores);
+      assert.equal(
+        after.accounts.find((a) => a.userId === ids[3])?.isActive,
+        false,
+      );
+      assert.equal(
+        after.accounts.find((a) => a.userId === ids[1])?.dbac,
+        "read",
+      );
+      const existing = await new AccessRepository(db).load(
+        mixed.existingUsers[0],
+      );
+      assert.ok(existing);
+      const existingContext = resolveAccessContext(existing.snapshot, {
+        kind: "account",
+      });
+      assert.ok(existingContext.ok);
+      assert.deepEqual(
+        buildAccessView(existing, existingContext.value, { kind: "account" })
+          .effectiveModulesByBrand,
+        {
+          dunn_brothers: [
+            "daily-sales",
+            "weekly-sales",
+            "hourly-sales",
+            "dunn-hot-cold-analysis",
+          ],
+        },
+      );
+      const migrated = await new AccessRepository(db).load(ids[2]);
+      assert.ok(migrated);
+      const context = resolveAccessContext(migrated.snapshot, {
+        kind: "account",
+      });
+      assert.ok(context.ok);
+      assert.deepEqual(
+        buildAccessView(migrated, context.value, { kind: "account" })
+          .effectiveModulesByBrand,
+        {},
+      );
+      assert.deepEqual(migrated.snapshot.memberships[0].selectedStoreIds, [
+        storeIds[0],
+      ]);
+      assert.deepEqual(migrated.snapshot.memberships[0].selectedModuleIds, [
+        "daily-sales",
+      ]);
+      assert.equal(
+        (await applyBackfill(db, mixed.incremental, target, draft.reviewHash))
+          .status,
+        "already_applied",
+      );
+      // Enabling the brand later exposes only the previously reviewed store/module.
+      await db.query(
+        "UPDATE brand_module_approvals SET enabled=true WHERE brand_key='rusty_taco'",
+      );
+      const enabled = (await new AccessRepository(db).load(ids[2]))!;
+      const enabledContext = resolveAccessContext(enabled.snapshot, {
+        kind: "organization",
+        id: org,
+      });
+      assert.ok(enabledContext.ok);
+      const scope = resolveStoreScope(
+        enabledContext.value,
+        { moduleId: "daily-sales", action: "read", brandKey: "rusty_taco" },
+        enabled.stores,
+      );
+      assert.ok(scope.ok);
+      assert.deepEqual(scope.value.windows, [
+        { storeId: storeIds[0], startDate: null, endDateExclusive: null },
+      ]);
+      assert.equal(
+        resolveStoreScope(
+          enabledContext.value,
+          { moduleId: "weekly-sales", action: "read", brandKey: "rusty_taco" },
+          enabled.stores,
+        ).ok,
+        false,
+      );
+      await assert.rejects(
+        applyBackfill(db, mixed.incremental, target, draft.reviewHash),
+        code("APPLIED_BACKFILL_CHANGED_OR_REVOKED"),
+      );
+    }),
+);
+
+test(
+  "incremental translation can reuse an active exact franchisee bridge without changing its revision",
+  options,
+  async () =>
+    fixture(async (f) => {
+      const mixed = await mixedIncrementalFixture(f, true);
+      const bridgeBefore = mixed.before.accessState.access_organizations.find(
+        (o) => o.id === f.org,
+      );
+      const draft = await previewBackfill(f.db, mixed.incremental, f.target);
+      await applyBackfill(f.db, mixed.incremental, f.target, draft.reviewHash);
+      const after = await inspectBackfill(f.db, f.target);
+      assert.deepEqual(
+        after.accessState.access_organizations.find((o) => o.id === f.org),
+        bridgeBefore,
+      );
+      assert.deepEqual(after.accessState.organization_module_approvals, []);
+    }),
+);
+
+test(
+  "incremental coverage rejects omitted legacy users, V2 remapping and visibility-only store claims",
+  options,
+  async () =>
+    fixture(async (f) => {
+      const mixed = await mixedIncrementalFixture(f);
+      const { incremental, before } = mixed;
+      await assert.rejects(
+        previewBackfill(
+          f.db,
+          {
+            ...incremental,
+            accounts: incremental.accounts.filter((a) => a.userId !== f.ids[2]),
+          },
+          f.target,
+        ),
+        code("UNMAPPED_ACTIVE_ACCOUNT"),
+      );
+      await assert.rejects(
+        previewBackfill(
+          f.db,
+          {
+            ...incremental,
+            accounts: [
+              ...incremental.accounts,
+              {
+                userId: f.ids[0],
+                expected: expected(
+                  before.accounts.find((a) => a.userId === f.ids[0])!,
+                ),
+                target: { kind: "platform" },
+              },
+            ],
+          },
+          f.target,
+        ),
+        code("EXISTING_V2_ACCOUNT_CONFLICT"),
+      );
+      const outside = structuredClone(incremental);
+      const member = outside.accounts.find(
+        (a) => a.target.kind === "membership",
+      )!;
+      if (member.target.kind !== "membership") assert.fail();
+      member.target.storeIds = [f.storeIds[1]];
+      await assert.rejects(
+        previewBackfill(f.db, outside, f.target),
+        code("MEMBERSHIP_OWNERSHIP_EVIDENCE_REQUIRED"),
+      );
+      await f.db.query(
+        "INSERT INTO users(email,password_hash,role) VALUES('unknown@example.invalid','synthetic','viewer')",
+      );
+      await assert.rejects(
+        previewBackfill(f.db, incremental, f.target),
+        code("UNMAPPED_ACTIVE_ACCOUNT"),
+      );
+    }),
+);
+
+test(
+  "incremental translation preserves revocations and rejects inactive or mismatched franchisee bridges",
+  options,
+  async () =>
+    fixture(async (f) => {
+      const mixed = await mixedIncrementalFixture(f, true);
+      await f.db.query(
+        "UPDATE access_organizations SET is_active=false WHERE id=$1",
+        [f.org],
+      );
+      await assert.rejects(
+        previewBackfill(f.db, mixed.incremental, f.target),
+        code("EXISTING_ORGANIZATION_CONFLICT"),
+      );
+      await f.db.query(
+        "UPDATE access_organizations SET is_active=true WHERE id=$1",
+        [f.org],
+      );
+      const mismatch = structuredClone(mixed.incremental);
+      mismatch.groups.find((g) => g.organizationId === f.org)!.organizationId =
+        randomUUID();
+      await assert.rejects(
+        previewBackfill(f.db, mismatch, f.target),
+        code("EXISTING_ORGANIZATION_CONFLICT"),
+      );
+      await f.db.query(
+        "INSERT INTO staff_access_profiles(user_id,profile_kind,brand_mode,is_active) VALUES($1,'corporate_viewer','all',false)",
+        [f.ids[1]],
+      );
+      await assert.rejects(
+        previewBackfill(f.db, mixed.incremental, f.target),
+        code("EXISTING_AUTHORITY_OR_REVOCATION"),
+      );
+    }),
+);
+
+test(
+  "incremental apply rejects stale brand settings and rolls back unexpected existing-account mutation",
+  options,
+  async () =>
+    fixture(async (f) => {
+      const mixed = await mixedIncrementalFixture(f);
+      const stale = await previewBackfill(f.db, mixed.incremental, f.target);
+      await f.db.query(
+        "UPDATE brand_module_approvals SET enabled=false WHERE brand_key='dunn_brothers' AND module_id='hourly-sales'",
+      );
+      await assert.rejects(
+        applyBackfill(f.db, mixed.incremental, f.target, stale.reviewHash),
+        code("REVIEW_HASH_STALE"),
+      );
+      const draft = await previewBackfill(f.db, mixed.incremental, f.target);
+      const before = await inspectBackfill(f.db, f.target);
+      await f.db.query(
+        `CREATE FUNCTION corrupt_incremental_other_account() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE platform_admin_assignments SET is_active=false WHERE user_id=${f.ids[0]}; RETURN NEW; END $$; CREATE TRIGGER corrupt_incremental_other_account AFTER INSERT ON authorization_rollout_state FOR EACH ROW EXECUTE FUNCTION corrupt_incremental_other_account()`,
+      );
+      await assert.rejects(
+        applyBackfill(f.db, mixed.incremental, f.target, draft.reviewHash),
+        code("UNRELATED_AUTHORIZATION_STATE_CHANGED"),
+      );
+      assert.deepEqual(await inspectBackfill(f.db, f.target), before);
+    }),
+);
+
+test(
+  "incremental apply rolls back an unexpected pending invitation change",
+  options,
+  async () =>
+    fixture(async (f) => {
+      const mixed = await mixedIncrementalFixture(f);
+      const draft = await previewBackfill(f.db, mixed.incremental, f.target);
+      const before = await inspectBackfill(f.db, f.target),
+        pending = await mixed.pending();
+      await f.db.query(
+        "CREATE FUNCTION corrupt_incremental_invitation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE access_invitations SET status='revoked' WHERE status='pending'; RETURN NEW; END $$; CREATE TRIGGER corrupt_incremental_invitation AFTER INSERT ON authorization_rollout_state FOR EACH ROW EXECUTE FUNCTION corrupt_incremental_invitation()",
+      );
+      await assert.rejects(
+        applyBackfill(f.db, mixed.incremental, f.target, draft.reviewHash),
+        code("PROTECTED_ACCOUNT_STATE_CHANGED"),
+      );
+      assert.deepEqual(await inspectBackfill(f.db, f.target), before);
+      assert.deepEqual(await mixed.pending(), pending);
     }),
 );
