@@ -5,6 +5,7 @@ import {
 } from "../auth/impersonation";
 import type { Pool, PoolClient } from "pg";
 import { ACCESS_MANIFEST } from "./manifest";
+import { readBrandModules } from "./brandModules";
 import { AccessRepository } from "./repository";
 import {
   ensureFranchiseeOrganization,
@@ -49,6 +50,7 @@ export type ManagementCommand =
   | "staff.set"
   | "dbac.set"
   | "modules.set"
+  | "brand-modules.set"
   | "ownership.initialize"
   | "ownership.transfer"
   | "ownership.history"
@@ -173,7 +175,7 @@ export async function validateMembershipScopeWithClient(
   if (checked.selectedStoreIds.some((id) => !stores.has(id)))
     return forbidden();
   const approvals = await client.query<{ module_id: string }>(
-    "SELECT DISTINCT module_id FROM public.organization_module_approvals WHERE organization_id=$1 AND enabled",
+    "SELECT DISTINCT a.module_id FROM public.brand_module_approvals a JOIN public.access_franchisee_brand_keys fb ON fb.brand_key=a.brand_key WHERE fb.organization_id=$1 AND a.enabled",
     [organizationId],
   );
   const modules = new Set(approvals.rows.map((row) => row.module_id));
@@ -372,6 +374,7 @@ export class AccessManagementService {
         staffProfiles: profiles.rows,
         brands: brands.rows,
         modules: ACCESS_MANIFEST,
+        brandModules: await readBrandModules(client),
         audit: audit.rows,
         invitations: invitations.rows,
       };
@@ -412,8 +415,11 @@ export class AccessManagementService {
       [id],
     );
     const modules = await client.query(
-      "SELECT brand_key,module_id,enabled,revision FROM public.organization_module_approvals WHERE organization_id=$1 ORDER BY brand_key,module_id",
-      [id],
+      `SELECT a.brand_key,a.module_id,a.enabled,a.revision FROM public.brand_module_approvals a
+       WHERE a.brand_key IN (SELECT brand_key FROM public.stores WHERE owner_franchisee_id=$2
+         UNION SELECT brand_key FROM public.access_franchisee_brand_keys WHERE organization_id=$1)
+       ORDER BY a.brand_key,a.module_id`,
+      [id, org.legacy_franchisee_id],
     );
     const stores = await franchiseeStores(
       client,
@@ -471,10 +477,13 @@ export class AccessManagementService {
     body: unknown,
   ): Promise<unknown> {
     return this.transaction(actor, target, async (client, context) => {
+      if (command === "modules.set") {
+        platform(context);
+        throw new AccessManagementError(400, "brand_modules_managed_globally");
+      }
       if (target.franchiseeId !== undefined) {
         if (
           ![
-            "modules.set",
             "membership.create",
             "membership.update",
             "membership.revoke",
@@ -490,9 +499,7 @@ export class AccessManagementService {
         target = { ...target, organizationId: ensured.organization.id };
         if (
           ensured.created &&
-          ["modules.set", "invitation.create", "membership.create"].includes(
-            command,
-          )
+          ["invitation.create", "membership.create"].includes(command)
         ) {
           if (!body || typeof body !== "object" || Array.isArray(body))
             return badInput();
@@ -748,12 +755,20 @@ export class AccessManagementService {
           };
           break;
         }
-        case "modules.set": {
+        case "brand-modules.set": {
           platform(context);
           input = object(body, [...mutationFields, "approvals"]);
-          const id = uuid(target.organizationId);
-          const org = await organization(client, id);
-          expectedRevision(org.revision, input.expectedRevision);
+          const previous = (
+            await client.query(
+              "SELECT revision FROM public.brand_module_settings WHERE singleton FOR UPDATE",
+            )
+          ).rows[0];
+          if (!previous)
+            throw new AccessManagementError(
+              503,
+              "access_management_unavailable",
+            );
+          expectedRevision(previous.revision, input.expectedRevision);
           const approvals = list(
             input.approvals,
             (item) => {
@@ -764,9 +779,12 @@ export class AccessManagementService {
               ]);
               const module = moduleId(approval.moduleId);
               const brand = text(approval.brandKey, 80);
+              const definition = ACCESS_MANIFEST[module];
               if (
-                !ACCESS_MANIFEST[module].franchiseeEligible ||
-                !Object.hasOwn(ACCESS_MANIFEST[module].readiness, brand)
+                !definition.franchiseeEligible ||
+                !Object.hasOwn(definition.readiness, brand) ||
+                (definition.readiness as Record<string, string>)[brand] !==
+                  "ready"
               )
                 return forbidden();
               return { module, brand, enabled: boolean(approval.enabled) };
@@ -779,21 +797,21 @@ export class AccessManagementService {
           )
             return badInput();
           await client.query(
-            "DELETE FROM public.organization_module_approvals WHERE organization_id=$1",
-            [id],
+            "UPDATE public.brand_module_approvals SET enabled=false WHERE enabled",
           );
           for (const approval of approvals)
             await client.query(
-              "INSERT INTO public.organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,$2,$3,$4)",
-              [id, approval.brand, approval.module, approval.enabled],
+              `INSERT INTO public.brand_module_approvals(brand_key,module_id,enabled) VALUES($1,$2,$3)
+             ON CONFLICT(brand_key,module_id) DO UPDATE SET enabled=EXCLUDED.enabled`,
+              [approval.brand, approval.module, approval.enabled],
             );
-          const final = await organization(client, id);
+          const settings = await readBrandModules(client);
           result = {
-            type: "organization",
-            id,
-            previous: Number(org.revision),
-            revision: Number(final.revision),
-            data: final,
+            type: "brand_modules",
+            id: "all",
+            previous: Number(previous.revision),
+            revision: settings.revision,
+            data: settings,
           };
           break;
         }

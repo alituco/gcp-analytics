@@ -25,9 +25,9 @@ Corporate all-brand scope includes future brands, stores, and franchisees. Selec
 
 ### Existing franchisees are the access boundary
 
-Clarified November 16, 2026: every store already has a franchisee. Access administration must use those existing franchisee records and `stores.owner_franchisee_id`, without requiring a second business identity, store linking, or ownership initialization. The admin selects a franchisee, approves its modules, and assigns or invites its people. The UI calls these **Franchisees**. Creating a new franchisee belongs to the ordinary franchisee/store workflow, not a duplicate access-only creation form.
+Clarified November 16, 2026: every store already has a franchisee. Access administration must use those existing franchisee records and `stores.owner_franchisee_id`, without requiring a second business identity, store linking, or ownership initialization. The admin selects a franchisee and assigns or invites its people. Report availability is enabled once per brand, not separately for each franchisee. The UI calls these **Franchisees**. Creating a new franchisee belongs to the ordinary franchisee/store workflow, not a duplicate access-only creation form.
 
-An internal `access_organizations` row may retain team/module settings and existing IDs, but it is a unique extension of the franchisee record. Create it atomically when an explicit grant is first saved, or when an actual dated transfer needs it; listing or selecting a franchisee must not create permissions or change data. A transfer alone never creates user memberships or module grants. Existing memberships, approvals, suspensions, and invitations retain their identifiers and behavior.
+An internal `access_organizations` row may retain team settings and existing IDs, but it is a unique extension of the franchisee record. Create it atomically when an explicit grant is first saved, or when an actual dated transfer needs it; listing or selecting a franchisee must not create permissions or change data. A transfer alone never creates user memberships or module grants. Existing memberships, approvals, suspensions, and invitations retain their identifiers and behavior.
 
 Current stores follow the assigned active franchisee automatically. A newly added store is available to its owners/admins and viewers with all-current-and-future stores, within approved modules; viewers with selected stores do not gain it automatically. Do not derive ownership from legacy visibility grants or inactive historical/unconfirmed placeholders. Current-owner scope must track the real store pointer, including during delayed export revalidation. Former-owner access still requires verified dated ownership periods; never infer those dates from a pointer change. Store transfers remain explicit dated ownership changes, separate from routine access setup.
 
@@ -41,7 +41,7 @@ Every acted application request rechecks the real actor and resolves the target'
 
 ### Approved modules
 
-Franchisee MVP eligibility is limited to Daily Sales, Weekly Sales, Hourly Sales, and Dunn Hot/Cold Analysis. GCP chooses which of these each business receives. Store and module selections are independent. No franchisee receives metrics outside its permitted stores, including peer benchmarks, global totals, rankings, denominators, comparisons, or exports. The Franchisee Dashboard module is excluded from franchisee MVP.
+Franchisee MVP eligibility is limited to Daily Sales, Weekly Sales, Hourly Sales, and Dunn Hot/Cold Analysis. GCP enables each report once per brand. An enabled report is available to every current and future franchisee and store of that brand, subject to each person's own store and report permissions. No separate franchisee or store-level publication approval is required. Store and module selections are independent. No franchisee receives metrics outside its permitted stores, including peer benchmarks, global totals, rankings, denominators, comparisons, or exports. The Franchisee Dashboard module is excluded from franchisee MVP.
 
 The corporate reporting preset contains:
 
@@ -67,6 +67,14 @@ Generic export navigation is not a blanket data grant: every export must resolve
 
 DBAC remains independent of restaurant permissions. Preserve public.dbac_access_grants: read or manage. Platform Admin's full platform authority must be implemented explicitly; no other role containing the word "admin" inherits DBAC management. John has read access; Elizabeth has manage access; the six brand-scoped viewers receive none. A DBAC-only account must not need restaurant-store grants to use DBAC.
 
+### Brand-wide availability and simpler administration
+
+Clarified November 16, 2026: enable Daily Sales for Dunn Brothers once and every Dunn franchisee can use it for its authorized stores. Brand availability does not grant access to other franchisees' stores, override a viewer's selected reports, publish unfinished modules, or change separate corporate/DBAC grants.
+
+The primary Access screens are **Franchisees**, **People**, and **Brand modules**. Franchisee management starts with the team and one **Add person** action; existing-account assignment and email invitation are alternatives in that form. Store rosters and less common administrative controls are collapsed. Brand modules has a single availability matrix and save action. Per-franchisee module approval forms are removed.
+
+Migration `0078_brand_module_availability.sql` initializes brand settings from the union of existing enabled, eligible, ready approvals for active franchisees with stores of the relevant brand. Previously unavailable/unapproved modules remain disabled. Old per-franchisee approval rows remain historical records, not an authorization input. Rerunning migration must not restore a report that an administrator has disabled. New stores and franchisees inherit current brand settings automatically; enabling future reports still requires an explicit brand-level action.
+
 ### Reviewed existing-account mapping
 
 | Existing ID | Email                             | Target                                                                                            |
@@ -84,7 +92,7 @@ DBAC remains independent of restaurant permissions. Preserve public.dbac_access_
 | 11          | mmeche@mooyah.com                 | Rusty-only Corporate Viewer, as explicitly confirmed; do not infer scope from its email domain    |
 | 12          | emac@dunnbrothers.com             | Custom Staff: assigned Dunn reporting in the four MVP modules plus existing DBAC manage           |
 
-Revalidate IDs/emails/current state immediately before generating a rollout diff. Do not automatically enroll a new account created after this snapshot. Do not restore inactive users from a stale mapping file. Exclude accounts scheduled for disablement from the new historical-authentication enrollment cohort, including IDs 3 and 5. Exact initial viewer selections and business module approvals belong in the reviewed backfill manifest; the eligible-module list alone is not a live grant.
+Revalidate IDs/emails/current state immediately before generating a rollout diff. Do not automatically enroll a new account created after this snapshot. Do not restore inactive users from a stale mapping file. Exclude accounts scheduled for disablement from the new historical-authentication enrollment cohort, including IDs 3 and 5. Exact initial viewer selections belong in the reviewed backfill manifest. Brand-wide module availability is administered separately; eligibility alone is not a live grant, and account backfill must not change global availability.
 
 ## 2. Verified implementation baseline
 
@@ -113,8 +121,8 @@ Use additive migrations. Allocate migration numbers from the integrated release 
 | organization_memberships                             | User, organization, owner/admin/viewer role, status, revision, audit timestamps; one effective membership per pair. Preserve users.id.                                                                                               |
 | membership_policies                                  | Viewer store mode: selected or all_eligible; module mode: selected or all_approved. Owners/admins use business-wide modes.                                                                                                           |
 | membership_store_selections                          | Stable internal store IDs for explicit selections. Never use bare external store numbers as global identity.                                                                                                                         |
-| membership_module_selections                         | Stable selected module IDs, always intersected with the organization's per-brand approvals and readiness.                                                                                                                            |
-| organization_module_approvals                        | Organization, brand, module, enabled state, revision. Franchisee eligibility is restricted to the approved MVP catalog.                                                                                                              |
+| membership_module_selections                         | Stable selected module IDs, always intersected with brand-wide module availability and readiness.                                                                                                                                    |
+| brand_module_settings + brand_module_approvals       | One global configuration revision and enabled brand/module pairs. Availability applies to all franchisees of a brand; individual viewer selections still narrow access.                                                              |
 | staff_access_profiles + selected-brand/module grants | Corporate/custom staff; all-brand or selected-brand data policy; explicit module/action grants. Staff access does not depend on a fake franchisee association.                                                                       |
 | platform_admin_assignments                           | Explicit platform authority separate from business roles.                                                                                                                                                                            |
 | store_ownership_periods / current ownership state    | Business, stable store ID, verified ownership dates and evidence, current-owner state, revision. Enforce at most one current owner per store and nonoverlapping verified ownership periods. Unknown dates remain explicitly unknown. |
@@ -124,13 +132,13 @@ Use additive migrations. Allocate migration numbers from the integrated release 
 
 Retain DBAC grants independently. Preserve any recipe-catalog-only grants when integrating that feature: catalog availability is not restaurant-sales authority, and existing literal admin/viewer checks must be adapted before renaming roles. No duplicate permission store should silently compete with the existing source of truth.
 
-Keep brand/module readiness in a versioned server-consumable manifest initially, separate from database entitlement grants. The manifest defines stable IDs, allowed semantic actions, brand readiness, franchisee eligibility, data-scope type, and API-operation bindings. Generate or validate frontend metadata from the same manifest. A new manifest entry defaults to no account/business entitlement.
+Keep brand/module readiness in a versioned server-consumable manifest initially, separate from database entitlement grants. The manifest defines stable IDs, allowed semantic actions, brand readiness, franchisee eligibility, data-scope type, and API-operation bindings. Generate or validate frontend metadata from the same manifest. A new manifest entry defaults to no account or brand-wide entitlement.
 
 Resolve every protected operation as:
 
 1. Validate authentication and global active state.
 2. Resolve the account's current active grants for reporting; absent context headers use this account reporting mode. Invalid explicit context headers still deny access. For management, resolve the actual platform grant or role in the requested target business. Never take role, scopes, or owner status from the request.
-3. Check semantic action and module grant, business approval where applicable, brand scope, and per-brand readiness.
+3. Check semantic action and module grant, brand-wide publication where applicable, brand scope, and per-brand readiness.
 4. Derive eligible stores and business-date windows independently for each qualifying grant. Combine overlapping windows per store, preserve ownership gaps, and then intersect requested filters. Store-option requests identify the report module so a picker cannot mix stores authorized for different reports.
 5. Pass the resolved scope into the data adapter before aggregation.
 6. Return UI-safe effective permissions and a scope revision; recheck authority before every mutation commit or artifact delivery.
@@ -238,7 +246,7 @@ Public Signup/ConfirmSignUp avoids new runtime Cognito administrator IAM permiss
 
 Proposed UI:
 
-- Platform Access Administration: users, staff preset/scope, explicit DBAC No access/View/Manage, existing franchisees, owners, module approvals, automatic current-store rosters, dated store transfers/history, invitations, disabled status and audit. No separate business creation or store-linking step.
+- Platform Access Administration: users, staff preset/scope, explicit DBAC No access/View/Manage, existing franchisees, owners, brand-wide module availability, automatic current-store rosters, dated store transfers/history, invitations, disabled status and audit. No separate business creation or store-linking step.
 - Franchisee Manage Team: owner sees admins/viewers; admin manages viewers only. Owner/admin cannot globally disable a person or change another business. Invitations show Pending/Accepted/Expired/Revoked without exposing secrets.
 - Viewer access editor: selected stores or all current/future eligible stores; selected modules or all current/future approved modules. Display brand availability and effective inherited limits.
 - Direct dashboard entry: retain the existing brand selector and show the reports/stores permitted for that brand, including stores across multiple approved businesses. Remove the mandatory workspace page and global workspace selector. Clear obsolete context selections/caches. Manage Team selects a target business only when needed; it does not change reporting access.

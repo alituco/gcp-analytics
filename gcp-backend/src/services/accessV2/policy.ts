@@ -184,11 +184,10 @@ export function resolveAccessContext(
         membership.moduleMode !== "all_approved"))
   )
     return deny("invalid_snapshot");
-  const moduleApprovals = snapshot.organizationModuleApprovals.filter(
-    (a) => a.organizationId === selection.id,
-  );
+  const moduleApprovals = snapshot.brandModuleApprovals;
   const keys = moduleApprovals.map((a) => `${a.brandKey}/${a.moduleId}`);
   if (
+    !validRevision(snapshot.brandModulesRevision) ||
     new Set(keys).size !== keys.length ||
     moduleApprovals.some((a) => !validRevision(a.revision))
   )
@@ -200,7 +199,7 @@ export function resolveAccessContext(
     membership,
     moduleApprovals,
     contextKey: `organization:${organization.id}:${membership.id}`,
-    revision: `${base.revision};organization:${organization.revision};membership:${membership.revision};modules:${moduleApprovals
+    revision: `${base.revision};organization:${organization.revision};membership:${membership.revision};brandModules:${snapshot.brandModulesRevision};modules:${moduleApprovals
       .map((a) => `${a.brandKey}/${a.moduleId}/${a.revision}/${a.enabled}`)
       .sort()
       .join(",")}`,

@@ -34,7 +34,7 @@ describe(
         await readFile(
           path.resolve(
             __dirname,
-            "../../migrations/0077_franchisee_invitation_admission.sql",
+            "../../migrations/0078_brand_module_availability.sql",
           ),
           "utf8",
         ),
@@ -91,8 +91,7 @@ describe(
         )
       ).rows[0].id as string;
       await db.query(
-        "INSERT INTO organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,'rusty_taco','daily-sales',true)",
-        [organization],
+        "INSERT INTO public.brand_module_approvals(brand_key,module_id,enabled) VALUES('rusty_taco','daily-sales',true) ON CONFLICT(brand_key,module_id) DO UPDATE SET enabled=true",
       );
       return {
         platform,
@@ -307,8 +306,7 @@ describe(
         [f.organization],
       );
       await db.query(
-        "UPDATE organization_module_approvals SET enabled=false WHERE organization_id=$1",
-        [f.organization],
+        "UPDATE public.brand_module_approvals SET enabled=false WHERE brand_key='rusty_taco' AND module_id='daily-sales'",
       );
       assert.equal(await admitted(invitation), false);
     });

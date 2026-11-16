@@ -157,18 +157,17 @@ export async function prepareAccessPreview(
       "INSERT INTO public.store_ownership_periods(store_id,organization_id,start_business_date,end_business_date,evidence) VALUES($1,$2,'2020-01-01','2024-01-01','Synthetic former ownership')",
       [stores[1], organizations[1]],
     );
-    for (const [index, org] of organizations.entries()) {
-      const brand = index === 2 ? "dunn_brothers" : "rusty_taco";
+    for (const brand of ["rusty_taco", "dunn_brothers"]) {
       const modules = [
         "daily-sales",
         "weekly-sales",
         "hourly-sales",
-        ...(index === 2 ? ["dunn-hot-cold-analysis"] : []),
+        ...(brand === "dunn_brothers" ? ["dunn-hot-cold-analysis"] : []),
       ];
       for (const module of modules)
         await db.query(
-          "INSERT INTO public.organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,$2,$3,true)",
-          [org, brand, module],
+          "INSERT INTO public.brand_module_approvals(brand_key,module_id,enabled) VALUES($1,$2,true)",
+          [brand, module],
         );
     }
     for (const [name, role, organization] of [

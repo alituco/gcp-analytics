@@ -91,12 +91,14 @@ test("team business selector applies the manager's role for each target", async 
     .locator(".card")
     .filter({ has: page.locator("#team-invite-email") });
   await business.selectOption({ label: valley });
+  await page.getByRole("button", { name: "Add person", exact: true }).click();
   await expect(
     invitation
       .getByRole("combobox", { name: "Role", exact: true })
       .locator("option"),
   ).toHaveText(["Viewer"]);
   await business.selectOption({ label: lake });
+  await page.getByRole("button", { name: "Add person", exact: true }).click();
   await expect(
     invitation
       .getByRole("combobox", { name: "Role", exact: true })

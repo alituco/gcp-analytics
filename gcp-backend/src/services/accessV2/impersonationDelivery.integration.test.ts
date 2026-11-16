@@ -132,8 +132,7 @@ describe(
           [store.id, organizationId],
         );
       await db.query(
-        "INSERT INTO organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,'rusty_taco','daily-sales',true)",
-        [organizationId],
+        "INSERT INTO public.brand_module_approvals(brand_key,module_id,enabled) VALUES('rusty_taco','daily-sales',true) ON CONFLICT(brand_key,module_id) DO UPDATE SET enabled=true",
       );
       const app = express();
       app.use(cookieParser(), express.json());

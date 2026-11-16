@@ -137,6 +137,18 @@ accounts keep their current authorization mapping until explicitly translated.
 The reporting snapshot contains sales through November 9, 2026; choose that
 date or earlier for data-backed review. Later dates can have empty daily totals.
 
+Migration 0078 adds brand-wide franchisee report availability. Platform Admins
+use **Access → Brand modules** to enable a report once for a brand's current and
+future stores. **Franchisees** manages teams and their store/report selections;
+**People** manages staff accounts. Transfers, invitations and audit history are
+under **More**. Individual selections still limit the brand's approved reports;
+corporate and DBAC grants remain independent.
+
+The migration preserves existing accounts and grants. It seeds global choices
+only from enabled approvals for active franchisees with stores of that brand,
+and cannot reenable choices when replayed. Staging had no franchisee module
+approvals, so its new choices start disabled until configured in Brand modules.
+
 ## Earlier controlled Cognito preview
 
 The separate provider proof uses the existing `dashboard360-test` pool and a

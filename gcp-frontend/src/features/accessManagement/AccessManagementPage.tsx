@@ -6,14 +6,16 @@ import {
   Form,
   Spinner,
   Table,
-  Tabs,
   Tab,
+  Nav,
+  Dropdown,
 } from "react-bootstrap";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 import { readAccessContext } from "@/src/lib/access/client";
 import { managementRequest } from "./api";
 import { ChangeReview } from "./Controls";
 import { TeamEditor } from "./TeamEditor";
+import { BrandModuleSettings } from "./BrandModuleSettings";
 import { StaffInvitationEditor, UserAccessEditor } from "./StaffEditor";
 import { FranchiseeSettings, StoreTransfers } from "./FranchiseeEditor";
 import {
@@ -29,7 +31,7 @@ export function AccessManagementPage() {
   const context = user?.access?.selectedContext ?? null;
   const [overview, setOverview] = useState<Overview | null>(null);
   const [selectedUser, setSelectedUser] = useState("");
-  const [activeTab, setActiveTab] = useState("people");
+  const [activeTab, setActiveTab] = useState("franchisees");
   const [selectedFranchisee, setSelectedFranchisee] = useState("");
   const [team, setTeam] = useState<Team | null>(null);
   const [teamFranchiseeId, setTeamFranchiseeId] = useState("");
@@ -116,7 +118,8 @@ export function AccessManagementPage() {
         <div>
           <h1 className="h3 mb-1">Access administration</h1>
           <p className="text-muted mb-0">
-            Manage people, franchisees, reporting access and store transfers.
+            Choose a franchisee to manage its team, or set reports for an entire
+            brand.
           </p>
         </div>
         <Button
@@ -136,209 +139,262 @@ export function AccessManagementPage() {
       {overview && (
         <ChangeReview context={context} reload={load}>
           {(review) => (
-            <Tabs
+            <Tab.Container
               activeKey={activeTab}
               onSelect={(key) => {
                 if (key) setActiveTab(key);
               }}
-              className="mb-4"
             >
-              <Tab eventKey="people" title="People">
-                <Card className="custom-card">
-                  <Card.Header>
-                    <Card.Title>Existing accounts</Card.Title>
-                  </Card.Header>
-                  <Card.Body>
-                    <Form.Label htmlFor="access-person">
-                      Manage a person
-                    </Form.Label>
-                    <Form.Select
-                      id="access-person"
-                      value={selectedUser}
-                      onChange={(event) => setSelectedUser(event.target.value)}
+              <div className="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-4">
+                <Nav variant="tabs" aria-label="Access settings">
+                  <Nav.Item>
+                    <Nav.Link eventKey="franchisees">Franchisees</Nav.Link>
+                  </Nav.Item>
+                  <Nav.Item>
+                    <Nav.Link eventKey="people">People</Nav.Link>
+                  </Nav.Item>
+                  <Nav.Item>
+                    <Nav.Link eventKey="brand-modules">Brand modules</Nav.Link>
+                  </Nav.Item>
+                </Nav>
+                <Dropdown>
+                  <Dropdown.Toggle variant="outline-secondary" size="sm">
+                    More
+                  </Dropdown.Toggle>
+                  <Dropdown.Menu>
+                    <Dropdown.Item
+                      as="button"
+                      onClick={() => setActiveTab("transfers")}
                     >
-                      <option value="">Choose a person</option>
-                      {overview.users.map((candidate) => (
-                        <option key={candidate.id} value={candidate.id}>
-                          {candidate.email}
-                          {candidate.is_active ? "" : " · disabled"}
-                        </option>
-                      ))}
-                    </Form.Select>
-                  </Card.Body>
-                </Card>
-                {account && (
-                  <UserAccessEditor
-                    key={`${account.id}:${account.access_revision}:${account.platform_revision}:${account.dbac_revision}:${profile?.revision}`}
-                    user={account}
-                    profile={profile}
+                      Store transfers
+                    </Dropdown.Item>
+                    <Dropdown.Item
+                      as="button"
+                      onClick={() => setActiveTab("invitations")}
+                    >
+                      Invitations
+                    </Dropdown.Item>
+                    <Dropdown.Item
+                      as="button"
+                      onClick={() => setActiveTab("audit")}
+                    >
+                      Recent changes
+                    </Dropdown.Item>
+                  </Dropdown.Menu>
+                </Dropdown>
+              </div>
+              <Tab.Content>
+                <Tab.Pane eventKey="people">
+                  <Card className="custom-card">
+                    <Card.Header>
+                      <Card.Title>Existing accounts</Card.Title>
+                    </Card.Header>
+                    <Card.Body>
+                      <Form.Label htmlFor="access-person">
+                        Manage a person
+                      </Form.Label>
+                      <Form.Select
+                        id="access-person"
+                        value={selectedUser}
+                        onChange={(event) =>
+                          setSelectedUser(event.target.value)
+                        }
+                      >
+                        <option value="">Choose a person</option>
+                        {overview.users.map((candidate) => (
+                          <option key={candidate.id} value={candidate.id}>
+                            {candidate.email}
+                            {candidate.is_active ? "" : " · disabled"}
+                          </option>
+                        ))}
+                      </Form.Select>
+                    </Card.Body>
+                  </Card>
+                  {account && (
+                    <UserAccessEditor
+                      key={`${account.id}:${account.access_revision}:${account.platform_revision}:${account.dbac_revision}:${profile?.revision}`}
+                      user={account}
+                      profile={profile}
+                      overview={overview}
+                      review={review}
+                    />
+                  )}
+                  <StaffInvitationEditor overview={overview} review={review} />
+                </Tab.Pane>
+                <Tab.Pane eventKey="franchisees">
+                  <Card className="custom-card">
+                    <Card.Header>
+                      <Card.Title>Franchisee access</Card.Title>
+                    </Card.Header>
+                    <Card.Body>
+                      <Form.Label htmlFor="access-franchisee">
+                        Franchisee
+                      </Form.Label>
+                      <Form.Select
+                        id="access-franchisee"
+                        value={selectedFranchisee}
+                        onChange={(event) =>
+                          setSelectedFranchisee(event.target.value)
+                        }
+                      >
+                        <option value="">Choose a franchisee</option>
+                        {overview.franchisees
+                          .filter(showFranchiseeInAccess)
+                          .map((candidate) => (
+                            <option
+                              key={candidate.id}
+                              value={candidate.id}
+                              disabled={
+                                !candidate.isActive ||
+                                (!candidate.grantable &&
+                                  candidate.unavailableReason !==
+                                    "access_suspended")
+                              }
+                            >
+                              {candidate.name} · {franchiseeStatus(candidate)}
+                            </option>
+                          ))}
+                      </Form.Select>
+                    </Card.Body>
+                  </Card>
+                  {team &&
+                    franchisee &&
+                    teamFranchiseeId === selectedFranchisee && (
+                      <>
+                        {franchisee.grantable && team.organization.is_active ? (
+                          <TeamEditor
+                            key={`${team.organization.id}:${team.organization.revision}:${team.modules.map((module) => `${module.brand_key}-${module.module_id}-${module.enabled}-${module.revision}`).join(",")}:${team.members.map((member) => `${member.id}-${member.revision}`).join(",")}`}
+                            team={team}
+                            actorRole="platform"
+                            basePath={`/franchisees/${franchisee.id}`}
+                            review={review}
+                            users={overview.users}
+                          />
+                        ) : (
+                          <Alert variant="warning">
+                            {franchiseeStatus(franchisee)}. Team and report
+                            changes are unavailable while access is suspended or
+                            ownership is unconfirmed.
+                          </Alert>
+                        )}
+                        <FranchiseeSettings
+                          key={`${franchisee.id}:${team.organization.revision}`}
+                          team={team}
+                          franchisee={franchisee}
+                          overview={overview}
+                          review={review}
+                        />
+                      </>
+                    )}
+                </Tab.Pane>
+                <Tab.Pane eventKey="brand-modules">
+                  <BrandModuleSettings
+                    key={overview.brandModules.revision}
                     overview={overview}
                     review={review}
                   />
-                )}
-                <StaffInvitationEditor overview={overview} review={review} />
-              </Tab>
-              <Tab eventKey="franchisees" title="Franchisees">
-                <Card className="custom-card">
-                  <Card.Header>
-                    <Card.Title>Franchisee access</Card.Title>
-                  </Card.Header>
-                  <Card.Body>
-                    <Form.Label htmlFor="access-franchisee">
-                      Franchisee
-                    </Form.Label>
-                    <Form.Select
-                      id="access-franchisee"
-                      value={selectedFranchisee}
-                      onChange={(event) =>
-                        setSelectedFranchisee(event.target.value)
-                      }
-                    >
-                      <option value="">Choose a franchisee</option>
-                      {overview.franchisees
-                        .filter(showFranchiseeInAccess)
-                        .map((candidate) => (
-                          <option
-                            key={candidate.id}
-                            value={candidate.id}
-                            disabled={
-                              !candidate.isActive ||
-                              (!candidate.grantable &&
-                                candidate.unavailableReason !==
-                                  "access_suspended")
-                            }
-                          >
-                            {candidate.name} · {franchiseeStatus(candidate)}
-                          </option>
-                        ))}
-                    </Form.Select>
-                  </Card.Body>
-                </Card>
-                {team &&
-                  franchisee &&
-                  teamFranchiseeId === selectedFranchisee && (
-                    <>
-                      <FranchiseeSettings
-                        key={`${franchisee.id}:${team.organization.revision}`}
-                        team={team}
-                        franchisee={franchisee}
-                        overview={overview}
-                        review={review}
-                      />
-                      {franchisee.grantable && team.organization.is_active ? (
-                        <TeamEditor
-                          key={`${team.organization.id}:${team.organization.revision}:${team.members.map((member) => `${member.id}-${member.revision}`).join(",")}`}
-                          team={team}
-                          actorRole="platform"
-                          basePath={`/franchisees/${franchisee.id}`}
-                          review={review}
-                          users={overview.users}
-                        />
-                      ) : (
-                        <Alert variant="warning">
-                          {franchiseeStatus(franchisee)}. Team and report
-                          changes are unavailable while access is suspended or
-                          ownership is unconfirmed.
-                        </Alert>
-                      )}
-                    </>
-                  )}
-              </Tab>
-              <Tab eventKey="transfers" title="Store transfers">
-                <StoreTransfers
-                  key={overview.stores
-                    .map((store) => `${store.id}-${store.ownership_revision}`)
-                    .join(",")}
-                  overview={overview}
-                  review={review}
-                />
-              </Tab>
-              <Tab eventKey="invitations" title="Invitations">
-                <Card className="custom-card">
-                  <Card.Body>
-                    <Table responsive>
-                      <thead>
-                        <tr>
-                          <th>Email</th>
-                          <th>Invitation</th>
-                          <th>Status</th>
-                          <th>Expires</th>
-                          <th />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {overview.invitations?.map((invite) => (
-                          <tr key={invite.id}>
-                            <td>{invite.email}</td>
-                            <td>
-                              {invite.target_kind === "staff"
-                                ? "Staff"
-                                : `Franchisee ${invite.target_role}`}
-                            </td>
-                            <td>{invite.status}</td>
-                            <td>
-                              {new Date(invite.expires_at).toLocaleDateString()}
-                            </td>
-                            <td>
-                              {invite.status === "pending" && (
-                                <Button
-                                  size="sm"
-                                  variant="outline-danger"
-                                  onClick={() =>
-                                    review({
-                                      title: "Cancel invitation",
-                                      summary: [
-                                        invite.email,
-                                        "This invitation link will stop working.",
-                                      ],
-                                      path: `/invitations/${invite.id}/revoke`,
-                                      method: "POST",
-                                      body: {
-                                        expectedRevision: Number(
-                                          invite.revision,
-                                        ),
-                                      },
-                                    })
-                                  }
-                                >
-                                  Cancel
-                                </Button>
-                              )}
-                            </td>
+                </Tab.Pane>
+                <Tab.Pane eventKey="transfers">
+                  <h2 className="h5 mb-3">Store transfers</h2>
+                  <StoreTransfers
+                    key={overview.stores
+                      .map((store) => `${store.id}-${store.ownership_revision}`)
+                      .join(",")}
+                    overview={overview}
+                    review={review}
+                  />
+                </Tab.Pane>
+                <Tab.Pane eventKey="invitations">
+                  <h2 className="h5 mb-3">Invitations</h2>
+                  <Card className="custom-card">
+                    <Card.Body>
+                      <Table responsive>
+                        <thead>
+                          <tr>
+                            <th>Email</th>
+                            <th>Invitation</th>
+                            <th>Status</th>
+                            <th>Expires</th>
+                            <th />
                           </tr>
-                        ))}
-                      </tbody>
-                    </Table>
-                  </Card.Body>
-                </Card>
-              </Tab>
-              <Tab eventKey="audit" title="Recent changes">
-                <Card className="custom-card">
-                  <Card.Body>
-                    <Table responsive>
-                      <thead>
-                        <tr>
-                          <th>When</th>
-                          <th>Change</th>
-                          <th>Reason</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {overview.audit.map((event) => (
-                          <tr key={event.id}>
-                            <td>
-                              {new Date(event.created_at).toLocaleString()}
-                            </td>
-                            <td>{event.action.replaceAll(".", " ")}</td>
-                            <td>{event.reason}</td>
+                        </thead>
+                        <tbody>
+                          {overview.invitations?.map((invite) => (
+                            <tr key={invite.id}>
+                              <td>{invite.email}</td>
+                              <td>
+                                {invite.target_kind === "staff"
+                                  ? "Staff"
+                                  : `Franchisee ${invite.target_role}`}
+                              </td>
+                              <td>{invite.status}</td>
+                              <td>
+                                {new Date(
+                                  invite.expires_at,
+                                ).toLocaleDateString()}
+                              </td>
+                              <td>
+                                {invite.status === "pending" && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline-danger"
+                                    onClick={() =>
+                                      review({
+                                        title: "Cancel invitation",
+                                        summary: [
+                                          invite.email,
+                                          "This invitation link will stop working.",
+                                        ],
+                                        path: `/invitations/${invite.id}/revoke`,
+                                        method: "POST",
+                                        body: {
+                                          expectedRevision: Number(
+                                            invite.revision,
+                                          ),
+                                        },
+                                      })
+                                    }
+                                  >
+                                    Cancel
+                                  </Button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </Table>
+                    </Card.Body>
+                  </Card>
+                </Tab.Pane>
+                <Tab.Pane eventKey="audit">
+                  <h2 className="h5 mb-3">Recent changes</h2>
+                  <Card className="custom-card">
+                    <Card.Body>
+                      <Table responsive>
+                        <thead>
+                          <tr>
+                            <th>When</th>
+                            <th>Change</th>
+                            <th>Reason</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </Table>
-                  </Card.Body>
-                </Card>
-              </Tab>
-            </Tabs>
+                        </thead>
+                        <tbody>
+                          {overview.audit.map((event) => (
+                            <tr key={event.id}>
+                              <td>
+                                {new Date(event.created_at).toLocaleString()}
+                              </td>
+                              <td>{event.action.replaceAll(".", " ")}</td>
+                              <td>{event.reason}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </Table>
+                    </Card.Body>
+                  </Card>
+                </Tab.Pane>
+              </Tab.Content>
+            </Tab.Container>
           )}
         </ChangeReview>
       )}
@@ -448,7 +504,7 @@ export function ManageTeamPage() {
         <ChangeReview key={organizationId} context={context} reload={load}>
           {(review) => (
             <TeamEditor
-              key={`${team.organization.id}:${team.organization.revision}:${team.members.map((member) => `${member.id}-${member.revision}`).join(",")}`}
+              key={`${team.organization.id}:${team.organization.revision}:${team.modules.map((module) => `${module.brand_key}-${module.module_id}-${module.enabled}-${module.revision}`).join(",")}:${team.members.map((member) => `${member.id}-${member.revision}`).join(",")}`}
               team={team}
               actorRole={actorRole}
               review={review}

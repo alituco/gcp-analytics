@@ -126,6 +126,7 @@ test("acting as an owner permits its team action with the target header", async 
     sessionStorage.getItem("dashboard-act-as-user-v1"),
   );
   const invited = email(`acting-viewer-${Date.now()}`);
+  await page.getByRole("button", { name: "Add person", exact: true }).click();
   await page.locator("#team-invite-email").fill(invited);
   const form = page
     .locator(".card")
@@ -138,7 +139,7 @@ test("acting as an owner permits its team action with the target header", async 
     .check();
   await form.getByLabel("Daily Sales", { exact: true }).check();
   await form
-    .getByRole("button", { name: "Review invitation", exact: true })
+    .getByRole("button", { name: "Create invitation", exact: true })
     .click();
   const modal = page.getByRole("dialog");
   await modal

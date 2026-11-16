@@ -135,8 +135,7 @@ describe(
         orgB = String(organizations[1].id);
       for (const organization of [orgA, ...(secondOwnerAccess ? [orgB] : [])]) {
         await db.query(
-          "INSERT INTO organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,'rusty_taco','daily-sales',true)",
-          [organization],
+          "INSERT INTO public.brand_module_approvals(brand_key,module_id,enabled) VALUES('rusty_taco','daily-sales',true) ON CONFLICT(brand_key,module_id) DO UPDATE SET enabled=true",
         );
         await db.query(
           "INSERT INTO organization_memberships(user_id,organization_id,role,store_mode,module_mode) VALUES($1,$2,'owner','all_eligible','all_approved')",

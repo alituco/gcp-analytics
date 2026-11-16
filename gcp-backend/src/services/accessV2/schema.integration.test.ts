@@ -228,13 +228,11 @@ describe(
         );
         await expectedError(
           client,
-          "INSERT INTO public.organization_module_approvals(organization_id,brand_key,module_id) VALUES($1,'rusty_taco','dunn-hot-cold-analysis')",
-          [f.orgA],
+          "INSERT INTO public.brand_module_approvals(brand_key,module_id) VALUES('rusty_taco','dunn-hot-cold-analysis')",
         );
         await expectedError(
           client,
-          "INSERT INTO public.organization_module_approvals(organization_id,brand_key,module_id) VALUES($1,'rusty_taco','data-validation')",
-          [f.orgA],
+          "INSERT INTO public.brand_module_approvals(brand_key,module_id) VALUES('rusty_taco','data-validation')",
         );
         const memberships = (
           await client.query(
@@ -246,7 +244,7 @@ describe(
       });
     });
 
-    test("child additions and removals advance membership, staff and organizational revisions", async () => {
+    test("child additions and removals advance membership, staff and brand revisions", async () => {
       await fixture(async (client, f) => {
         const id = (
           await client.query(
@@ -275,13 +273,28 @@ describe(
           ).rows[0].revision,
           "4",
         );
-        await client.query(
-          "INSERT INTO public.organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,'rusty_taco','daily-sales',true)",
-          [f.orgA],
+        const brandRevision = Number(
+          (
+            await client.query(
+              "SELECT revision FROM public.brand_module_settings WHERE singleton=true",
+            )
+          ).rows[0].revision,
         );
         await client.query(
-          "UPDATE public.organization_module_approvals SET enabled=false WHERE organization_id=$1",
-          [f.orgA],
+          "INSERT INTO public.brand_module_approvals(brand_key,module_id,enabled) VALUES('rusty_taco','daily-sales',true)",
+        );
+        await client.query(
+          "UPDATE public.brand_module_approvals SET enabled=false WHERE brand_key='rusty_taco'",
+        );
+        assert.equal(
+          Number(
+            (
+              await client.query(
+                "SELECT revision FROM public.brand_module_settings WHERE singleton=true",
+              )
+            ).rows[0].revision,
+          ),
+          brandRevision + 2,
         );
         assert.equal(
           (
@@ -290,7 +303,7 @@ describe(
               [f.orgA],
             )
           ).rows[0].revision,
-          "3",
+          "1",
         );
         const profile = (
           await client.query(

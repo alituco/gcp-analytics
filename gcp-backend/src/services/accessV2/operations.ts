@@ -390,6 +390,7 @@ for (const [method, path] of [
   ["POST", "/access/impersonation/start"],
   ["POST", "/access/impersonation/stop"],
   ["GET", "/access/admin/overview"],
+  ["PUT", "/access/admin/brand-modules"],
   ["POST", "/access/organizations/:organizationId/members"],
   ["POST", "/access/admin/invitations"],
   ["POST", "/access/admin/organizations"],

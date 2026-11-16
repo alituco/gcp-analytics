@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Alert, Button, Card, Col, Form, Row, Table } from "react-bootstrap";
-import { CheckList, type ReviewChange } from "./Controls";
-import { moduleName, type Franchisee, type Overview, type Team } from "./model";
+import { type ReviewChange } from "./Controls";
+import { type Franchisee, type Overview, type Team } from "./model";
 
 export function FranchiseeSettings({
   team,
@@ -14,116 +14,53 @@ export function FranchiseeSettings({
   overview: Overview;
   review: ReviewChange;
 }) {
-  const [approvals, setApprovals] = useState(
-    team.modules
-      .filter((module) => module.enabled)
-      .map((module) => `${module.brand_key}:${module.module_id}`),
-  );
-  const options = overview.brands.flatMap((brand) =>
-    Object.entries(overview.modules)
-      .filter(
-        ([, module]) =>
-          module.franchiseeEligible &&
-          Object.hasOwn(module.readiness, brand.brand_key),
-      )
-      .map(([id, module]) => ({
-        value: `${brand.brand_key}:${id}`,
-        label: `${brand.display_name} · ${moduleName(id)}${module.readiness[brand.brand_key] === "ready" ? "" : " (not available yet)"}`,
-      })),
-  );
   return (
     <>
       <Card className="custom-card">
-        <Card.Header>
-          <Card.Title>Stores for {franchisee.name}</Card.Title>
-        </Card.Header>
         <Card.Body>
-          <p className="text-muted">
-            Current store assignments come from the existing franchisee records.
-            Verified former ownership remains limited to its ownership dates.
-          </p>
-          <Table responsive size="sm" aria-label="Franchisee store roster">
-            <thead>
-              <tr>
-                <th>Store</th>
-                <th>Brand</th>
-                <th>Access</th>
-              </tr>
-            </thead>
-            <tbody>
-              {team.stores.map((store) => (
-                <tr key={store.id}>
-                  <td>
-                    {store.display_name} · {store.store_key}
-                    {store.is_active ? "" : " · inactive"}
-                  </td>
-                  <td>
-                    {overview.brands.find(
-                      (brand) => brand.brand_key === store.brand_key,
-                    )?.display_name ?? store.brand_key}
-                  </td>
-                  <td>
-                    {Number(store.owner_franchisee_id) === franchisee.id
-                      ? "Currently assigned"
-                      : "Ownership dates apply"}
-                  </td>
+          <details>
+            <summary className="fw-semibold">
+              View stores · {team.stores.length}
+            </summary>
+            <p className="text-muted mt-3">
+              Stores follow this franchisee’s store assignments automatically.
+              Former owners can view only their verified ownership dates.
+            </p>
+            <Table responsive size="sm" aria-label="Franchisee store roster">
+              <thead>
+                <tr>
+                  <th>Store</th>
+                  <th>Brand</th>
+                  <th>Access</th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
-          {!team.stores.length && (
-            <p>No confirmed stores are available for this franchisee.</p>
-          )}
+              </thead>
+              <tbody>
+                {team.stores.map((store) => (
+                  <tr key={store.id}>
+                    <td>
+                      {store.display_name} · {store.store_key}
+                      {store.is_active ? "" : " · inactive"}
+                    </td>
+                    <td>
+                      {overview.brands.find(
+                        (brand) => brand.brand_key === store.brand_key,
+                      )?.display_name ?? store.brand_key}
+                    </td>
+                    <td>
+                      {Number(store.owner_franchisee_id) === franchisee.id
+                        ? "Currently assigned"
+                        : "Ownership dates apply"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+            {!team.stores.length && (
+              <p>No confirmed stores are available for this franchisee.</p>
+            )}
+          </details>
         </Card.Body>
       </Card>
-      {franchisee.grantable && team.organization.is_active && (
-        <Card className="custom-card">
-          <Card.Header>
-            <Card.Title>Approved franchisee modules</Card.Title>
-          </Card.Header>
-          <Card.Body>
-            <CheckList
-              label="Brand and module approvals"
-              options={options}
-              values={approvals}
-              onChange={setApprovals}
-            />
-            <p className="small text-muted">
-              Viewers still need their own module selection or all-approved
-              access. Approval does not publish an unavailable module.
-            </p>
-            <Button
-              onClick={() =>
-                review({
-                  title: "Review module approvals",
-                  summary: [
-                    franchisee.name,
-                    ...(approvals.length
-                      ? approvals.map(
-                          (key) =>
-                            options.find((option) => option.value === key)
-                              ?.label ?? key,
-                        )
-                      : ["No modules approved"]),
-                    "Unselected modules will no longer be approved for this franchisee.",
-                  ],
-                  path: `/admin/franchisees/${franchisee.id}/modules`,
-                  method: "PUT",
-                  body: {
-                    expectedRevision: Number(team.organization.revision),
-                    approvals: approvals.map((key) => {
-                      const [brandKey, moduleId] = key.split(":");
-                      return { brandKey, moduleId, enabled: true };
-                    }),
-                  },
-                })
-              }
-            >
-              Review approvals
-            </Button>
-          </Card.Body>
-        </Card>
-      )}
       {team.organization.id && (
         <Card className="custom-card">
           <Card.Body>

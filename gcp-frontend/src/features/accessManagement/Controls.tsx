@@ -95,8 +95,8 @@ export function ScopeFields({
       </Form.Select>
       {draft.role !== "viewer" ? (
         <Alert variant="light">
-          Owners and admins can view all eligible franchisee stores and approved
-          modules. Their team role does not allow editing franchisee data.
+          Owners and admins can manage the team and view all this franchisee’s
+          stores and available reports. Reports remain read-only.
         </Alert>
       ) : (
         <>
@@ -112,10 +112,8 @@ export function ScopeFields({
               })
             }
           >
-            <option value="selected">Selected stores</option>
-            <option value="all_eligible">
-              All current and future eligible stores
-            </option>
+            <option value="selected">Choose stores</option>
+            <option value="all_eligible">All current and future stores</option>
           </Form.Select>
           {draft.storeMode === "selected" && (
             <CheckList
@@ -130,9 +128,9 @@ export function ScopeFields({
               }
             />
           )}
-          <Form.Label>Modules</Form.Label>
+          <Form.Label>Reports</Form.Label>
           <Form.Select
-            aria-label="Modules"
+            aria-label="Reports"
             className="mb-3"
             value={draft.moduleMode}
             onChange={(event) =>
@@ -142,14 +140,14 @@ export function ScopeFields({
               })
             }
           >
-            <option value="selected">Selected modules</option>
+            <option value="selected">Choose reports</option>
             <option value="all_approved">
-              All current and future approved modules
+              All current and future available reports
             </option>
           </Form.Select>
           {draft.moduleMode === "selected" && (
             <CheckList
-              label="Choose modules"
+              label="Choose reports"
               options={modules.map((id) => ({
                 value: id,
                 label: moduleName(id),
@@ -161,8 +159,8 @@ export function ScopeFields({
             />
           )}
           <p className="text-muted small">
-            An empty selection gives no access. Historical reporting follows the
-            franchisee&apos;s ownership dates.
+            Choose at least one store and report, or use an “All” option.
+            Former-owner reporting stays limited to its ownership dates.
           </p>
         </>
       )}

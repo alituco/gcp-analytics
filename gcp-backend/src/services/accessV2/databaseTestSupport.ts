@@ -102,6 +102,7 @@ export async function bootstrapAccessTestDatabase(
       "0075_access_enrollment.sql",
       "0076_registered_google_admission.sql",
       "0077_franchisee_invitation_admission.sql",
+      "0078_brand_module_availability.sql",
     ]) {
       await db.query(
         await readFile(

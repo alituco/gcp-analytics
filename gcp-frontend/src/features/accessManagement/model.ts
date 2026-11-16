@@ -107,6 +107,15 @@ export type Team = {
   stores: Store[];
 };
 export type Overview = {
+  brandModules: {
+    revision: number;
+    approvals: {
+      brand_key: string;
+      module_id: string;
+      enabled: boolean;
+      revision: number | string;
+    }[];
+  };
   users: User[];
   organizations: Organization[];
   franchisees: Franchisee[];
@@ -183,14 +192,14 @@ export function scopeSummary(
   return [
     roleName(draft.role),
     body.storeMode === "all_eligible"
-      ? "All current and future eligible franchisee stores"
+      ? "All current and future stores for this franchisee"
       : body.selectedStoreIds.length
         ? `Stores: ${body.selectedStoreIds.map((id) => stores.find((store) => Number(store.id) === id)?.display_name ?? String(id)).join(", ")}`
         : "No store access",
     body.moduleMode === "all_approved"
-      ? "All current and future approved franchisee modules"
+      ? "All current and future reports available for this franchisee"
       : body.selectedModuleIds.length
-        ? `Modules: ${body.selectedModuleIds.map(moduleName).join(", ")}`
+        ? `Reports: ${body.selectedModuleIds.map(moduleName).join(", ")}`
         : "No module access",
     "Reports and downloads only; ownership dates still apply.",
   ];

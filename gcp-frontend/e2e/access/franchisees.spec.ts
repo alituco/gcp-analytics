@@ -78,6 +78,10 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
       selector.getByRole("option", { name: /Preview Inactive Franchisee/ }),
     ).toBeDisabled();
     await selector.selectOption(String(sourceId));
+    await page
+      .locator("summary")
+      .filter({ hasText: /^View stores/ })
+      .click();
     const roster = page.getByRole("table", { name: "Franchisee store roster" });
     await expect(roster.getByRole("row")).toHaveCount(2);
     await expect(
@@ -101,28 +105,21 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
       fullPage: false,
     });
 
-    await page
-      .getByRole("checkbox", {
-        name: "Synthetic Rusty · Daily Sales",
-        exact: true,
-      })
-      .check();
-    await page
-      .getByRole("button", { name: "Review approvals", exact: true })
-      .click();
-    await confirmReview(
-      page,
-      `/api/access/admin/franchisees/${sourceId}/modules`,
-    );
-    expect(await countProfiles()).toBe(1);
+    await expect(
+      page.getByText("Approved franchisee modules", { exact: true }),
+    ).toHaveCount(0);
+    expect(await countProfiles()).toBe(0);
 
     for (const [name, mode] of [
       ["ridgeall", "all_eligible"],
       ["ridgeselected", "selected"],
     ] as const) {
-      const card = page.locator(".card").filter({
-        has: page.getByText("Add an existing account", { exact: true }),
-      });
+      await page
+        .getByRole("button", { name: "Add person", exact: true })
+        .click();
+      const card = page
+        .locator(".card")
+        .filter({ has: page.getByText("Add a person", { exact: true }) });
       await card
         .getByLabel("Person", { exact: true })
         .selectOption({ label: email(name) });
@@ -136,10 +133,10 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
           })
           .check();
       await card
-        .getByLabel("Modules", { exact: true })
+        .getByLabel("Reports", { exact: true })
         .selectOption("all_approved");
       await card
-        .getByRole("button", { name: "Review membership", exact: true })
+        .getByRole("button", { name: "Add person", exact: true })
         .click();
       await confirmReview(page, `/api/access/franchisees/${sourceId}/members`);
       await expect(
@@ -205,6 +202,11 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
     }
 
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    if (!(await roster.isVisible()))
+      await page
+        .locator("summary")
+        .filter({ hasText: /^View stores/ })
+        .click();
     await expect(
       roster.getByText("Preview Ridge Future · 9005", { exact: true }),
     ).toBeVisible();
@@ -225,7 +227,7 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
       }),
     ).toHaveCount(1);
     await expect(
-      page.getByRole("button", { name: "Review membership", exact: true }),
+      page.getByRole("button", { name: "Add person", exact: true }),
     ).toHaveCount(0);
     await page.getByText("Franchisee access status", { exact: true }).click();
     await page
@@ -233,7 +235,7 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
       .click();
     await confirmReview(page, `/api/access/admin/organizations/${profileId}`);
     await expect(
-      page.getByRole("button", { name: "Review membership", exact: true }),
+      page.getByRole("button", { name: "Add person", exact: true }),
     ).toBeVisible();
   } finally {
     for (const context of contexts) await context.close();
@@ -252,7 +254,10 @@ test("advanced transfer targets an existing zero-store franchisee without an acc
 }) => {
   await login(page, "franchiseeplatform");
   await page.goto("/app/access");
-  await page.getByRole("tab", { name: "Store transfers", exact: true }).click();
+  await page.getByRole("button", { name: /^More/ }).click();
+  await page
+    .getByRole("button", { name: "Store transfers", exact: true })
+    .click();
   const store = page.getByLabel("Store", { exact: true });
   await store.selectOption(
     (await store

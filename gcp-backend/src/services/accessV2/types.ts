@@ -29,8 +29,7 @@ export type MembershipAccess = Readonly<{
   selectedModuleIds: readonly string[];
   revision: number;
 }>;
-export type OrganizationModuleApproval = Readonly<{
-  organizationId: string;
+export type BrandModuleApproval = Readonly<{
   brandKey: string;
   moduleId: string;
   enabled: boolean;
@@ -51,7 +50,8 @@ export type AccessSnapshot = Readonly<{
   platformAdmin: Readonly<{ isActive: boolean; revision: number }> | null;
   organizations: readonly OrganizationAccess[];
   memberships: readonly MembershipAccess[];
-  organizationModuleApprovals: readonly OrganizationModuleApproval[];
+  brandModuleApprovals: readonly BrandModuleApproval[];
+  brandModulesRevision: number;
   staffProfiles: readonly StaffAccessProfile[];
   dbacGrant: "read" | "manage" | null;
   dbacRevision: number;
@@ -89,7 +89,7 @@ export type ScopedAccessContext = ContextBase &
         kind: "organization";
         organization: OrganizationAccess;
         membership: MembershipAccess;
-        moduleApprovals: readonly OrganizationModuleApproval[];
+        moduleApprovals: readonly BrandModuleApproval[];
       }>
     | Readonly<{ kind: "staff"; profile: StaffAccessProfile }>
     | Readonly<{ kind: "dbac"; level: "read" | "manage" }>

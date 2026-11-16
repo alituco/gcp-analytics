@@ -36,7 +36,7 @@ test("all-current/future modes remove stale selections and explain their scope",
   assert.deepEqual(membershipBody(all).selectedModuleIds, []);
   assert.ok(
     scopeSummary(all, []).some((line) =>
-      line.includes("future eligible franchisee stores"),
+      line.includes("future stores for this franchisee"),
     ),
   );
 });

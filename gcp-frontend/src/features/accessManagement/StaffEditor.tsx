@@ -61,22 +61,25 @@ function StaffFields({
 }) {
   return (
     <>
-      <Form.Label>Access profile</Form.Label>
-      <Form.Select
-        aria-label="Access profile"
-        className="mb-3"
-        value={draft.profileKind}
-        onChange={(event) =>
-          onChange({
-            ...draft,
-            profileKind: event.target.value as StaffDraft["profileKind"],
-          })
-        }
-      >
-        <option value="corporate_viewer">Corporate Viewer</option>
-        <option value="custom_staff">Custom Staff</option>
-      </Form.Select>
-      <Form.Label>Brand scope</Form.Label>
+      <details className="mb-3">
+        <summary>Advanced profile settings</summary>
+        <Form.Label className="mt-3">Access profile</Form.Label>
+        <Form.Select
+          aria-label="Access profile"
+          className="mb-3"
+          value={draft.profileKind}
+          onChange={(event) =>
+            onChange({
+              ...draft,
+              profileKind: event.target.value as StaffDraft["profileKind"],
+            })
+          }
+        >
+          <option value="corporate_viewer">Corporate Viewer</option>
+          <option value="custom_staff">Custom Staff</option>
+        </Form.Select>
+      </details>
+      <Form.Label>Brands</Form.Label>
       <Form.Select
         aria-label="Brand scope"
         className="mb-3"
@@ -88,10 +91,8 @@ function StaffFields({
           })
         }
       >
-        <option value="selected">
-          Selected brands and their current/future stores
-        </option>
-        <option value="all">All current and future brands and stores</option>
+        <option value="selected">Choose brands</option>
+        <option value="all">All current and future brands</option>
       </Form.Select>
       {draft.brandMode === "selected" && (
         <CheckList
@@ -105,7 +106,7 @@ function StaffFields({
         />
       )}
       <CheckList
-        label="Reporting modules"
+        label="Reports"
         values={draft.modules}
         options={Object.entries(overview.modules)
           .filter(([, module]) => module.corporateEligible)
@@ -145,151 +146,180 @@ export function UserAccessEditor({
                 team permissions can be assigned.
               </Alert>
             )}
-            <p>
-              Account: <strong>{user.is_active ? "Active" : "Disabled"}</strong>
-            </p>
-            <Button
-              variant={user.is_active ? "outline-danger" : "outline-primary"}
-              className="mb-3"
-              onClick={() =>
-                review({
-                  title: user.is_active ? "Disable account" : "Enable account",
-                  summary: [
-                    user.email,
-                    user.is_active
-                      ? "Block sign-in and access across every franchisee and staff role."
-                      : "Restore this account's currently assigned access.",
-                  ],
-                  path: `/admin/users/${user.id}`,
-                  method: "PATCH",
-                  body: {
-                    expectedRevision: Number(user.access_revision),
-                    isActive: !user.is_active,
-                  },
-                })
-              }
-            >
-              {user.is_active
-                ? "Review account disable"
-                : "Review account enable"}
-            </Button>
-            <hr />
-            <p>
-              Platform administration:{" "}
-              <strong>
+            <details className="mb-3">
+              <summary>
+                Account status · {user.is_active ? "Active" : "Disabled"}
+              </summary>
+              <p className="small text-muted mt-3">
+                Disabling an account blocks sign-in and all its access.
+              </p>
+              <Button
+                variant={user.is_active ? "outline-danger" : "outline-primary"}
+                className="mb-3"
+                onClick={() =>
+                  review({
+                    title: user.is_active
+                      ? "Disable account"
+                      : "Enable account",
+                    summary: [
+                      user.email,
+                      user.is_active
+                        ? "Block sign-in and access across every franchisee and staff role."
+                        : "Restore this account's currently assigned access.",
+                    ],
+                    path: `/admin/users/${user.id}`,
+                    method: "PATCH",
+                    body: {
+                      expectedRevision: Number(user.access_revision),
+                      isActive: !user.is_active,
+                    },
+                  })
+                }
+              >
+                {user.is_active ? "Disable account" : "Enable account"}
+              </Button>
+            </details>
+            <details className="mb-3">
+              <summary>
+                Platform administrator ·{" "}
                 {user.platform_admin ? "Enabled" : "Not assigned"}
-              </strong>
-            </p>
-            <Button
-              variant="outline-primary"
-              disabled={!user.is_active || user.authorization_version !== 2}
-              onClick={() =>
-                review({
-                  title: user.platform_admin
-                    ? "Remove platform administration"
-                    : "Assign platform administration",
-                  summary: [
-                    user.email,
-                    user.platform_admin
-                      ? "Remove platform-wide people and franchisee management authority."
-                      : "Allow platform-wide administration, including owners, staff and franchisees.",
-                  ],
-                  path: `/admin/users/${user.id}/platform`,
-                  method: "PUT",
-                  body: {
-                    expectedRevision: Number(user.platform_revision ?? 0),
-                    isActive: !user.platform_admin,
-                  },
-                })
-              }
-            >
-              Review platform access
-            </Button>
-            <hr />
-            <Form.Label>DBAC access</Form.Label>
-            <Form.Select
-              className="mb-3"
-              value={dbac}
-              onChange={(event) =>
-                setDbac(event.target.value as "none" | "read" | "manage")
-              }
-            >
-              <option value="none">No access</option>
-              <option value="read">View</option>
-              <option value="manage">Manage</option>
-            </Form.Select>
-            <p className="small text-muted">
-              DBAC access is separate from restaurant reports and franchisee
-              roles.
-            </p>
-            <Button
-              disabled={!user.is_active}
-              onClick={() =>
-                review({
-                  title: "Review DBAC access",
-                  summary: [
-                    user.email,
-                    `DBAC: ${dbac === "none" ? "No access" : dbac === "read" ? "View" : "Manage"}`,
-                    "Restaurant permissions stay separate.",
-                  ],
-                  path: `/admin/users/${user.id}/dbac`,
-                  method: "PUT",
-                  body: {
-                    expectedRevision: Number(user.dbac_revision ?? 0),
-                    accessLevel: dbac,
-                  },
-                })
-              }
-            >
-              Review DBAC change
-            </Button>
+              </summary>
+              <p className="small text-muted mt-3">
+                Platform administrators can manage all people, franchisees and
+                reporting access.
+              </p>
+              <Button
+                variant="outline-primary"
+                disabled={!user.is_active || user.authorization_version !== 2}
+                onClick={() =>
+                  review({
+                    title: user.platform_admin
+                      ? "Remove platform administration"
+                      : "Assign platform administration",
+                    summary: [
+                      user.email,
+                      user.platform_admin
+                        ? "Remove platform-wide people and franchisee management authority."
+                        : "Allow platform-wide administration, including owners, staff and franchisees.",
+                    ],
+                    path: `/admin/users/${user.id}/platform`,
+                    method: "PUT",
+                    body: {
+                      expectedRevision: Number(user.platform_revision ?? 0),
+                      isActive: !user.platform_admin,
+                    },
+                  })
+                }
+              >
+                {user.platform_admin
+                  ? "Remove platform administrator"
+                  : "Grant platform administrator"}
+              </Button>
+            </details>
+            <details>
+              <summary>
+                DBAC ·{" "}
+                {user.dbac_access === "manage"
+                  ? "Manage"
+                  : user.dbac_access === "read"
+                    ? "View"
+                    : "No access"}
+              </summary>
+              <Form.Label className="mt-3">DBAC access</Form.Label>
+              <Form.Select
+                aria-label="DBAC access"
+                className="mb-3"
+                value={dbac}
+                onChange={(event) =>
+                  setDbac(event.target.value as "none" | "read" | "manage")
+                }
+              >
+                <option value="none">No access</option>
+                <option value="read">View</option>
+                <option value="manage">Manage</option>
+              </Form.Select>
+              <p className="small text-muted">
+                DBAC access is separate from restaurant reports and franchisee
+                roles.
+              </p>
+              <Button
+                disabled={!user.is_active}
+                onClick={() =>
+                  review({
+                    title: "Review DBAC access",
+                    summary: [
+                      user.email,
+                      `DBAC: ${dbac === "none" ? "No access" : dbac === "read" ? "View" : "Manage"}`,
+                      "Restaurant permissions stay separate.",
+                    ],
+                    path: `/admin/users/${user.id}/dbac`,
+                    method: "PUT",
+                    body: {
+                      expectedRevision: Number(user.dbac_revision ?? 0),
+                      accessLevel: dbac,
+                    },
+                  })
+                }
+              >
+                Save DBAC access
+              </Button>
+            </details>
           </Card.Body>
         </Card>
       </Col>
       <Col xl={6}>
         <Card className="custom-card">
           <Card.Header>
-            <Card.Title>Staff reporting access</Card.Title>
+            <Card.Title>Corporate reporting</Card.Title>
           </Card.Header>
           <Card.Body>
-            <StaffFields
-              draft={draft}
-              onChange={setDraft}
-              overview={overview}
-            />
-            <Form.Check
-              className="mb-3"
-              id={`staff-active-${user.id}`}
-              type="checkbox"
-              label="Staff profile active"
-              checked={draft.isActive}
-              onChange={(event) =>
-                setDraft({ ...draft, isActive: event.target.checked })
-              }
-            />
-            <Button
-              disabled={!user.is_active || user.authorization_version !== 2}
-              onClick={() =>
-                review({
-                  title: "Review staff reporting access",
-                  summary: [
-                    user.email,
-                    ...summary(draft, overview),
-                    draft.isActive
-                      ? "Staff profile active"
-                      : "Staff profile suspended",
-                  ],
-                  path: `/admin/users/${user.id}/staff`,
-                  method: "PUT",
-                  body: {
-                    ...bodyFor(draft),
-                    expectedRevision: Number(profile?.revision ?? 0),
-                  },
-                })
-              }
-            >
-              Review staff changes
-            </Button>
+            <details>
+              <summary>
+                {profile?.is_active
+                  ? `Edit corporate reports · ${profile.brands.length ? profile.brands.length + " selected brands" : profile.brand_mode === "all" ? "All brands" : "No brands"}`
+                  : "Add corporate reporting access"}
+              </summary>
+              <div className="mt-3">
+                <StaffFields
+                  draft={draft}
+                  onChange={setDraft}
+                  overview={overview}
+                />
+                <Form.Check
+                  className="mb-3"
+                  id={`staff-active-${user.id}`}
+                  type="checkbox"
+                  label="Corporate reporting enabled"
+                  checked={draft.isActive}
+                  onChange={(event) =>
+                    setDraft({ ...draft, isActive: event.target.checked })
+                  }
+                />
+                <Button
+                  disabled={!user.is_active || user.authorization_version !== 2}
+                  onClick={() =>
+                    review({
+                      title: "Review staff reporting access",
+                      summary: [
+                        user.email,
+                        ...summary(draft, overview),
+                        draft.isActive
+                          ? "Corporate reporting enabled"
+                          : "Corporate reporting disabled",
+                      ],
+                      path: `/admin/users/${user.id}/staff`,
+                      method: "PUT",
+                      body: {
+                        ...bodyFor(draft),
+                        expectedRevision: Number(profile?.revision ?? 0),
+                      },
+                    })
+                  }
+                >
+                  Save corporate reporting
+                </Button>
+              </div>
+            </details>
           </Card.Body>
         </Card>
       </Col>
@@ -304,8 +334,15 @@ export function StaffInvitationEditor({
   review: ReviewChange;
 }) {
   const [email, setEmail] = useState("");
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<StaffDraft>(() => initial());
   const [dbac, setDbac] = useState("none");
+  if (!open)
+    return (
+      <Button variant="outline-primary" onClick={() => setOpen(true)}>
+        Invite staff
+      </Button>
+    );
   return (
     <Card className="custom-card">
       <Card.Header>
@@ -349,19 +386,25 @@ export function StaffInvitationEditor({
             onChange={(event) => setEmail(event.target.value)}
           />
           <StaffFields draft={draft} onChange={setDraft} overview={overview} />
-          <Form.Label>Optional DBAC access</Form.Label>
-          <Form.Select
-            aria-label="Optional DBAC access"
-            className="mb-3"
-            value={dbac}
-            onChange={(event) => setDbac(event.target.value)}
-          >
-            <option value="none">No new DBAC grant</option>
-            <option value="read">View</option>
-            <option value="manage">Manage</option>
-          </Form.Select>
+          <details className="mb-3">
+            <summary>Optional DBAC access</summary>
+            <Form.Label className="mt-3">DBAC access</Form.Label>
+            <Form.Select
+              aria-label="Optional DBAC access"
+              className="mb-3"
+              value={dbac}
+              onChange={(event) => setDbac(event.target.value)}
+            >
+              <option value="none">No new DBAC grant</option>
+              <option value="read">View</option>
+              <option value="manage">Manage</option>
+            </Form.Select>
+          </details>
           <Button type="submit" disabled={!email.trim()}>
-            Review invitation
+            Create invitation
+          </Button>
+          <Button variant="link" onClick={() => setOpen(false)}>
+            Cancel
           </Button>
         </Form>
       </Card.Body>

@@ -1,14 +1,5 @@
 import React, { useState } from "react";
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Col,
-  Form,
-  Row,
-  Table,
-} from "react-bootstrap";
+import { Alert, Badge, Button, Card, Form, Table } from "react-bootstrap";
 import { ScopeFields, type ReviewChange } from "./Controls";
 import {
   canManageMember,
@@ -45,6 +36,10 @@ export function TeamEditor({
   basePath?: string;
 }) {
   const [editing, setEditing] = useState<Membership | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [addMethod, setAddMethod] = useState<"existing" | "invite">(
+    actorRole === "platform" ? "existing" : "invite",
+  );
   const [draft, setDraft] = useState<MembershipDraft>(emptyDraft);
   const [inviteDraft, setInviteDraft] = useState<MembershipDraft>(emptyDraft);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -64,6 +59,7 @@ export function TeamEditor({
   ];
   const base = basePath ?? `/organizations/${team.organization.id}`;
   const edit = (member: Membership) => {
+    setAdding(false);
     setEditing(member);
     setDraft({
       role: member.role,
@@ -104,15 +100,24 @@ export function TeamEditor({
   return (
     <>
       <Card className="custom-card">
-        <Card.Header>
+        <Card.Header className="d-flex justify-content-between align-items-center gap-3">
           <Card.Title>{team.organization.name} · Team</Card.Title>
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditing(null);
+              setAdding(true);
+            }}
+          >
+            Add person
+          </Button>
         </Card.Header>
         <Card.Body>
           <p className="text-muted">
-            Approved reporting:{" "}
+            Available reports:{" "}
             {modules.length
               ? modules.map(moduleName).join(", ")
-              : "No modules approved yet"}
+              : "No reports enabled for this brand yet"}
             .
           </p>
           <Table responsive hover>
@@ -120,7 +125,7 @@ export function TeamEditor({
               <tr>
                 <th>Person</th>
                 <th>Role</th>
-                <th>Membership</th>
+                <th>Status</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -182,225 +187,243 @@ export function TeamEditor({
           )}
         </Card.Body>
       </Card>
-      <Row>
-        <Col xl={6}>
-          {editing && (
-            <Card className="custom-card">
-              <Card.Header>
-                <Card.Title>Edit {editing.email}</Card.Title>
-              </Card.Header>
-              <Card.Body>
-                <ScopeFields
-                  draft={draft}
-                  onChange={setDraft}
-                  roles={roles}
-                  stores={team.stores}
-                  modules={modules}
-                />
-                <Form.Label>Membership status</Form.Label>
-                <Form.Select
-                  className="mb-3"
-                  value={draft.status}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      status: event.target.value as MembershipDraft["status"],
-                    })
-                  }
-                >
-                  <option value="active">Active</option>
-                  <option value="suspended">Suspended</option>
-                  <option value="revoked">Removed</option>
-                </Form.Select>
-                <Button
-                  onClick={() =>
-                    review({
-                      title: "Review member access",
-                      summary: [
-                        editing.email,
-                        ...scopeSummary(draft, team.stores),
-                        `Membership: ${draft.status}`,
-                      ],
-                      path: `${base}/members/${editing.id}`,
-                      method: "PUT",
-                      body: {
-                        ...membershipBody(draft),
-                        expectedRevision: Number(editing.revision),
-                      },
-                    })
-                  }
-                >
-                  Review changes
-                </Button>
-                <Button variant="link" onClick={() => setEditing(null)}>
-                  Cancel editing
-                </Button>
-              </Card.Body>
-            </Card>
-          )}
-          {actorRole === "platform" && (
-            <Card className="custom-card">
-              <Card.Header>
-                <Card.Title>Add an existing account</Card.Title>
-              </Card.Header>
-              <Card.Body>
-                <Form.Label htmlFor="team-add-person">Person</Form.Label>
-                <Form.Select
-                  id="team-add-person"
-                  className="mb-3"
-                  value={existingUser}
-                  onChange={(event) => setExistingUser(event.target.value)}
-                >
-                  <option value="">Choose a person</option>
-                  {users
-                    .filter(
-                      (user) =>
-                        user.is_active &&
-                        user.authorization_version === 2 &&
-                        !team.members.some(
-                          (member) =>
-                            String(member.user_id) === String(user.id),
-                        ),
-                    )
-                    .map((user) => (
-                      <option key={user.id} value={user.id}>
-                        {user.email}
-                      </option>
-                    ))}
-                </Form.Select>
-                <ScopeFields
-                  draft={inviteDraft}
-                  onChange={setInviteDraft}
-                  roles={roles}
-                  stores={team.stores}
-                  modules={modules}
-                />
-                <Button
-                  disabled={!existingUser}
-                  onClick={() =>
-                    review({
-                      title: "Review new membership",
-                      summary: [
-                        users.find((user) => String(user.id) === existingUser)
-                          ?.email ?? "Selected person",
-                        ...scopeSummary(inviteDraft, team.stores),
-                      ],
-                      path: `${base}/members`,
-                      method: "POST",
-                      body: {
-                        ...membershipBody(inviteDraft),
-                        userId: Number(existingUser),
-                        expectedRevision: Number(team.organization.revision),
-                      },
-                    })
-                  }
-                >
-                  Review membership
-                </Button>
-              </Card.Body>
-            </Card>
-          )}
-        </Col>
-        <Col xl={6}>
-          <Card className="custom-card">
-            <Card.Header>
-              <Card.Title>Invite a person</Card.Title>
-            </Card.Header>
-            <Card.Body>
-              <Form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  requestInvite();
-                }}
+      {editing && (
+        <Card className="custom-card">
+          <Card.Header>
+            <Card.Title>Edit {editing.email}</Card.Title>
+          </Card.Header>
+          <Card.Body>
+            <ScopeFields
+              draft={draft}
+              onChange={setDraft}
+              roles={roles}
+              stores={team.stores}
+              modules={modules}
+            />
+            <details className="mb-3">
+              <summary>Access status</summary>
+              <Form.Label className="mt-3" htmlFor="member-status">
+                Status
+              </Form.Label>
+              <Form.Select
+                id="member-status"
+                aria-label="Membership status"
+                value={draft.status}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    status: event.target.value as MembershipDraft["status"],
+                  })
+                }
               >
-                <Form.Label htmlFor="team-invite-email">Email</Form.Label>
-                <Form.Control
-                  id="team-invite-email"
-                  className="mb-3"
-                  type="email"
-                  required
-                  maxLength={254}
-                  value={inviteEmail}
-                  onChange={(event) => setInviteEmail(event.target.value)}
-                />
-                <ScopeFields
-                  draft={inviteDraft}
-                  onChange={setInviteDraft}
-                  roles={roles}
-                  stores={team.stores}
-                  modules={modules}
-                />
-                <Button type="submit" disabled={!inviteEmail.trim()}>
-                  Review invitation
-                </Button>
-              </Form>
-              <p className="text-muted small mt-3">
-                Invitations expire after seven days. You can copy a link after
-                creating one.
+                <option value="active">Active</option>
+                <option value="suspended">Suspended</option>
+                <option value="revoked">Removed</option>
+              </Form.Select>
+            </details>
+            <Button
+              onClick={() =>
+                review({
+                  title: "Review member access",
+                  summary: [
+                    editing.email,
+                    ...scopeSummary(draft, team.stores),
+                    `Status: ${draft.status}`,
+                  ],
+                  path: `${base}/members/${editing.id}`,
+                  method: "PUT",
+                  body: {
+                    ...membershipBody(draft),
+                    expectedRevision: Number(editing.revision),
+                  },
+                })
+              }
+            >
+              Save changes
+            </Button>
+            <Button variant="link" onClick={() => setEditing(null)}>
+              Cancel editing
+            </Button>
+          </Card.Body>
+        </Card>
+      )}
+      {adding && (
+        <Card className="custom-card">
+          <Card.Header>
+            <Card.Title>Add a person</Card.Title>
+          </Card.Header>
+          <Card.Body>
+            <Form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (addMethod === "invite") {
+                  requestInvite();
+                  return;
+                }
+                review({
+                  title: "Review new membership",
+                  summary: [
+                    users.find((user) => String(user.id) === existingUser)
+                      ?.email ?? "Selected person",
+                    team.organization.name,
+                    ...scopeSummary(inviteDraft, team.stores),
+                  ],
+                  path: `${base}/members`,
+                  method: "POST",
+                  body: {
+                    ...membershipBody(inviteDraft),
+                    userId: Number(existingUser),
+                    expectedRevision: Number(team.organization.revision),
+                  },
+                });
+              }}
+            >
+              {actorRole === "platform" && (
+                <Form.Group className="mb-3" controlId="team-add-method">
+                  <Form.Label>Add person by</Form.Label>
+                  <Form.Select
+                    value={addMethod}
+                    onChange={(event) =>
+                      setAddMethod(event.target.value as "existing" | "invite")
+                    }
+                  >
+                    <option value="existing">Existing account</option>
+                    <option value="invite">Invite by email</option>
+                  </Form.Select>
+                </Form.Group>
+              )}
+              {addMethod === "existing" ? (
+                <Form.Group className="mb-3" controlId="team-add-person">
+                  <Form.Label>Person</Form.Label>
+                  <Form.Select
+                    value={existingUser}
+                    required
+                    onChange={(event) => setExistingUser(event.target.value)}
+                  >
+                    <option value="">Choose a person</option>
+                    {users
+                      .filter(
+                        (user) =>
+                          user.is_active &&
+                          user.authorization_version === 2 &&
+                          !team.members.some(
+                            (member) =>
+                              String(member.user_id) === String(user.id),
+                          ),
+                      )
+                      .map((user) => (
+                        <option key={user.id} value={user.id}>
+                          {user.email}
+                        </option>
+                      ))}
+                  </Form.Select>
+                </Form.Group>
+              ) : (
+                <Form.Group className="mb-3" controlId="team-invite-email">
+                  <Form.Label>Email</Form.Label>
+                  <Form.Control
+                    type="email"
+                    required
+                    maxLength={254}
+                    value={inviteEmail}
+                    onChange={(event) => setInviteEmail(event.target.value)}
+                  />
+                </Form.Group>
+              )}
+              <ScopeFields
+                draft={inviteDraft}
+                onChange={setInviteDraft}
+                roles={roles}
+                stores={team.stores}
+                modules={modules}
+              />
+              <Button
+                type="submit"
+                disabled={
+                  addMethod === "existing" ? !existingUser : !inviteEmail.trim()
+                }
+              >
+                {addMethod === "existing" ? "Add person" : "Create invitation"}
+              </Button>
+              <Button variant="link" onClick={() => setAdding(false)}>
+                Cancel
+              </Button>
+            </Form>
+            {addMethod === "invite" && (
+              <p className="text-muted small mt-3 mb-0">
+                You’ll get an invitation link to share. It expires in seven
+                days.
               </p>
-            </Card.Body>
-          </Card>
-        </Col>
-      </Row>
+            )}
+          </Card.Body>
+        </Card>
+      )}
       <Card className="custom-card">
-        <Card.Header>
-          <Card.Title>Invitations</Card.Title>
-        </Card.Header>
         <Card.Body>
-          <Table responsive>
-            <thead>
-              <tr>
-                <th>Email</th>
-                <th>Role</th>
-                <th>Status</th>
-                <th>Expires</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {team.invitations.map((invite) => (
-                <tr key={invite.id}>
-                  <td>{invite.email}</td>
-                  <td>
-                    {invite.target_role
-                      ? roleName(invite.target_role)
-                      : "Staff"}
-                  </td>
-                  <td>{invite.status}</td>
-                  <td>{new Date(invite.expires_at).toLocaleDateString()}</td>
-                  <td>
-                    {invite.status === "pending" &&
-                      invite.target_role &&
-                      canManageMember(actorRole, invite.target_role) && (
-                        <Button
-                          variant="outline-danger"
-                          size="sm"
-                          onClick={() =>
-                            review({
-                              title: "Cancel invitation",
-                              summary: [
-                                invite.email,
-                                "This invitation link will stop working.",
-                              ],
-                              path: `/invitations/${invite.id}/revoke`,
-                              method: "POST",
-                              body: {
-                                expectedRevision: Number(invite.revision),
-                              },
-                            })
-                          }
-                        >
-                          Cancel
-                        </Button>
-                      )}
-                  </td>
+          <details>
+            <summary className="fw-semibold">
+              Invitations ·{" "}
+              {
+                team.invitations.filter((invite) => invite.status === "pending")
+                  .length
+              }{" "}
+              pending
+            </summary>
+            <Table responsive className="mt-3">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>Expires</th>
+                  <th />
                 </tr>
-              ))}
-            </tbody>
-          </Table>
-          {!team.invitations.length && (
-            <Alert variant="light">No invitations yet.</Alert>
-          )}
+              </thead>
+              <tbody>
+                {team.invitations.map((invite) => (
+                  <tr key={invite.id}>
+                    <td>{invite.email}</td>
+                    <td>
+                      {invite.target_role
+                        ? roleName(invite.target_role)
+                        : "Staff"}
+                    </td>
+                    <td>{invite.status}</td>
+                    <td>{new Date(invite.expires_at).toLocaleDateString()}</td>
+                    <td>
+                      {invite.status === "pending" &&
+                        invite.target_role &&
+                        canManageMember(actorRole, invite.target_role) && (
+                          <Button
+                            variant="outline-danger"
+                            size="sm"
+                            onClick={() =>
+                              review({
+                                title: "Cancel invitation",
+                                summary: [
+                                  invite.email,
+                                  "This invitation link will stop working.",
+                                ],
+                                path: `/invitations/${invite.id}/revoke`,
+                                method: "POST",
+                                body: {
+                                  expectedRevision: Number(invite.revision),
+                                },
+                              })
+                            }
+                          >
+                            Cancel
+                          </Button>
+                        )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+            {!team.invitations.length && (
+              <Alert variant="light">No invitations yet.</Alert>
+            )}
+          </details>
         </Card.Body>
       </Card>
     </>

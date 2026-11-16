@@ -42,7 +42,7 @@ function source(sameModule = false): AccessSnapshot {
         index === 0 || sameModule ? "daily-sales" : "weekly-sales",
       ],
     })),
-    organizationModuleApprovals: base.organizationModuleApprovals,
+    brandModuleApprovals: base.brandModuleApprovals,
   });
 }
 function account(s = source()): ResolvedAccessContext {

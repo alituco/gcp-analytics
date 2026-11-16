@@ -86,9 +86,9 @@ const loaded = (): LoadedAccess => ({
         revision: 1,
       },
     ],
-    organizationModuleApprovals: [
+    brandModulesRevision: 1,
+    brandModuleApprovals: [
       {
-        organizationId: org,
         brandKey: "rusty_taco",
         moduleId: "daily-sales",
         enabled: true,

@@ -120,6 +120,9 @@ for (const fixture of [
       await expect(
         adminRow.getByRole("button", { name: "Edit access" }),
       ).toHaveCount(fixture.name === "owner" ? 1 : 0);
+      await page
+        .getByRole("button", { name: "Add person", exact: true })
+        .click();
       const invite = page
         .locator(".card")
         .filter({ has: page.locator("#team-invite-email") });
@@ -175,7 +178,11 @@ test("platform forms show a review before mutation and preserve the selected tab
     .selectOption({ label: email("elizabeth") });
   const existingStaff = page
     .locator(".card")
-    .filter({ has: page.getByText("Staff reporting access", { exact: true }) });
+    .filter({ has: page.getByText("Corporate reporting", { exact: true }) });
+  await existingStaff
+    .locator("summary")
+    .filter({ hasText: /Edit corporate reports/ })
+    .click();
   await expect(
     existingStaff.getByLabel("Daily Sales", { exact: true }),
   ).toBeChecked();
@@ -184,20 +191,29 @@ test("platform forms show a review before mutation and preserve the selected tab
     .evaluateAll((inputs) => inputs.map((input) => input.id));
   expect(checkboxIds.length).toBeGreaterThan(10);
   expect(new Set(checkboxIds).size).toBe(checkboxIds.length);
+  await page.getByRole("button", { name: "Invite staff", exact: true }).click();
   await page.locator("#staff-invite-email").fill(email("draft-staff"));
   const card = page
     .locator(".card")
     .filter({ has: page.locator("#staff-invite-email") });
+  await card
+    .locator("summary")
+    .filter({ hasText: "Advanced profile settings" })
+    .click();
   await card
     .getByRole("combobox", { name: "Access profile", exact: true })
     .selectOption("custom_staff");
   await card.getByLabel("Synthetic Dunn", { exact: true }).check();
   await card.getByLabel("Daily Sales", { exact: true }).check();
   await card
+    .locator("summary")
+    .filter({ hasText: "Optional DBAC access" })
+    .click();
+  await card
     .getByRole("combobox", { name: "Optional DBAC access", exact: true })
     .selectOption("manage");
   await card
-    .getByRole("button", { name: "Review invitation", exact: true })
+    .getByRole("button", { name: "Create invitation", exact: true })
     .click();
   const modal = page.getByRole("dialog");
   await expect(
@@ -242,9 +258,7 @@ test("access administration remains readable at compact desktop and mobile width
   await login(page, "platform", "Platform administration");
   const heading = page.getByRole("heading", { name: "Access administration" });
   await expect(heading).toBeVisible();
-  await expect(
-    page.getByLabel("Manage a person", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByLabel("Franchisee", { exact: true })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const measure = () =>
     page.evaluate(() => {
@@ -253,7 +267,7 @@ test("access administration remains readable at compact desktop and mobile width
         .querySelector(".app-sidebar")!
         .getBoundingClientRect();
       const card = document
-        .querySelector(".custom-card")!
+        .querySelector(".tab-pane.active .custom-card")!
         .getBoundingClientRect();
       return {
         headingLeft: heading.left,
@@ -290,6 +304,8 @@ test("access administration remains readable at compact desktop and mobile width
   expect(afterCapture.cardLeft).toBeGreaterThanOrEqual(
     afterCapture.sidebarRight,
   );
+  await page.getByRole("tab", { name: "People", exact: true }).click();
+  await page.getByRole("button", { name: "Invite staff", exact: true }).click();
   await page.locator("#staff-invite-email").scrollIntoViewIfNeeded();
   await page.screenshot({
     path: info.outputPath("platform-1280-form.png"),
@@ -366,6 +382,7 @@ test("owner creates a scoped invitation, keeps the one-time link after refresh, 
   await login(page, "owner", valley);
   await page.goto("/app/team");
   const inviteEmail = email(`browser-viewer-${Date.now()}`);
+  await page.getByRole("button", { name: "Add person", exact: true }).click();
   await page.locator("#team-invite-email").fill(inviteEmail);
   const invite = page
     .locator(".card")
@@ -375,7 +392,7 @@ test("owner creates a scoped invitation, keeps the one-time link after refresh, 
     .check();
   await invite.getByLabel("Daily Sales", { exact: true }).check();
   await invite
-    .getByRole("button", { name: "Review invitation", exact: true })
+    .getByRole("button", { name: "Create invitation", exact: true })
     .click();
   const modal = page.getByRole("dialog");
   await expect(modal.getByText(inviteEmail, { exact: true })).toBeVisible();
@@ -418,6 +435,10 @@ test("owner creates a scoped invitation, keeps the one-time link after refresh, 
     mask: [linkField],
   });
   await page.getByRole("button", { name: "Dismiss link", exact: true }).click();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^Invitations/ })
+    .click();
   const row = page.getByRole("row").filter({ hasText: inviteEmail });
   await row.getByRole("button", { name: "Cancel", exact: true }).click();
   await modal

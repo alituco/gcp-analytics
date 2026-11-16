@@ -17,6 +17,8 @@ const ACCESS_TABLES = [
   "membership_store_selections",
   "membership_module_selections",
   "organization_module_approvals",
+  "brand_module_settings",
+  "brand_module_approvals",
   "staff_access_profiles",
   "staff_brand_selections",
   "staff_module_grants",
@@ -419,6 +421,22 @@ function validateBefore(manifest: BackfillManifest, state: BackfillSnapshot) {
   const businesses = manifest.groups.filter(
     (g) => g.classification === "business",
   );
+  // Historical manifests may describe previous franchisee approvals, but a
+  // backfill must never publish a module globally. Configure brand availability
+  // explicitly first; the reviewed source snapshot fences concurrent changes.
+  for (const group of businesses) {
+    for (const approval of group.approvals) {
+      if (
+        !state.accessState.brand_module_approvals.some(
+          (row) =>
+            row.enabled === true &&
+            row.brand_key === approval.brandKey &&
+            row.module_id === approval.moduleId,
+        )
+      )
+        deny("BRAND_MODULE_NOT_ENABLED");
+    }
+  }
   for (const ownership of manifest.ownership) {
     const store = state.stores.find((s) => s.storeId === ownership.storeId);
     if (

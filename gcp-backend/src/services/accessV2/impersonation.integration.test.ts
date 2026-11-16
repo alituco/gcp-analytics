@@ -81,8 +81,7 @@ describe(
         [store, organization],
       );
       await db.query(
-        "INSERT INTO organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,'rusty_taco','daily-sales',true)",
-        [organization],
+        "INSERT INTO public.brand_module_approvals(brand_key,module_id,enabled) VALUES('rusty_taco','daily-sales',true) ON CONFLICT(brand_key,module_id) DO UPDATE SET enabled=true",
       );
       actor = await user(true);
       viewer = await user();

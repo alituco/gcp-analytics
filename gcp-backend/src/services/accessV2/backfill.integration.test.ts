@@ -118,6 +118,9 @@ async function fixture(
       "INSERT INTO cognito_migration_accounts(user_id,issuer,email,password_hash_fingerprint) SELECT id,$2,email,encode(sha256(convert_to(password_hash,'UTF8')),'hex') FROM users WHERE id=$1",
       [ids[2], target.cognitoIssuer],
     );
+    await db.query(
+      "INSERT INTO public.brand_module_approvals(brand_key,module_id,enabled) VALUES('rusty_taco','daily-sales',true)",
+    );
     const state = await inspectBackfill(db, target);
     const org = randomUUID();
     const manifest = parseBackfillManifest({
@@ -221,6 +224,14 @@ test(
       );
       assert.equal(result.status, "applied");
       const after = await inspectBackfill(db, target);
+      assert.deepEqual(
+        after.accessState.brand_module_approvals,
+        before.accessState.brand_module_approvals,
+      );
+      assert.deepEqual(
+        after.accessState.brand_module_settings,
+        before.accessState.brand_module_settings,
+      );
       assert.deepEqual(
         after.accounts.map((a) => a.sourceFactsHash),
         before.accounts.map((a) => a.sourceFactsHash),

@@ -54,20 +54,14 @@ export function snapshot(
         revision: 1,
       },
     ],
-    organizationModuleApprovals: [ORGANIZATION_A, ORGANIZATION_B].flatMap(
-      (organizationId) =>
-        [
-          "daily-sales",
-          "weekly-sales",
-          "hourly-sales",
-          "dunn-hot-cold-analysis",
-        ].map((moduleId) => ({
-          organizationId,
-          moduleId,
-          brandKey: "rusty_taco",
-          enabled: true,
-          revision: 1,
-        })),
+    brandModulesRevision: 1,
+    brandModuleApprovals: ["daily-sales", "weekly-sales", "hourly-sales"].map(
+      (moduleId) => ({
+        moduleId,
+        brandKey: "rusty_taco",
+        enabled: true,
+        revision: 1,
+      }),
     ),
     staffProfiles: [
       {

@@ -79,8 +79,7 @@ async function seed(db: Pool) {
     [storeA, orgA, storeB, orgB],
   );
   await db.query(
-    "INSERT INTO public.organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,'rusty_taco','daily-sales',true),($2,'rusty_taco','daily-sales',true)",
-    [orgA, orgB],
+    "INSERT INTO public.brand_module_approvals(brand_key,module_id,enabled) VALUES('rusty_taco','daily-sales',true)",
   );
   const members = (
     await db.query(
@@ -906,8 +905,7 @@ describe(
             ),
           );
           await client.query(
-            "UPDATE public.organization_module_approvals SET enabled=false WHERE organization_id=$1",
-            [f.orgA],
+            "UPDATE public.brand_module_approvals SET enabled=false WHERE brand_key='rusty_taco' AND module_id='daily-sales'",
           );
           await forbidden(
             validateMembershipScopeWithClient(client, f.orgA, {

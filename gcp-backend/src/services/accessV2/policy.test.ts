@@ -201,9 +201,9 @@ test("ambiguous and contradictory authorization rows fail closed", () => {
     { memberships: [...source.memberships, source.memberships[0]] },
     { organizations: [...source.organizations, source.organizations[0]] },
     {
-      organizationModuleApprovals: [
-        ...source.organizationModuleApprovals,
-        source.organizationModuleApprovals[0],
+      brandModuleApprovals: [
+        ...source.brandModuleApprovals,
+        source.brandModuleApprovals[0],
       ],
     },
     {
@@ -240,10 +240,9 @@ test("only four franchisee modules are eligible, even when rows approve a corpor
     "weekly-sales",
   ]);
   const owner = organizationContext("owner", {
-    organizationModuleApprovals: [
-      ...snapshot().organizationModuleApprovals,
+    brandModuleApprovals: [
+      ...snapshot().brandModuleApprovals,
       {
-        organizationId: ORGANIZATION_A,
         moduleId: "data-validation",
         brandKey: "rusty_taco",
         enabled: true,
@@ -262,10 +261,10 @@ test("only four franchisee modules are eligible, even when rows approve a corpor
   );
 });
 
-test("business approval and brand readiness are independent ceilings", () => {
+test("brand-wide approval and module readiness are independent ceilings", () => {
   assert.equal(
     authorizeModuleOperation(
-      organizationContext("owner", { organizationModuleApprovals: [] }),
+      organizationContext("owner", { brandModuleApprovals: [] }),
       daily,
     ).ok,
     false,
@@ -273,9 +272,10 @@ test("business approval and brand readiness are independent ceilings", () => {
   assert.equal(
     authorizeModuleOperation(
       organizationContext("owner", {
-        organizationModuleApprovals: snapshot().organizationModuleApprovals.map(
-          (a) => ({ ...a, enabled: false }),
-        ),
+        brandModuleApprovals: snapshot().brandModuleApprovals.map((a) => ({
+          ...a,
+          enabled: false,
+        })),
       }),
       daily,
     ).ok,
@@ -289,9 +289,8 @@ test("business approval and brand readiness are independent ceilings", () => {
     { ok: false, reason: "module_unavailable" },
   );
   const dunn = organizationContext("admin", {
-    organizationModuleApprovals: [
+    brandModuleApprovals: [
       {
-        organizationId: ORGANIZATION_A,
         moduleId: "dunn-hot-cold-analysis",
         brandKey: "dunn_brothers",
         enabled: true,

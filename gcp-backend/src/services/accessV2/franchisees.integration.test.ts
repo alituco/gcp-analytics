@@ -129,10 +129,22 @@ describe(
     const approvals = [
       { brandKey: "rusty_taco", moduleId: "daily-sales", enabled: true },
     ];
-    const moduleWrite = (id: number, revision = 0) =>
+    const brandRevision = async () =>
+      Number(
+        (
+          await db.query(
+            "SELECT revision FROM public.brand_module_settings WHERE singleton=true",
+          )
+        ).rows[0].revision,
+      );
+    const moduleWrite = async (expectedRevision?: number) =>
       request(
-        `/access/admin/franchisees/${id}/modules`,
-        { approvals, expectedRevision: revision, reason },
+        "/access/admin/brand-modules",
+        {
+          approvals,
+          expectedRevision: expectedRevision ?? (await brandRevision()),
+          reason,
+        },
         "PUT",
       );
     async function bridge(id: number) {
@@ -167,7 +179,11 @@ describe(
       assert.equal(result.status, 200, JSON.stringify(result.body));
       return id;
     }
-    async function scope(userId: number) {
+    async function scope(
+      userId: number,
+      moduleId = "daily-sales",
+      brandKey = "rusty_taco",
+    ) {
       const loaded = await new AccessRepository(db).load(userId);
       assert(loaded);
       const context = resolveAccessContext(loaded.snapshot, {
@@ -176,7 +192,7 @@ describe(
       assert(context.ok);
       return resolveStoreScope(
         context.value,
-        { moduleId: "daily-sales", action: "read", brandKey: "rusty_taco" },
+        { moduleId, action: "read", brandKey },
         loaded.stores,
       );
     }
@@ -236,15 +252,22 @@ describe(
         ),
         before,
       );
-      assert.equal((await moduleWrite(corporate.id)).status, 403);
-      assert.equal((await moduleWrite(inactive.id)).status, 403);
+      for (const id of [corporate.id, inactive.id]) {
+        const retired = await request(
+          `/access/admin/franchisees/${id}/modules`,
+          { approvals, expectedRevision: 0, reason },
+          "PUT",
+        );
+        assert.equal(retired.status, 400);
+        assert.equal(retired.body.error, "brand_modules_managed_globally");
+      }
       assert.equal(await bridge(corporate.id), undefined);
       assert.equal(await bridge(inactive.id), undefined);
     });
-    test("lazy creation is atomic, unique and never automatically creates people or grants", async () => {
+    test("brand approvals are atomic and do not create franchisee settings, people or ownership", async () => {
       const f = await source();
       const invalid = await request(
-        `/access/admin/franchisees/${f.id}/modules`,
+        "/access/admin/brand-modules",
         {
           approvals: [
             {
@@ -253,25 +276,25 @@ describe(
               enabled: true,
             },
           ],
-          expectedRevision: 0,
+          expectedRevision: await brandRevision(),
           reason,
         },
         "PUT",
       );
       assert.equal(invalid.status, 403);
       assert.equal(await bridge(f.id), undefined);
-      const results = await Promise.all([moduleWrite(f.id), moduleWrite(f.id)]);
+      const revision = await brandRevision();
+      const results = await Promise.all([
+        moduleWrite(revision),
+        moduleWrite(revision),
+      ]);
       assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
-      const saved = await bridge(f.id);
-      assert(saved);
-      assert.equal(saved.name, f.name);
-      assert.equal(saved.is_active, true);
+      assert.equal(await bridge(f.id), undefined);
       assert.equal(
         Number(
           (
             await db.query(
-              "SELECT count(*)::int count FROM access_organizations WHERE legacy_franchisee_id=$1",
-              [f.id],
+              "SELECT count(*) FROM public.brand_module_approvals WHERE enabled AND brand_key='rusty_taco' AND module_id='daily-sales'",
             )
           ).rows[0].count,
         ),
@@ -281,29 +304,7 @@ describe(
         Number(
           (
             await db.query(
-              "SELECT count(*)::int count FROM organization_memberships WHERE organization_id=$1",
-              [saved.id],
-            )
-          ).rows[0].count,
-        ),
-        0,
-      );
-      assert.equal(
-        Number(
-          (
-            await db.query(
-              "SELECT count(*)::int count FROM organization_module_approvals WHERE organization_id=$1",
-              [saved.id],
-            )
-          ).rows[0].count,
-        ),
-        1,
-      );
-      assert.equal(
-        Number(
-          (
-            await db.query(
-              "SELECT count(*)::int count FROM store_ownership_periods WHERE store_id=$1",
+              "SELECT count(*) FROM store_ownership_periods WHERE store_id=$1",
               [f.store],
             )
           ).rows[0].count,
@@ -311,9 +312,103 @@ describe(
         0,
       );
     });
+    test("one brand approval reaches every franchisee and future store without widening viewer or brand scopes", async () => {
+      const a = await source(),
+        b = await source();
+      await moduleWrite();
+      const ownerA = await member(a.id, "owner"),
+        ownerB = await member(b.id, "owner"),
+        viewerA = await member(a.id, "viewer", [a.store!]);
+      const before = await scope(ownerA);
+      assert(before.ok);
+      assert.deepEqual(
+        before.value.windows.map((w) => w.storeId),
+        [a.store],
+      );
+      const added = await addStore(b.id);
+      const future = await source(),
+        futureOwner = await member(future.id, "owner");
+      for (const [id, stores] of [
+        [ownerB, [b.store, added]],
+        [futureOwner, [future.store]],
+      ] as const) {
+        const allowed = await scope(id);
+        assert(allowed.ok);
+        assert.deepEqual(
+          allowed.value.windows.map((w) => w.storeId),
+          stores,
+        );
+      }
+      assert.equal(
+        Number(
+          (
+            await db.query(
+              "SELECT count(*) FROM public.organization_module_approvals",
+            )
+          ).rows[0].count,
+        ),
+        0,
+      );
+      const weekly = await request(
+        "/access/admin/brand-modules",
+        {
+          expectedRevision: await brandRevision(),
+          reason,
+          approvals: [
+            ...approvals,
+            { brandKey: "rusty_taco", moduleId: "weekly-sales", enabled: true },
+          ],
+        },
+        "PUT",
+      );
+      assert.equal(weekly.status, 200);
+      assert.equal((await scope(ownerA, "weekly-sales")).ok, true);
+      assert.equal((await scope(ownerB, "weekly-sales")).ok, true);
+      assert.equal((await scope(viewerA, "weekly-sales")).ok, false);
+      const stillSelected = await scope(viewerA);
+      assert(stillSelected.ok);
+      assert.deepEqual(
+        stillSelected.value.windows.map((w) => w.storeId),
+        [a.store],
+      );
+      assert.equal(
+        (await scope(ownerA, "daily-sales", "dunn_brothers")).ok,
+        false,
+      );
+      const after = await scope(ownerA);
+      assert(after.ok);
+      assert.notEqual(after.value.fingerprint, before.value.fingerprint);
+      const disabled = await request(
+        "/access/admin/brand-modules",
+        {
+          expectedRevision: await brandRevision(),
+          reason,
+          approvals: [
+            { brandKey: "rusty_taco", moduleId: "weekly-sales", enabled: true },
+          ],
+        },
+        "PUT",
+      );
+      assert.equal(disabled.status, 200);
+      const corporate = await user();
+      await db.query(
+        "INSERT INTO staff_access_profiles(user_id,profile_kind,brand_mode) VALUES($1,'corporate_viewer','all')",
+        [corporate],
+      );
+      await db.query(
+        "INSERT INTO staff_module_grants(profile_id,module_id,action) SELECT id,'daily-sales','read' FROM staff_access_profiles WHERE user_id=$1",
+        [corporate],
+      );
+      assert.equal((await scope(corporate)).ok, true);
+      assert.equal((await scope(admin)).ok, true);
+      for (const id of [ownerA, ownerB, futureOwner, viewerA])
+        assert.equal((await scope(id)).ok, false);
+      assert.equal((await scope(ownerA, "weekly-sales")).ok, true);
+      await moduleWrite();
+    });
     test("owner/admin get future assigned stores automatically while selected viewers remain selected", async () => {
       const f = await source();
-      assert.equal((await moduleWrite(f.id)).status, 200);
+      assert.equal((await moduleWrite()).status, 200);
       const owner = await member(f.id, "owner"),
         adminUser = await member(f.id, "admin"),
         viewer = await member(f.id, "viewer", [f.store!]);
@@ -351,7 +446,13 @@ describe(
         200,
       );
       const other = await source();
-      assert.equal((await moduleWrite(other.id)).status, 200);
+      const otherOwner = await member(other.id, "owner");
+      const otherScope = await scope(otherOwner);
+      assert(otherScope.ok);
+      assert.deepEqual(
+        otherScope.value.windows.map((w) => w.storeId),
+        [other.store],
+      );
       assert.equal(
         (
           await request(
@@ -366,10 +467,10 @@ describe(
       assert.equal(
         (
           await request(
-            `/access/admin/franchisees/${other.id}/modules`,
+            "/access/admin/brand-modules",
             {
               approvals,
-              expectedRevision: Number((await bridge(other.id)).revision),
+              expectedRevision: await brandRevision(),
               reason,
             },
             "PUT",
@@ -381,7 +482,8 @@ describe(
     });
     test("names and active source are authoritative, without undoing a suspended access profile", async () => {
       const f = await source();
-      await moduleWrite(f.id);
+      await moduleWrite();
+      await member(f.id, "owner");
       let settings = await bridge(f.id);
       assert.equal(
         (
@@ -437,10 +539,7 @@ describe(
       assert.equal(team.status, 200);
       assert.equal(team.body.organization.name, "Canonical renamed source");
       assert.equal(team.body.organization.is_active, false);
-      assert.equal(
-        (await moduleWrite(f.id, Number(settings.revision))).status,
-        403,
-      );
+      assert.equal((await moduleWrite()).status, 200);
       assert.equal((await bridge(f.id)).is_active, false);
       assert.equal(
         (
@@ -465,7 +564,7 @@ describe(
     test("dated transfer needs no initialization and never fabricates a former owner's acquisition date", async () => {
       const previous = await source(),
         next = await source(true, false);
-      await moduleWrite(previous.id);
+      await moduleWrite();
       const oldUser = await member(previous.id, "owner");
       const transfer = await request(
         `/access/admin/stores/${previous.store}/transfer`,
@@ -491,10 +590,6 @@ describe(
       assert.equal(periods[1].start_business_date, "2026-11-01");
       const target = await bridge(next.id);
       assert(target);
-      assert.equal(
-        (await moduleWrite(next.id, Number(target.revision))).status,
-        200,
-      );
       const newUser = await member(next.id, "owner");
       const newScope = await scope(newUser);
       assert(newScope.ok);
@@ -601,11 +696,11 @@ describe(
         current.id,
       );
     });
-    test("first explicit member or invitation writes initialize settings without approvals or implicit users", async () => {
+    test("first explicit member or invitation inherits brand modules without per-franchisee approvals or implicit users", async () => {
       const f = await source();
       const owner = await member(f.id, "owner");
       assert(await bridge(f.id));
-      assert.equal((await scope(owner)).ok, false);
+      assert.equal((await scope(owner)).ok, true);
       assert.equal(
         Number(
           (
@@ -695,8 +790,7 @@ describe(
     test("numeric aliases preserve owner/admin role ceilings and reject foreign membership targets", async () => {
       const a = await source(),
         b = await source();
-      await moduleWrite(a.id);
-      await moduleWrite(b.id);
+      await moduleWrite();
       const owner = await member(a.id, "owner"),
         manager = await member(a.id, "admin"),
         viewer = await member(b.id, "viewer", [b.store!]);

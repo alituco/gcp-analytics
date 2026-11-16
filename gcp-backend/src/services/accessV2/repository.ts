@@ -4,7 +4,7 @@ import type {
   AccessSnapshot,
   MembershipAccess,
   OrganizationAccess,
-  OrganizationModuleApproval,
+  BrandModuleApproval,
   StaffAccessProfile,
   StoreAccessRecord,
 } from "./types";
@@ -125,19 +125,22 @@ export class AccessRepository {
       };
     });
     const approvalRows = await db.query(
-      `SELECT a.* FROM public.organization_module_approvals a
-       JOIN public.organization_memberships m ON m.organization_id=a.organization_id
-       WHERE m.user_id=$1 ORDER BY a.organization_id,a.brand_key,a.module_id`,
-      [userId],
+      "SELECT * FROM public.brand_module_approvals ORDER BY brand_key,module_id",
     );
-    const organizationModuleApprovals: OrganizationModuleApproval[] =
-      approvalRows.rows.map((a) => ({
-        organizationId: a.organization_id,
+    const brandModuleApprovals: BrandModuleApproval[] = approvalRows.rows.map(
+      (a) => ({
         brandKey: a.brand_key,
         moduleId: a.module_id,
         enabled: a.enabled,
         revision: integer(a.revision),
-      }));
+      }),
+    );
+    const settings = await db.query(
+      "SELECT revision FROM public.brand_module_settings WHERE singleton",
+    );
+    if (settings.rowCount !== 1)
+      throw new Error("Missing brand module settings");
+    const brandModulesRevision = positive(settings.rows[0].revision);
     const staffRows = await db.query(
       `SELECT p.*,
               COALESCE((SELECT jsonb_agg(b.brand_key ORDER BY b.brand_key)
@@ -226,7 +229,8 @@ export class AccessRepository {
               },
         organizations,
         memberships,
-        organizationModuleApprovals,
+        brandModuleApprovals,
+        brandModulesRevision,
         staffProfiles,
         dbacGrant: row.dbac_level ?? null,
         dbacRevision:

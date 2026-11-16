@@ -72,8 +72,7 @@ describe(
         )
       ).rows[0].id;
       await db.query(
-        "INSERT INTO organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,'rusty_taco','daily-sales',true)",
-        [org],
+        "INSERT INTO public.brand_module_approvals(brand_key,module_id,enabled) VALUES('rusty_taco','daily-sales',true) ON CONFLICT(brand_key,module_id) DO UPDATE SET enabled=true",
       );
       await db.query(
         "INSERT INTO store_ownership_periods(store_id,organization_id,is_current,evidence) VALUES($1,$2,true,'Synthetic ownership fixture')",
@@ -202,8 +201,7 @@ describe(
     });
     test("removing a module or membership closes data immediately, without logging in again", async () => {
       await db.query(
-        "UPDATE organization_module_approvals SET enabled=false WHERE organization_id=$1",
-        [org],
+        "UPDATE public.brand_module_approvals SET enabled=false WHERE brand_key='rusty_taco' AND module_id='daily-sales'",
       );
       assert.equal(
         (await get("/api/stores?brand=rusty_taco", `organization:${org}`))
@@ -211,8 +209,7 @@ describe(
         403,
       );
       await db.query(
-        "UPDATE organization_module_approvals SET enabled=true WHERE organization_id=$1",
-        [org],
+        "UPDATE public.brand_module_approvals SET enabled=true WHERE brand_key='rusty_taco' AND module_id='daily-sales'",
       );
       await db.query(
         "UPDATE organization_memberships SET status='revoked' WHERE id=$1",

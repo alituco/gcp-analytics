@@ -1,4 +1,4 @@
-/** Publishing a module never grants it to an account. All IDs match the UI registry. */
+/** Readiness is a ceiling; franchisee brand settings and individual grants remain separate. All IDs match the UI registry. */
 export type ModuleAction =
   | "read"
   | "export"

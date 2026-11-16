@@ -36,6 +36,11 @@ accessManagementRoutes.get(
   ...guards,
   controller.overview,
 );
+accessManagementRoutes.put(
+  "/access/admin/brand-modules",
+  ...guards,
+  controller.mutate("brand-modules.set"),
+);
 accessManagementRoutes.get(
   "/access/franchisees/:franchiseeId/team",
   ...guards,
