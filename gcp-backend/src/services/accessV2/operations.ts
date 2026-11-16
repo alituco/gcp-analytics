@@ -372,6 +372,10 @@ for (const [method, path, action] of [
   bind(method, path, { kind: "identity", action });
 
 for (const [method, path] of [
+  ["GET", "/access/franchisees/:franchiseeId/team"],
+  ["PUT", "/access/franchisees/:franchiseeId/members/:membershipId"],
+  ["DELETE", "/access/franchisees/:franchiseeId/members/:membershipId"],
+  ["POST", "/access/franchisees/:franchiseeId/invitations"],
   ["GET", "/access/organizations/:organizationId/team"],
   ["PUT", "/access/organizations/:organizationId/members/:membershipId"],
   ["DELETE", "/access/organizations/:organizationId/members/:membershipId"],
@@ -380,6 +384,8 @@ for (const [method, path] of [
 ] as const)
   bind(method, path, { kind: "access-management" });
 for (const [method, path] of [
+  ["PUT", "/access/admin/franchisees/:franchiseeId/modules"],
+  ["POST", "/access/franchisees/:franchiseeId/members"],
   ["GET", "/access/admin/accounts"],
   ["POST", "/access/impersonation/start"],
   ["POST", "/access/impersonation/stop"],

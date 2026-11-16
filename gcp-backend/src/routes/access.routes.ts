@@ -36,6 +36,36 @@ accessManagementRoutes.get(
   ...guards,
   controller.overview,
 );
+accessManagementRoutes.get(
+  "/access/franchisees/:franchiseeId/team",
+  ...guards,
+  controller.franchiseeTeam,
+);
+accessManagementRoutes.put(
+  "/access/admin/franchisees/:franchiseeId/modules",
+  ...guards,
+  controller.mutate("modules.set"),
+);
+accessManagementRoutes.post(
+  "/access/franchisees/:franchiseeId/members",
+  ...guards,
+  controller.mutate("membership.create"),
+);
+accessManagementRoutes.put(
+  "/access/franchisees/:franchiseeId/members/:membershipId",
+  ...guards,
+  controller.mutate("membership.update"),
+);
+accessManagementRoutes.delete(
+  "/access/franchisees/:franchiseeId/members/:membershipId",
+  ...guards,
+  controller.mutate("membership.revoke"),
+);
+accessManagementRoutes.post(
+  "/access/franchisees/:franchiseeId/invitations",
+  ...guards,
+  controller.mutate("invitation.create"),
+);
 accessManagementRoutes.post(
   "/access/admin/invitations",
   ...guards,

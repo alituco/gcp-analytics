@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -15,12 +15,13 @@ import { managementRequest } from "./api";
 import { ChangeReview } from "./Controls";
 import { TeamEditor } from "./TeamEditor";
 import { StaffInvitationEditor, UserAccessEditor } from "./StaffEditor";
+import { FranchiseeSettings, StoreTransfers } from "./FranchiseeEditor";
 import {
-  BusinessSettings,
-  NewBusinessEditor,
-  OwnershipEditor,
-} from "./BusinessEditor";
-import type { Overview, Team } from "./model";
+  franchiseeStatus,
+  showFranchiseeInAccess,
+  type Overview,
+  type Team,
+} from "./model";
 
 export function AccessManagementPage() {
   const { checking, user } = useRequireAuth({ redirectIfNoBrand: false });
@@ -29,13 +30,17 @@ export function AccessManagementPage() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [selectedUser, setSelectedUser] = useState("");
   const [activeTab, setActiveTab] = useState("people");
-  const [selectedOrganization, setSelectedOrganization] = useState("");
+  const [selectedFranchisee, setSelectedFranchisee] = useState("");
   const [team, setTeam] = useState<Team | null>(null);
+  const [teamFranchiseeId, setTeamFranchiseeId] = useState("");
+  const loadVersion = useRef<symbol | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const load = useCallback(
     async (signal?: AbortSignal) => {
       if (!allowed || readAccessContext() !== context) return;
+      const version = Symbol("franchisee-load");
+      loadVersion.current = version;
       setLoading(true);
       setError("");
       try {
@@ -45,19 +50,20 @@ export function AccessManagementPage() {
           undefined,
           signal,
         );
-        const nextTeam = selectedOrganization
+        const nextTeam = selectedFranchisee
           ? await managementRequest<Team>(
-              `/organizations/${selectedOrganization}/team`,
+              `/franchisees/${selectedFranchisee}/team`,
               "GET",
               undefined,
               signal,
             )
           : null;
-        if (signal?.aborted) return;
+        if (signal?.aborted || version !== loadVersion.current) return;
         setOverview(next);
         setTeam(nextTeam);
+        setTeamFranchiseeId(selectedFranchisee);
       } catch (failure) {
-        if (signal?.aborted) return;
+        if (signal?.aborted || version !== loadVersion.current) return;
         setOverview(null);
         setTeam(null);
         const message =
@@ -67,17 +73,21 @@ export function AccessManagementPage() {
         setError(message);
         throw new Error(message);
       } finally {
-        if (!signal?.aborted) setLoading(false);
+        if (!signal?.aborted && version === loadVersion.current)
+          setLoading(false);
       }
     },
-    [allowed, selectedOrganization, context],
+    [allowed, selectedFranchisee, context],
   );
   useEffect(() => {
     setOverview(null);
     setTeam(null);
     const controller = new AbortController();
     void load(controller.signal).catch(() => {});
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      loadVersion.current = null;
+    };
   }, [load]);
   if (checking)
     return (
@@ -97,13 +107,16 @@ export function AccessManagementPage() {
   const profile = overview?.staffProfiles.find(
     (candidate) => String(candidate.user_id) === selectedUser,
   );
+  const franchisee = overview?.franchisees.find(
+    (candidate) => String(candidate.id) === selectedFranchisee,
+  );
   return (
     <div className="container-fluid py-4">
       <div className="d-flex justify-content-between align-items-center mb-3">
         <div>
           <h1 className="h3 mb-1">Access administration</h1>
           <p className="text-muted mb-0">
-            Manage people, businesses, reporting access and ownership history.
+            Manage people, franchisees, reporting access and store transfers.
           </p>
         </div>
         <Button
@@ -165,58 +178,74 @@ export function AccessManagementPage() {
                 )}
                 <StaffInvitationEditor overview={overview} review={review} />
               </Tab>
-              <Tab eventKey="businesses" title="Businesses">
+              <Tab eventKey="franchisees" title="Franchisees">
                 <Card className="custom-card">
                   <Card.Header>
-                    <Card.Title>Business access</Card.Title>
+                    <Card.Title>Franchisee access</Card.Title>
                   </Card.Header>
                   <Card.Body>
-                    <Form.Label htmlFor="access-business">Business</Form.Label>
+                    <Form.Label htmlFor="access-franchisee">
+                      Franchisee
+                    </Form.Label>
                     <Form.Select
-                      id="access-business"
-                      value={selectedOrganization}
+                      id="access-franchisee"
+                      value={selectedFranchisee}
                       onChange={(event) =>
-                        setSelectedOrganization(event.target.value)
+                        setSelectedFranchisee(event.target.value)
                       }
                     >
-                      <option value="">Choose a business</option>
-                      {overview.organizations.map((organization) => (
-                        <option key={organization.id} value={organization.id}>
-                          {organization.name}
-                          {organization.is_active ? "" : " · suspended"}
-                        </option>
-                      ))}
+                      <option value="">Choose a franchisee</option>
+                      {overview.franchisees
+                        .filter(showFranchiseeInAccess)
+                        .map((candidate) => (
+                          <option
+                            key={candidate.id}
+                            value={candidate.id}
+                            disabled={
+                              !candidate.isActive ||
+                              (!candidate.grantable &&
+                                candidate.unavailableReason !==
+                                  "access_suspended")
+                            }
+                          >
+                            {candidate.name} · {franchiseeStatus(candidate)}
+                          </option>
+                        ))}
                     </Form.Select>
                   </Card.Body>
                 </Card>
-                {team && (
-                  <>
-                    <BusinessSettings
-                      key={`${team.organization.id}:${team.organization.revision}`}
-                      team={team}
-                      overview={overview}
-                      review={review}
-                    />
-                    {team.organization.is_active ? (
-                      <TeamEditor
-                        key={`${team.organization.id}:${team.organization.revision}:${team.members.map((member) => `${member.id}-${member.revision}`).join(",")}`}
+                {team &&
+                  franchisee &&
+                  teamFranchiseeId === selectedFranchisee && (
+                    <>
+                      <FranchiseeSettings
+                        key={`${franchisee.id}:${team.organization.revision}`}
                         team={team}
-                        actorRole="platform"
+                        franchisee={franchisee}
+                        overview={overview}
                         review={review}
-                        users={overview.users}
                       />
-                    ) : (
-                      <Alert variant="warning">
-                        This business is suspended. Enable business access
-                        before changing its team.
-                      </Alert>
-                    )}
-                  </>
-                )}
-                <NewBusinessEditor review={review} />
+                      {franchisee.grantable && team.organization.is_active ? (
+                        <TeamEditor
+                          key={`${team.organization.id}:${team.organization.revision}:${team.members.map((member) => `${member.id}-${member.revision}`).join(",")}`}
+                          team={team}
+                          actorRole="platform"
+                          basePath={`/franchisees/${franchisee.id}`}
+                          review={review}
+                          users={overview.users}
+                        />
+                      ) : (
+                        <Alert variant="warning">
+                          {franchiseeStatus(franchisee)}. Team and report
+                          changes are unavailable while access is suspended or
+                          ownership is unconfirmed.
+                        </Alert>
+                      )}
+                    </>
+                  )}
               </Tab>
-              <Tab eventKey="ownership" title="Store ownership">
-                <OwnershipEditor
+              <Tab eventKey="transfers" title="Store transfers">
+                <StoreTransfers
                   key={overview.stores
                     .map((store) => `${store.id}-${store.ownership_revision}`)
                     .join(",")}
@@ -244,7 +273,7 @@ export function AccessManagementPage() {
                             <td>
                               {invite.target_kind === "staff"
                                 ? "Staff"
-                                : `Business ${invite.target_role}`}
+                                : `Franchisee ${invite.target_role}`}
                             </td>
                             <td>{invite.status}</td>
                             <td>
@@ -375,7 +404,7 @@ export function ManageTeamPage() {
   if (!allowed)
     return (
       <Alert variant="warning" className="m-4">
-        Team management is available only for businesses where you are an owner
+        Team management is available only for franchisees where you are an owner
         or admin.
       </Alert>
     );
@@ -385,7 +414,7 @@ export function ManageTeamPage() {
         <div>
           <h1 className="h3">Manage team</h1>
           <p className="text-muted">
-            Invite people and manage access within this business.
+            Invite people and manage access for this franchisee.
           </p>
         </div>
         <Button
@@ -397,8 +426,8 @@ export function ManageTeamPage() {
         </Button>
       </div>
       {organizations.length > 1 ? (
-        <Form.Group className="mb-3" controlId="team-business-selector">
-          <Form.Label>Business</Form.Label>
+        <Form.Group className="mb-3" controlId="team-franchisee-selector">
+          <Form.Label>Franchisee</Form.Label>
           <Form.Select
             value={organizationId ?? ""}
             onChange={(event) => setSelectedOrganization(event.target.value)}

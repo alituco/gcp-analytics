@@ -45,6 +45,9 @@ export async function prepareAccessPreview(
       "noaccess",
       "manager",
       "mixedbrands",
+      "ridgeall",
+      "ridgeselected",
+      "franchiseeplatform",
     ];
     const users: Record<string, number> = {};
     for (const name of names) {
@@ -59,8 +62,8 @@ export async function prepareAccessPreview(
       );
     }
     await db.query(
-      "INSERT INTO public.platform_admin_assignments(user_id,is_active) VALUES($1,true)",
-      [users.platform],
+      "INSERT INTO public.platform_admin_assignments(user_id,is_active) VALUES($1,true),($2,true)",
+      [users.platform, users.franchiseeplatform],
     );
     const legacy = (
       await db.query(
@@ -247,6 +250,53 @@ export async function prepareAccessPreview(
         [users[name], name === "corporate" ? "read" : "manage"],
       );
     }
+    // Existing source records without access metadata exercise the ordinary
+    // franchisee onboarding path. No ownership ledger or profile is pre-created
+    // for Ridge; the UI must discover its assigned store without a setup write.
+    const ridge = Number(
+      (
+        await db.query(
+          "INSERT INTO public.franchisees(name) VALUES('Preview Ridge Restaurants') RETURNING id",
+        )
+      ).rows[0].id,
+    );
+    const shared = Number(
+      (
+        await db.query(
+          "INSERT INTO public.franchisees(name) VALUES('Preview Shared Reports') RETURNING id",
+        )
+      ).rows[0].id,
+    );
+    const inactive = Number(
+      (
+        await db.query(
+          "INSERT INTO public.franchisees(name,is_active) VALUES('Preview Inactive Franchisee',false) RETURNING id",
+        )
+      ).rows[0].id,
+    );
+    await db.query(
+      "INSERT INTO public.franchisees(name) VALUES('Preview Transfer Destination')",
+    );
+    await db.query(
+      "INSERT INTO public.franchisee_store_access(franchisee_id,store_id) VALUES($1,$2)",
+      [shared, stores[0]],
+    );
+    await db.query(
+      `INSERT INTO public.stores(store_key,brand_key,display_name,owner_franchisee_id)
+      VALUES('9004','rusty_taco','Preview Ridge Central',$1),('9006','rusty_taco','Preview Inactive Store',$2)`,
+      [ridge, inactive],
+    );
+    await db.query(`INSERT INTO public.report_delivery_selected_stores(config_id,store_id_num)
+      SELECT id,9004 FROM public.report_delivery_configs WHERE brand_key='rusty_taco' AND report_key='plum_daily_sales'`);
+    const reviewed = (
+      await db.query(
+        "INSERT INTO public.franchisees(name) VALUES('Preview Reviewed Empty') RETURNING id",
+      )
+    ).rows[0].id;
+    await db.query(
+      "INSERT INTO public.access_organizations(name,legacy_franchisee_id) VALUES('Preview Reviewed Empty',$1)",
+      [reviewed],
+    );
     const directory = await mkdtemp("/tmp/gcp-access-preview-");
     await chmod(directory, 0o700);
     const filename = path.join(directory, "runtime.json");
@@ -285,7 +335,7 @@ if (require.main === module) {
   prepareAccessPreview()
     .then(({ filename }) => {
       process.stdout.write(
-        `Synthetic access preview ready: ${filename}\nFrontend: http://localhost:3040\nAccounts: platform, corporate, owner, admin, viewer, accountant, elizabeth, weeklyonly, noaccess, manager, mixedbrands @access-preview.example.invalid\nSynthetic password: ${ACCESS_PREVIEW_PASSWORD}\n`,
+        `Synthetic access preview ready: ${filename}\nFrontend: http://localhost:3040\nAccounts: platform, corporate, owner, admin, viewer, accountant, elizabeth, weeklyonly, noaccess, manager, mixedbrands, ridgeall, ridgeselected, franchiseeplatform @access-preview.example.invalid\nSynthetic password: ${ACCESS_PREVIEW_PASSWORD}\n`,
       );
     })
     .catch(() => {

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   canManageMember,
+  showFranchiseeInAccess,
+  franchiseeStatus,
+  type Franchisee,
   invitationFragmentUrl,
   membershipBody,
   scopeSummary,
@@ -33,11 +36,11 @@ test("all-current/future modes remove stale selections and explain their scope",
   assert.deepEqual(membershipBody(all).selectedModuleIds, []);
   assert.ok(
     scopeSummary(all, []).some((line) =>
-      line.includes("future eligible business stores"),
+      line.includes("future eligible franchisee stores"),
     ),
   );
 });
-test("role changes to admin preserve the agreed business-wide reporting policy", () => {
+test("role changes to admin preserve the agreed franchisee-wide reporting policy", () => {
   assert.deepEqual(membershipBody({ ...draft, role: "admin" }), {
     role: "admin",
     status: "active",
@@ -64,5 +67,54 @@ test("manual invitation URL carries the token only in the fragment", () => {
   assert.equal(url.hash, `#token=${"a".repeat(43)}`);
   assert.throws(() =>
     invitationFragmentUrl("https://dashboard.example", "bad?token=value"),
+  );
+});
+
+test("franchisee picker uses ownership evidence or reviewed profile, never names", () => {
+  const source: Franchisee = {
+    id: 1,
+    name: "GCP",
+    isActive: true,
+    organizationId: null,
+    grantable: false,
+    unavailableReason: "no_ownership_evidence",
+    currentStoreCount: 0,
+    historicalStoreCount: 0,
+  };
+  assert.equal(showFranchiseeInAccess(source), false);
+  assert.equal(
+    showFranchiseeInAccess({ ...source, name: "A franchisee-like name" }),
+    false,
+  );
+  assert.equal(
+    showFranchiseeInAccess({
+      ...source,
+      currentStoreCount: 1,
+      grantable: true,
+    }),
+    true,
+  );
+  assert.equal(
+    showFranchiseeInAccess({
+      ...source,
+      organizationId: "existing-reviewed-profile",
+    }),
+    true,
+  );
+  assert.equal(
+    showFranchiseeInAccess({ ...source, historicalStoreCount: 1 }),
+    true,
+  );
+  assert.equal(
+    franchiseeStatus({ ...source, isActive: false }),
+    "Inactive franchisee",
+  );
+  assert.equal(
+    franchiseeStatus({
+      ...source,
+      organizationId: "existing-reviewed-profile",
+      unavailableReason: "access_suspended",
+    }),
+    "Access suspended",
   );
 });

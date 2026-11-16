@@ -95,8 +95,8 @@ export function ScopeFields({
       </Form.Select>
       {draft.role !== "viewer" ? (
         <Alert variant="light">
-          Owners and admins can view all eligible business stores and approved
-          modules. Their team role does not allow editing business data.
+          Owners and admins can view all eligible franchisee stores and approved
+          modules. Their team role does not allow editing franchisee data.
         </Alert>
       ) : (
         <>
@@ -162,7 +162,7 @@ export function ScopeFields({
           )}
           <p className="text-muted small">
             An empty selection gives no access. Historical reporting follows the
-            business&apos;s ownership dates.
+            franchisee&apos;s ownership dates.
           </p>
         </>
       )}

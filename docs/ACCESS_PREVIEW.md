@@ -1,6 +1,6 @@
 # Synthetic access preview
 
-This preview uses a dedicated local PostgreSQL child database, eleven fictional
+This preview uses a dedicated local PostgreSQL child database, fourteen fictional
 accounts, and legacy password sign-in. It validates access management UI and
 authorization behavior; it does **not** validate Cognito, email delivery, MFA, or
 production data. No real credentials or environment files are loaded by the
@@ -8,19 +8,21 @@ backend scripts. The server binds only to loopback and starts no jobs.
 
 All accounts use the intentionally public fixture password `AccessPreview!2026`:
 
-| Email prefix at `access-preview.example.invalid` | Fixture access                                                 |
-| ------------------------------------------------ | -------------------------------------------------------------- |
-| `platform`                                       | Platform administration                                        |
-| `corporate`                                      | All current/future brands; independent DBAC read grant         |
-| `owner`                                          | Valley owner; Lake viewer                                      |
-| `admin`                                          | Valley business admin                                          |
-| `viewer`                                         | Valley Central store; Daily Sales only                         |
-| `accountant`                                     | Valley and Lake memberships with different report/store grants |
-| `elizabeth`                                      | Selected Dunn reporting modules; independent DBAC manage grant |
-| `weeklyonly`                                     | One Valley store; Weekly Sales only                            |
-| `noaccess`                                       | Active fenced account with no current grants                   |
-| `manager`                                        | Valley admin; Lake owner                                       |
-| `mixedbrands`                                    | Rusty Daily Sales and Dunn Weekly Sales, with separate stores  |
+| Email prefix at `access-preview.example.invalid` | Fixture access                                                                                 |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `platform`                                       | Platform administration                                                                        |
+| `corporate`                                      | All current/future brands; independent DBAC read grant                                         |
+| `owner`                                          | Valley owner; Lake viewer                                                                      |
+| `admin`                                          | Valley business admin                                                                          |
+| `viewer`                                         | Valley Central store; Daily Sales only                                                         |
+| `accountant`                                     | Valley and Lake memberships with different report/store grants                                 |
+| `elizabeth`                                      | Selected Dunn reporting modules; independent DBAC manage grant                                 |
+| `weeklyonly`                                     | One Valley store; Weekly Sales only                                                            |
+| `noaccess`                                       | Active fenced account with no current grants                                                   |
+| `manager`                                        | Valley admin; Lake owner                                                                       |
+| `mixedbrands`                                    | Rusty Daily Sales and Dunn Weekly Sales, with separate stores                                  |
+| `franchiseeplatform`                             | Separate Platform Admin for franchisee workflow tests; normal login rate limits remain enabled |
+| `ridgeall`, `ridgeselected`                      | Initially no grants; tests assign all-future versus selected-store access                      |
 
 The local PostgreSQL test service must run on `127.0.0.1:55439`, with a synthetic
 `access_test` role and an `access_v2_test` control database. No production clone is
@@ -127,7 +129,9 @@ this does not validate production financial totals.
 The Daily Sales picker also intersects those permissions with the Rusty report
 checklist. The controlled preview now includes its test store number `990001`
 in that checklist, with no recipients and both scheduling and manual sending
-disabled. The exact filtered request returns only the permitted store. The
+disabled. The franchisee preview also includes the other 36 Rusty catalog stores
+with active source owners, so existing-franchisee selectors can be reviewed.
+Normal account permissions still narrow every returned store list. The exact filtered request returns only the permitted store. The
 synthetic browser regression checks both that request and the rendered picker,
 including selection of its one assigned store.
 
@@ -197,3 +201,24 @@ Synthetic coverage includes legacy/v2 targets, owner actions, viewer denials,
 per-tab selection, actor/target revocation, malformed responses, private proxy
 delivery, and recovery when the stop request fails or stalls. These tests use
 the guarded local database and do not send real invitations or emails.
+
+## Franchisee access without a second setup
+
+Open **Access administration → Franchisees**, select an existing franchisee,
+approve its reporting modules, and add or invite an owner, admin, or viewer.
+The store list comes from existing franchisee assignments. There is no separate
+business creation, activation/linking wizard, or manual store initialization.
+The internal access settings are created with the first explicit grant when
+needed; browsing the list does not create accounts or permissions.
+
+New stores assigned to that franchisee automatically join the eligible roster.
+Owners/admins and viewers with **All current and future stores** receive them
+within approved modules. Selected-store viewers keep their explicit selection.
+Existing permissions, disabled access, user identities, and sessions remain
+unchanged by this simplification. Historical/unconfirmed ownership placeholders
+and old corporate visibility groups are not treated as franchisee ownership.
+
+Use **Store transfers** only for actual dated transfers or verified ownership
+history. Transfers can initialize internal franchisee settings when needed, but
+do not create user memberships or module grants. The buyer can see all store analytics history; a former owner can see
+only its verified ownership period. Unknown acquisition dates are not guessed.

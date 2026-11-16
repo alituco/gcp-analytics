@@ -18,6 +18,31 @@ export type Organization = {
   is_active: boolean;
   revision: string;
 };
+export type Franchisee = {
+  id: number;
+  name: string;
+  isActive: boolean;
+  organizationId: string | null;
+  grantable: boolean;
+  unavailableReason?: "inactive" | "no_ownership_evidence" | "access_suspended";
+  currentStoreCount: number;
+  historicalStoreCount: number;
+};
+export function showFranchiseeInAccess(franchisee: Franchisee): boolean {
+  return Boolean(
+    franchisee.organizationId ||
+    franchisee.currentStoreCount ||
+    franchisee.historicalStoreCount,
+  );
+}
+export function franchiseeStatus(franchisee: Franchisee): string {
+  if (!franchisee.isActive || franchisee.unavailableReason === "inactive")
+    return "Inactive franchisee";
+  if (franchisee.unavailableReason === "access_suspended")
+    return "Access suspended";
+  if (!franchisee.grantable) return "No confirmed store ownership";
+  return `${franchisee.currentStoreCount} assigned ${franchisee.currentStoreCount === 1 ? "store" : "stores"}${franchisee.historicalStoreCount ? ` · ${franchisee.historicalStoreCount} with historical access` : ""}`;
+}
 export type ModuleDefinition = {
   franchiseeEligible: boolean;
   corporateEligible: boolean;
@@ -30,6 +55,7 @@ export type Store = {
   brand_key: string;
   display_name: string;
   is_active: boolean;
+  owner_franchisee_id?: number | string | null;
   ownership_revision?: string;
   ownership_periods?: {
     organization_id: string;
@@ -69,7 +95,7 @@ export type StaffProfile = {
   grants: { moduleId: string; action: string }[];
 };
 export type Team = {
-  organization: Organization;
+  organization: Omit<Organization, "id"> & { id: string | null };
   members: Membership[];
   invitations: Invitation[];
   modules: {
@@ -83,6 +109,7 @@ export type Team = {
 export type Overview = {
   users: User[];
   organizations: Organization[];
+  franchisees: Franchisee[];
   stores: Store[];
   staffProfiles: StaffProfile[];
   brands: { brand_key: string; display_name: string }[];
@@ -156,12 +183,12 @@ export function scopeSummary(
   return [
     roleName(draft.role),
     body.storeMode === "all_eligible"
-      ? "All current and future eligible business stores"
+      ? "All current and future eligible franchisee stores"
       : body.selectedStoreIds.length
         ? `Stores: ${body.selectedStoreIds.map((id) => stores.find((store) => Number(store.id) === id)?.display_name ?? String(id)).join(", ")}`
         : "No store access",
     body.moduleMode === "all_approved"
-      ? "All current and future approved business modules"
+      ? "All current and future approved franchisee modules"
       : body.selectedModuleIds.length
         ? `Modules: ${body.selectedModuleIds.map(moduleName).join(", ")}`
         : "No module access",

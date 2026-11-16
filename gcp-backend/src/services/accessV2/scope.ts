@@ -221,7 +221,9 @@ export function resolveStoreScope(
       : [...new Set(request.requestedStoreIds)];
   if (selected.some((id) => !eligible.has(id))) return deny("store_forbidden");
   const windows: StoreDateWindow[] = [];
-  const revisions: Array<[number, number]> = [];
+  const revisions: Array<
+    [number, number, StoreAccessRecord["ownershipSource"]]
+  > = [];
   for (const storeId of selected.sort((a, b) => a - b)) {
     const item = eligible.get(storeId)!;
     const bounds = intersectDateWindows(
@@ -230,7 +232,11 @@ export function resolveStoreScope(
     );
     if (!bounds.ok) return bounds;
     if (!bounds.value.length) continue;
-    revisions.push([storeId, item.store.ownershipRevision]);
+    revisions.push([
+      storeId,
+      item.store.ownershipRevision,
+      item.store.ownershipSource,
+    ]);
     windows.push(...bounds.value.map((window) => ({ storeId, ...window })));
   }
   if (!windows.length) return deny("no_store_access");

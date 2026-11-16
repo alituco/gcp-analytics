@@ -7,6 +7,11 @@ import type { Pool, PoolClient } from "pg";
 import { ACCESS_MANIFEST } from "./manifest";
 import { AccessRepository } from "./repository";
 import {
+  ensureFranchiseeOrganization,
+  franchiseeStores,
+  listFranchiseeAccess,
+} from "./franchisees";
+import {
   authorizeMembershipRoleChange,
   parseContextSelection,
   resolveAccessContext,
@@ -54,6 +59,7 @@ export type ManagementCommand =
   | "invitation.staff.create"
   | "invitation.revoke";
 export type ManagementTarget = {
+  franchiseeId?: string;
   organizationId?: string;
   userId?: string;
   storeId?: string;
@@ -127,7 +133,16 @@ async function organization(
     )
   ).rows[0];
   if (!row) throw new AccessManagementError(404, "organization_not_found");
-  if (requireActive && !row.is_active) return forbidden();
+  const source = (
+    await client.query(
+      "SELECT name,is_active FROM public.franchisees WHERE id=$1 FOR UPDATE",
+      [row.legacy_franchisee_id],
+    )
+  ).rows[0];
+  if (requireActive && (!row.is_active || !source?.is_active))
+    return forbidden();
+  row.source_active = source?.is_active === true;
+  if (source) row.name = source.name;
   return row;
 }
 async function activeTarget(client: PoolClient, userId: number) {
@@ -150,8 +165,8 @@ export async function validateMembershipScopeWithClient(
   await organization(client, organizationId);
   const checked = membershipProposal(proposal);
   const eligible = await client.query<{ store_id: string }>(
-    `SELECT DISTINCT store_id FROM public.store_ownership_periods
-    WHERE organization_id=$1 AND (is_current OR (start_business_date IS NOT NULL AND end_business_date IS NOT NULL))`,
+    `SELECT s.id AS store_id FROM public.stores s JOIN public.access_organizations o ON o.legacy_franchisee_id=s.owner_franchisee_id WHERE o.id=$1
+     UNION SELECT store_id FROM public.store_ownership_periods WHERE organization_id=$1 AND NOT is_current AND start_business_date IS NOT NULL AND end_business_date IS NOT NULL`,
     [organizationId],
   );
   const stores = new Set(eligible.rows.map((row) => Number(row.store_id)));
@@ -277,6 +292,13 @@ export class AccessManagementService {
         let organizationId = target?.organizationId
           ? uuid(target.organizationId)
           : undefined;
+        if (!organizationId && target?.franchiseeId)
+          organizationId = (
+            await client.query(
+              "SELECT id FROM public.access_organizations WHERE legacy_franchisee_id=$1",
+              [integer(target.franchiseeId)],
+            )
+          ).rows[0]?.id;
         if (!organizationId && target?.invitationId) {
           const invitation = (
             await client.query(
@@ -343,6 +365,7 @@ export class AccessManagementService {
         "SELECT id,email,target_kind,target_role,status,expires_at,revision FROM public.access_invitations ORDER BY created_at DESC LIMIT 200",
       );
       return {
+        franchisees: await listFranchiseeAccess(client),
         users: users.rows,
         organizations: organizations.rows,
         stores: stores.rows,
@@ -363,33 +386,80 @@ export class AccessManagementService {
       async (client, context) => {
         teamAccess(context, id);
         const org = await organization(client, id, context.kind !== "platform");
-        const members = await client.query(
-          `SELECT m.*,u.email,u.is_active AS account_active,
+        return this.teamData(client, org);
+      },
+    );
+  }
+
+  private async teamData(
+    client: PoolClient,
+    org: {
+      id: string | null;
+      legacy_franchisee_id: number | string | null;
+      [key: string]: unknown;
+    },
+  ) {
+    const id = org.id;
+    const members = await client.query(
+      `SELECT m.*,u.email,u.is_active AS account_active,
         COALESCE((SELECT jsonb_agg(s.store_id ORDER BY s.store_id) FROM public.membership_store_selections s WHERE s.membership_id=m.id),'[]') AS selected_store_ids,
         COALESCE((SELECT jsonb_agg(s.module_id ORDER BY s.module_id) FROM public.membership_module_selections s WHERE s.membership_id=m.id),'[]') AS selected_module_ids
         FROM public.organization_memberships m JOIN public.users u ON u.id=m.user_id WHERE m.organization_id=$1 ORDER BY u.email`,
-          [id],
+      [id],
+    );
+    const invitations = await client.query(
+      "SELECT id,email,target_role,store_mode,module_mode,status,expires_at,revision FROM public.access_invitations WHERE organization_id=$1 ORDER BY created_at DESC",
+      [id],
+    );
+    const modules = await client.query(
+      "SELECT brand_key,module_id,enabled,revision FROM public.organization_module_approvals WHERE organization_id=$1 ORDER BY brand_key,module_id",
+      [id],
+    );
+    const stores = await franchiseeStores(
+      client,
+      Number(org.legacy_franchisee_id),
+      id,
+    );
+    return {
+      organization: org,
+      members: members.rows,
+      invitations: invitations.rows,
+      modules: modules.rows,
+      stores,
+    };
+  }
+
+  async franchiseeTeam(
+    actor: ManagementActor,
+    franchiseeId: string,
+  ): Promise<unknown> {
+    const id = integer(franchiseeId);
+    return this.transaction(
+      actor,
+      { franchiseeId: String(id) },
+      async (client, context) => {
+        const source = (await listFranchiseeAccess(client, id))[0];
+        if (!source)
+          throw new AccessManagementError(404, "franchisee_not_found");
+        if (!source.organizationId) {
+          platform(context);
+          return this.teamData(client, {
+            id: null,
+            name: source.name,
+            is_active: source.isActive,
+            legacy_franchisee_id: id,
+            revision: 0,
+          });
+        }
+        teamAccess(context, source.organizationId);
+        return this.teamData(
+          client,
+          await organization(
+            client,
+            source.organizationId,
+            context.kind !== "platform",
+          ),
         );
-        const invitations = await client.query(
-          "SELECT id,email,target_role,store_mode,module_mode,status,expires_at,revision FROM public.access_invitations WHERE organization_id=$1 ORDER BY created_at DESC",
-          [id],
-        );
-        const modules = await client.query(
-          "SELECT brand_key,module_id,enabled,revision FROM public.organization_module_approvals WHERE organization_id=$1 ORDER BY brand_key,module_id",
-          [id],
-        );
-        const stores = await client.query(
-          `SELECT DISTINCT s.id,s.store_key,s.brand_key,s.display_name,s.is_active FROM public.store_ownership_periods p
-        JOIN public.stores s ON s.id=p.store_id WHERE p.organization_id=$1 AND (p.is_current OR (p.start_business_date IS NOT NULL AND p.end_business_date IS NOT NULL)) ORDER BY s.brand_key,s.id`,
-          [id],
-        );
-        return {
-          organization: org,
-          members: members.rows,
-          invitations: invitations.rows,
-          modules: modules.rows,
-          stores: stores.rows,
-        };
       },
     );
   }
@@ -401,6 +471,38 @@ export class AccessManagementService {
     body: unknown,
   ): Promise<unknown> {
     return this.transaction(actor, target, async (client, context) => {
+      if (target.franchiseeId !== undefined) {
+        if (
+          ![
+            "modules.set",
+            "membership.create",
+            "membership.update",
+            "membership.revoke",
+            "invitation.create",
+          ].includes(command)
+        )
+          return badInput();
+        const ensured = await ensureFranchiseeOrganization(
+          client,
+          integer(target.franchiseeId),
+        );
+        if (ensured.created) platform(context);
+        target = { ...target, organizationId: ensured.organization.id };
+        if (
+          ensured.created &&
+          ["modules.set", "invitation.create", "membership.create"].includes(
+            command,
+          )
+        ) {
+          if (!body || typeof body !== "object" || Array.isArray(body))
+            return badInput();
+          expectedRevision(
+            0,
+            (body as Record<string, unknown>).expectedRevision,
+          );
+          body = { ...body, expectedRevision: ensured.organization.revision };
+        }
+      }
       let result: {
         type: string;
         id: string;
@@ -412,40 +514,7 @@ export class AccessManagementService {
       switch (command) {
         case "organization.create": {
           platform(context);
-          input = object(body, ["name", "legacyFranchiseeId", "reason"]);
-          const name = text(input.name);
-          let legacyId: number;
-          if (input.legacyFranchiseeId !== undefined) {
-            legacyId = integer(input.legacyFranchiseeId);
-            const existing = await client.query(
-              "SELECT id FROM public.franchisees WHERE id=$1 AND is_active FOR UPDATE",
-              [legacyId],
-            );
-            if (!existing.rowCount) return forbidden();
-          } else {
-            legacyId = Number(
-              (
-                await client.query(
-                  "INSERT INTO public.franchisees(name) VALUES($1) RETURNING id",
-                  [name],
-                )
-              ).rows[0].id,
-            );
-          }
-          const row = (
-            await client.query(
-              "INSERT INTO public.access_organizations(name,legacy_franchisee_id) VALUES($1,$2) RETURNING *",
-              [name, legacyId],
-            )
-          ).rows[0];
-          result = {
-            type: "organization",
-            id: row.id,
-            previous: 0,
-            revision: Number(row.revision),
-            data: row,
-          };
-          break;
+          throw new AccessManagementError(400, "existing_franchisee_required");
         }
         case "organization.update": {
           platform(context);
@@ -455,6 +524,9 @@ export class AccessManagementService {
           expectedRevision(row.revision, input.expectedRevision);
           if (input.name === undefined && input.isActive === undefined)
             return badInput();
+          if (input.name !== undefined && text(input.name) !== row.name)
+            return badInput();
+          if (input.isActive === true && !row.source_active) return forbidden();
           const updated = (
             await client.query(
               "UPDATE public.access_organizations SET name=$2,is_active=$3 WHERE id=$1 RETURNING *",
@@ -732,6 +804,7 @@ export class AccessManagementService {
           input = object(body, [
             ...mutationFields,
             "organizationId",
+            "franchiseeId",
             "startDate",
             "endDateExclusive",
             "effectiveDate",
@@ -740,7 +813,7 @@ export class AccessManagementService {
           const storeId = integer(target.storeId);
           const store = (
             await client.query(
-              "SELECT id FROM public.stores WHERE id=$1 FOR UPDATE",
+              "SELECT id,owner_franchisee_id FROM public.stores WHERE id=$1 FOR UPDATE",
               [storeId],
             )
           ).rows[0];
@@ -754,7 +827,21 @@ export class AccessManagementService {
             ).rows[0]?.revision ?? 0,
           );
           expectedRevision(revision, input.expectedRevision);
-          const orgId = uuid(input.organizationId);
+          if (
+            (input.franchiseeId === undefined) ===
+            (input.organizationId === undefined)
+          )
+            return badInput();
+          const orgId =
+            input.franchiseeId === undefined
+              ? uuid(input.organizationId)
+              : (
+                  await ensureFranchiseeOrganization(
+                    client,
+                    integer(input.franchiseeId),
+                    true,
+                  )
+                ).organization.id;
           const org = await organization(client, orgId);
           const evidence = text(input.evidence, 1000);
           const current = (
@@ -781,19 +868,61 @@ export class AccessManagementService {
             let start: string | null;
             if (command === "ownership.transfer") {
               if (
-                !current ||
-                current.organization_id === orgId ||
+                current?.organization_id === orgId ||
+                Number(store.owner_franchisee_id) ===
+                  Number(org.legacy_franchisee_id) ||
                 input.startDate !== undefined
               )
                 return badInput();
               start = date(input.effectiveDate);
               if (start > new Date().toISOString().slice(0, 10))
                 return badInput();
-              await client.query(
-                "UPDATE public.store_ownership_periods SET is_current=false,end_business_date=$2 WHERE id=$1",
-                [current.id, start],
-              );
+              if (current) {
+                await client.query(
+                  "UPDATE public.store_ownership_periods SET is_current=false,end_business_date=$2 WHERE id=$1",
+                  [current.id, start],
+                );
+              } else if (store.owner_franchisee_id != null) {
+                const previousSource = (
+                  await client.query(
+                    "SELECT id,is_active FROM public.franchisees WHERE id=$1 FOR UPDATE",
+                    [store.owner_franchisee_id],
+                  )
+                ).rows[0];
+                if (previousSource?.is_active) {
+                  const priorBridge = (
+                    await client.query(
+                      "SELECT id FROM public.access_organizations WHERE legacy_franchisee_id=$1 FOR UPDATE",
+                      [store.owner_franchisee_id],
+                    )
+                  ).rows[0];
+                  const previousOrg =
+                    priorBridge?.id ??
+                    (
+                      await ensureFranchiseeOrganization(
+                        client,
+                        Number(store.owner_franchisee_id),
+                      )
+                    ).organization.id;
+                  // The transfer date is explicit, but the acquisition date is
+                  // unknown. This row grants NO former-owner history by itself.
+                  await client.query(
+                    "INSERT INTO public.store_ownership_periods(store_id,organization_id,start_business_date,end_business_date,is_current,evidence) VALUES($1,$2,NULL,$3,false,$4)",
+                    [storeId, previousOrg, start, evidence],
+                  );
+                }
+              }
             } else {
+              // Legacy initialization may record acquisition evidence for the
+              // existing owner, but cannot bypass a dated ownership transfer.
+              if (
+                Number(store.owner_franchisee_id) !==
+                Number(org.legacy_franchisee_id)
+              )
+                throw new AccessManagementError(
+                  409,
+                  "ownership_transfer_required",
+                );
               if (current || input.effectiveDate !== undefined)
                 return badInput();
               start = input.startDate === null ? null : date(input.startDate);

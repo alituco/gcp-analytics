@@ -36,11 +36,13 @@ export function TeamEditor({
   actorRole,
   review,
   users = [],
+  basePath,
 }: {
   team: Team;
   actorRole: "platform" | Role;
   review: ReviewChange;
   users?: User[];
+  basePath?: string;
 }) {
   const [editing, setEditing] = useState<Membership | null>(null);
   const [draft, setDraft] = useState<MembershipDraft>(emptyDraft);
@@ -60,7 +62,7 @@ export function TeamEditor({
         .map((module) => module.module_id),
     ),
   ];
-  const base = `/organizations/${team.organization.id}`;
+  const base = basePath ?? `/organizations/${team.organization.id}`;
   const edit = (member: Membership) => {
     setEditing(member);
     setDraft({
@@ -153,10 +155,10 @@ export function TeamEditor({
                           disabled={member.status === "revoked"}
                           onClick={() =>
                             review({
-                              title: "Remove business access",
+                              title: "Remove franchisee access",
                               summary: [
                                 member.email,
-                                `Remove membership in ${team.organization.name}. Other business memberships stay active.`,
+                                `Remove membership in ${team.organization.name}. Other franchisee memberships stay active.`,
                               ],
                               path: `${base}/members/${member.id}`,
                               method: "DELETE",
@@ -242,8 +244,9 @@ export function TeamEditor({
                 <Card.Title>Add an existing account</Card.Title>
               </Card.Header>
               <Card.Body>
-                <Form.Label>Person</Form.Label>
+                <Form.Label htmlFor="team-add-person">Person</Form.Label>
                 <Form.Select
+                  id="team-add-person"
                   className="mb-3"
                   value={existingUser}
                   onChange={(event) => setExistingUser(event.target.value)}

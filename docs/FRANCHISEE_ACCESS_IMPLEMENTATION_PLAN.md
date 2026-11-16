@@ -23,6 +23,14 @@ One person can have multiple business memberships. Reporting opens directly with
 
 Corporate all-brand scope includes future brands, stores, and franchisees. Selected-brand staff scope includes future stores in those selected brands, not new brands. A new reporting module still requires GCP approval. Readiness is evaluated separately for every brand/module; granting a module does not publish it.
 
+### Existing franchisees are the access boundary
+
+Clarified November 16, 2026: every store already has a franchisee. Access administration must use those existing franchisee records and `stores.owner_franchisee_id`, without requiring a second business identity, store linking, or ownership initialization. The admin selects a franchisee, approves its modules, and assigns or invites its people. The UI calls these **Franchisees**. Creating a new franchisee belongs to the ordinary franchisee/store workflow, not a duplicate access-only creation form.
+
+An internal `access_organizations` row may retain team/module settings and existing IDs, but it is a unique extension of the franchisee record. Create it atomically when an explicit grant is first saved, or when an actual dated transfer needs it; listing or selecting a franchisee must not create permissions or change data. A transfer alone never creates user memberships or module grants. Existing memberships, approvals, suspensions, and invitations retain their identifiers and behavior.
+
+Current stores follow the assigned active franchisee automatically. A newly added store is available to its owners/admins and viewers with all-current-and-future stores, within approved modules; viewers with selected stores do not gain it automatically. Do not derive ownership from legacy visibility grants or inactive historical/unconfirmed placeholders. Current-owner scope must track the real store pointer, including during delayed export revalidation. Former-owner access still requires verified dated ownership periods; never infer those dates from a pointer change. Store transfers remain explicit dated ownership changes, separate from routine access setup.
+
 ### Platform Admin account switching
 
 Platform Admins can search for and select another active account. The user explicitly approved allowing actions with the selected account's permissions on November 16, 2026. The selected account supplies the effective role, modules, stores, and team-management authority; the admin's own grants must never be added to them. Only the actual signed-in actor's current, explicit Platform Admin assignment permits switching. An ordinary viewer, franchisee owner/admin, or stale admin token cannot enable it.
@@ -230,7 +238,7 @@ Public Signup/ConfirmSignUp avoids new runtime Cognito administrator IAM permiss
 
 Proposed UI:
 
-- Platform Access Administration: users, staff preset/scope, explicit DBAC No access/View/Manage, businesses, owners, module approvals, store assignments/history, invitations, disabled status and audit.
+- Platform Access Administration: users, staff preset/scope, explicit DBAC No access/View/Manage, existing franchisees, owners, module approvals, automatic current-store rosters, dated store transfers/history, invitations, disabled status and audit. No separate business creation or store-linking step.
 - Franchisee Manage Team: owner sees admins/viewers; admin manages viewers only. Owner/admin cannot globally disable a person or change another business. Invitations show Pending/Accepted/Expired/Revoked without exposing secrets.
 - Viewer access editor: selected stores or all current/future eligible stores; selected modules or all current/future approved modules. Display brand availability and effective inherited limits.
 - Direct dashboard entry: retain the existing brand selector and show the reports/stores permitted for that brand, including stores across multiple approved businesses. Remove the mandatory workspace page and global workspace selector. Clear obsolete context selections/caches. Manage Team selects a target business only when needed; it does not change reporting access.

@@ -76,7 +76,7 @@ test("owner of one business and viewer of another combines reports but can manag
   await expect(
     page.getByRole("heading", { name: "Manage team", exact: true }),
   ).toBeVisible();
-  await expect(page.locator("#team-business-selector")).toHaveCount(0);
+  await expect(page.locator("#team-franchisee-selector")).toHaveCount(0);
   await expect(page.getByText(valley, { exact: true }).first()).toBeVisible();
 });
 
@@ -85,7 +85,7 @@ test("team business selector applies the manager's role for each target", async 
 }) => {
   await login(page, "manager");
   await page.goto("/app/team");
-  const business = page.getByLabel("Business", { exact: true });
+  const business = page.getByLabel("Franchisee", { exact: true });
   await expect(business.locator("option")).toHaveCount(2);
   const invitation = page
     .locator(".card")

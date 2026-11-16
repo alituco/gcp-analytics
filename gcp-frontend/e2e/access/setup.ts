@@ -70,6 +70,7 @@ export default async function setup() {
   }
   process.env.ACCESS_PREVIEW_ALLOW_SETUP = "synthetic-local-preview";
   const preview = await prepareAccessPreview({ frontendPort, backendPort });
+  process.env.ACCESS_BROWSER_RUNTIME = preview.filename;
   const log = await open(
     path.join(path.dirname(preview.filename), "browser-servers.log"),
     "a",

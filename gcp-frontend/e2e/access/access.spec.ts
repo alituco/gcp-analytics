@@ -77,7 +77,7 @@ for (const fixture of [
     workspace: valley,
     page: "/app/team",
     denied:
-      "Team management is available only for businesses where you are an owner or admin.",
+      "Team management is available only for franchisees where you are an owner or admin.",
   },
   {
     name: "corporate",
@@ -152,12 +152,15 @@ test("platform forms show a review before mutation and preserve the selected tab
   page,
 }, info) => {
   await login(page, "platform", "Platform administration");
-  await page.getByRole("tab", { name: "Businesses", exact: true }).click();
-  await page
-    .getByLabel("Business", { exact: true })
-    .selectOption({ label: valley });
+  await page.getByRole("tab", { name: "Franchisees", exact: true }).click();
+  const franchiseeSelector = page.getByLabel("Franchisee", { exact: true });
+  await franchiseeSelector.selectOption(
+    (await franchiseeSelector
+      .getByRole("option", { name: new RegExp(`^${valley} ·`) })
+      .getAttribute("value"))!,
+  );
   await expect(
-    page.getByRole("tab", { name: "Businesses", exact: true }),
+    page.getByRole("tab", { name: "Franchisees", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
   await expect(
     page.getByText(`${valley} · Team`, { exact: true }),
@@ -201,7 +204,7 @@ test("platform forms show a review before mutation and preserve the selected tab
     modal.getByText("Review staff invitation", { exact: true }),
   ).toBeVisible();
   await expect(
-    modal.getByText(/No business membership is created/),
+    modal.getByText(/No franchisee membership is created/),
   ).toBeVisible();
   await expect(
     modal.getByText("Brands: Synthetic Dunn", { exact: true }),

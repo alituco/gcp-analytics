@@ -157,7 +157,7 @@ export function UserAccessEditor({
                   summary: [
                     user.email,
                     user.is_active
-                      ? "Block sign-in and access across every business and staff role."
+                      ? "Block sign-in and access across every franchisee and staff role."
                       : "Restore this account's currently assigned access.",
                   ],
                   path: `/admin/users/${user.id}`,
@@ -191,8 +191,8 @@ export function UserAccessEditor({
                   summary: [
                     user.email,
                     user.platform_admin
-                      ? "Remove platform-wide people and business management authority."
-                      : "Allow platform-wide administration, including owners, staff and businesses.",
+                      ? "Remove platform-wide people and franchisee management authority."
+                      : "Allow platform-wide administration, including owners, staff and franchisees.",
                   ],
                   path: `/admin/users/${user.id}/platform`,
                   method: "PUT",
@@ -219,7 +219,7 @@ export function UserAccessEditor({
               <option value="manage">Manage</option>
             </Form.Select>
             <p className="small text-muted">
-              DBAC access is separate from restaurant reports and business
+              DBAC access is separate from restaurant reports and franchisee
               roles.
             </p>
             <Button
@@ -322,7 +322,7 @@ export function StaffInvitationEditor({
                 email,
                 ...summary(draft, overview),
                 `New DBAC grant: ${dbac === "none" ? "None" : dbac === "read" ? "View" : "Manage"}`,
-                "No business membership is created. The recipient must verify this email.",
+                "No franchisee membership is created. The recipient must verify this email.",
               ],
               path: "/admin/invitations",
               method: "POST",

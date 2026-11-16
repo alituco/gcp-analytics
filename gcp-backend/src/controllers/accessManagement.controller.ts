@@ -36,10 +36,15 @@ export function createAccessManagementController(
       respond(res, () =>
         service.team(actor(req), String(req.params.organizationId)),
       ),
+    franchiseeTeam: (req: Request, res: Response) =>
+      respond(res, () =>
+        service.franchiseeTeam(actor(req), String(req.params.franchiseeId)),
+      ),
     mutate: (command: ManagementCommand) => (req: Request, res: Response) =>
       respond(res, () => {
         const target: ManagementTarget = {};
         for (const name of [
+          "franchiseeId",
           "organizationId",
           "userId",
           "storeId",

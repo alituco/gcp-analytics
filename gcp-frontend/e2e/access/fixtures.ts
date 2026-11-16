@@ -29,7 +29,15 @@ export async function login(page: Page, name: string, _business?: string) {
   await page.goto("/");
   await page.getByLabel("Email address").fill(email(name));
   await page.getByLabel("Password", { exact: true }).fill(password);
+  const signedIn = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/auth/login" &&
+      response.request().method() === "POST",
+  );
   await page.locator("#legacy-signin-form button[type=submit]").click();
+  expect((await signedIn).status(), "Synthetic account sign-in succeeds").toBe(
+    200,
+  );
   await expect(page).toHaveURL(/\/app\//);
   await expect(
     page.getByRole("heading", { name: "Choose a workspace" }),

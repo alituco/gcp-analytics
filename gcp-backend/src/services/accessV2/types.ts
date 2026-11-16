@@ -120,6 +120,11 @@ export type StoreAccessRecord = Readonly<{
   storeId: number;
   brandKey: string;
   ownershipRevision: number;
+  /** Source pointer binding also invalidates scopes before a ledger exists. */
+  ownershipSource?: Readonly<{
+    franchiseeId: number | null;
+    isActive: boolean;
+  }>;
   ownershipPeriods: readonly OwnershipPeriod[];
 }>;
 export type StoreDateWindow = DateWindow & Readonly<{ storeId: number }>;
