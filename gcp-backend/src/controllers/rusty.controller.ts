@@ -231,7 +231,14 @@ async function shouldShowScopedMomosRating(
 ): Promise<boolean> {
   if (parseBooleanFlag(req.query.showMomosRating)) return true;
   const execution = getAccessExecution();
-  if (execution) return execution.context?.kind === "organization";
+  if (execution)
+    return (
+      execution.context?.kind === "organization" ||
+      (execution.context?.kind === "account" &&
+        execution.context.contexts.some(
+          (context) => context.kind === "organization",
+        ))
+    );
 
   const activeReportStoreIds = await getActiveRustyPlumStoreIds();
   const accessibleStoreIds =

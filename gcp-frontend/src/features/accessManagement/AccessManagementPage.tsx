@@ -88,7 +88,7 @@ export function AccessManagementPage() {
   if (!allowed)
     return (
       <Alert variant="warning" className="m-4">
-        Platform administration is not available in this context.
+        Platform administration is not available for this account.
       </Alert>
     );
   const account = overview?.users.find(
@@ -320,13 +320,14 @@ export function AccessManagementPage() {
 export function ManageTeamPage() {
   const { checking, user } = useRequireAuth({ redirectIfNoBrand: false });
   const context = user?.access?.selectedContext ?? null;
+  const organizations = user?.access?.managementOrganizations ?? [];
+  const [selectedOrganization, setSelectedOrganization] = useState("");
+  const selected =
+    organizations.find((value) => value.id === selectedOrganization) ??
+    organizations[0];
   const allowed =
-    user?.access?.canManageTeam === true &&
-    context?.startsWith("organization:");
-  const organizationId = allowed ? context!.slice(13) : null;
-  const selected = user?.access?.contexts.find(
-    (candidate) => candidate.key === context,
-  );
+    user?.access?.canManageTeam === true && organizations.length > 0;
+  const organizationId = allowed && selected ? selected.id : null;
   const actorRole = selected?.role === "owner" ? "owner" : "admin";
   const [team, setTeam] = useState<Team | null>(null);
   const [error, setError] = useState("");
@@ -374,7 +375,8 @@ export function ManageTeamPage() {
   if (!allowed)
     return (
       <Alert variant="warning" className="m-4">
-        Choose a business where you are an owner or admin to manage its team.
+        Team management is available only for businesses where you are an owner
+        or admin.
       </Alert>
     );
   return (
@@ -394,10 +396,27 @@ export function ManageTeamPage() {
           Refresh
         </Button>
       </div>
+      {organizations.length > 1 ? (
+        <Form.Group className="mb-3" controlId="team-business-selector">
+          <Form.Label>Business</Form.Label>
+          <Form.Select
+            value={organizationId ?? ""}
+            onChange={(event) => setSelectedOrganization(event.target.value)}
+          >
+            {organizations.map((organization) => (
+              <option key={organization.id} value={organization.id}>
+                {organization.label}
+              </option>
+            ))}
+          </Form.Select>
+        </Form.Group>
+      ) : (
+        <p className="fw-semibold">{selected?.label}</p>
+      )}
       {error && <Alert variant="danger">{error}</Alert>}
       {loading && <Spinner size="sm" />}
-      {team && (
-        <ChangeReview context={context} reload={load}>
+      {team && team.organization.id === organizationId && (
+        <ChangeReview key={organizationId} context={context} reload={load}>
           {(review) => (
             <TeamEditor
               key={`${team.organization.id}:${team.organization.revision}:${team.members.map((member) => `${member.id}-${member.revision}`).join(",")}`}

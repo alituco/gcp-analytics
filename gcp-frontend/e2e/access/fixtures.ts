@@ -4,7 +4,7 @@ const email = (name: string) => `${name}@access-preview.example.invalid`;
 const password = "AccessPreview!2026";
 export const test = base.extend<{ syntheticPreview: void }>({
   syntheticPreview: [
-    async ({ context, request, page }, use) => {
+    async ({ context, request, page, baseURL }, use) => {
       const pageErrors: string[] = [];
       page.on("pageerror", (error) => pageErrors.push(error.message));
       context.on("page", (opened) =>
@@ -15,7 +15,7 @@ export const test = base.extend<{ syntheticPreview: void }>({
         "synthetic-local-preview",
       );
       await context.route("**/*", (route) =>
-        new URL(route.request().url()).origin === "http://localhost:3040"
+        new URL(route.request().url()).origin === baseURL
           ? route.continue()
           : route.abort(),
       );
@@ -25,17 +25,22 @@ export const test = base.extend<{ syntheticPreview: void }>({
     { auto: true },
   ],
 });
-export async function login(page: Page, name: string, workspace: string) {
+export async function login(page: Page, name: string, _business?: string) {
   await page.goto("/");
   await page.getByLabel("Email address").fill(email(name));
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.locator("#legacy-signin-form button[type=submit]").click();
+  await expect(page).toHaveURL(/\/app\//);
   await expect(
     page.getByRole("heading", { name: "Choose a workspace" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: new RegExp(workspace) }).click();
-  await expect(page.getByLabel("Business or workspace")).toBeVisible();
-  await expect(
-    page.getByLabel("Business or workspace").locator("option:checked"),
-  ).toHaveText(workspace);
+  ).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        sessionStorage.getItem("dashboard-access-context-v2"),
+      ),
+    )
+    .toBe("account");
+  await expect(page.getByLabel("Business or workspace")).toHaveCount(0);
+  if (name === "platform") await page.goto("/app/access");
 }

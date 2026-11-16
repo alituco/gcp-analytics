@@ -1,22 +1,26 @@
 # Synthetic access preview
 
-This preview uses a dedicated local PostgreSQL child database, seven fictional
+This preview uses a dedicated local PostgreSQL child database, eleven fictional
 accounts, and legacy password sign-in. It validates access management UI and
 authorization behavior; it does **not** validate Cognito, email delivery, MFA, or
 production data. No real credentials or environment files are loaded by the
-backend scripts. The server binds only to `127.0.0.1:4041` and starts no jobs.
+backend scripts. The server binds only to loopback and starts no jobs.
 
 All accounts use the intentionally public fixture password `AccessPreview!2026`:
 
-| Email prefix at `access-preview.example.invalid` | Fixture access                                                    |
-| ------------------------------------------------ | ----------------------------------------------------------------- |
-| `platform`                                       | Platform administration                                           |
-| `corporate`                                      | All current/future brands; separate DBAC read context             |
-| `owner`                                          | Valley business owner                                             |
-| `admin`                                          | Valley business admin                                             |
-| `viewer`                                         | Valley Central store; Daily Sales only                            |
-| `accountant`                                     | Separate Valley and Lake business contexts with different modules |
-| `elizabeth`                                      | Selected Dunn reporting modules; separate DBAC manage context     |
+| Email prefix at `access-preview.example.invalid` | Fixture access                                                 |
+| ------------------------------------------------ | -------------------------------------------------------------- |
+| `platform`                                       | Platform administration                                        |
+| `corporate`                                      | All current/future brands; independent DBAC read grant         |
+| `owner`                                          | Valley owner; Lake viewer                                      |
+| `admin`                                          | Valley business admin                                          |
+| `viewer`                                         | Valley Central store; Daily Sales only                         |
+| `accountant`                                     | Valley and Lake memberships with different report/store grants |
+| `elizabeth`                                      | Selected Dunn reporting modules; independent DBAC manage grant |
+| `weeklyonly`                                     | One Valley store; Weekly Sales only                            |
+| `noaccess`                                       | Active fenced account with no current grants                   |
+| `manager`                                        | Valley admin; Lake owner                                       |
+| `mixedbrands`                                    | Rusty Daily Sales and Dunn Weekly Sales, with separate stores  |
 
 The local PostgreSQL test service must run on `127.0.0.1:55439`, with a synthetic
 `access_test` role and an `access_v2_test` control database. No production clone is
@@ -35,8 +39,11 @@ ACCESS_BROWSER_MANAGE_SERVERS=true \
 npm run test:access-browser
 ```
 
-Managed mode requires ports 3040 and 4041 to be free and refuses frontend `.env`
-files. It creates a new `access_v2_preview_*` database, launches both servers,
+Managed mode defaults to ports 3040 and 4041. Add
+`ACCESS_BROWSER_PORTS=isolated` to use the separately guarded pair 3046/4046
+without disturbing another local preview. The selected pair must be free; other
+values are rejected. Managed mode refuses frontend `.env` files. It creates a
+new `access_v2_preview_*` database, launches both servers,
 uses isolated Chromium browser contexts, then stops its processes and drops only
 that generated database. The tests block browser requests to other origins.
 Screenshots go to `/tmp/gcp-access-browser-results`; invitation fields are masked
@@ -50,7 +57,7 @@ private `/tmp/gcp-access-preview-*/runtime.json` file. Start
 `serve_access_preview.ts <that-path>` with
 `ACCESS_PREVIEW_ALLOW_SERVE=synthetic-local-preview`, then start the frontend on
 3040 with `NEXT_PUBLIC_BACKEND_ORIGIN=http://127.0.0.1:4041`. Open
-`http://localhost:3040/`, sign in, and choose a workspace. Runtime files are mode
+`http://localhost:3040/`, sign in, and open the permitted dashboard. Runtime files are mode
 600 in a mode-700 directory and must not be committed.
 
 An already running guarded preview can be tested with only
@@ -61,7 +68,7 @@ links and revoked by the browser test; no email is sent.
 
 Tests marked `[report fixtures]` validate corporate reporting controls with
 synthetic responses for explicitly named report-data endpoints. Authentication,
-account status, permission snapshots, workspace selection, and page guards still
+account status, permission snapshots, account reporting, and page guards still
 use the real local application. Labor's reporting request uses POST despite
 being a read. These UI fixtures do not prove financial calculations or database
 scope; the separate PostgreSQL and HTTP suites cover those paths.
@@ -99,12 +106,23 @@ uninvited synthetic identity without creating a provider profile. Email MFA
 remained enabled.
 
 The controlled positive test grants one new, user-provided account a viewer
-membership for one fictional store and Daily Sales only. Opening or inspecting
+membership for one permitted store and Daily Sales only. Opening or inspecting
 the invitation does not create membership. The invitation now offers password
 setup only; normal Google sign-in remains on the login page and automatically
 links an existing active account after verified mailbox-ownership proof. Native
-confirmation/MFA and subsequent Google login require the account owner's
-interaction; automated provider-contract tests do not replace these live checks.
+confirmation and email MFA have completed successfully, and a read-only check
+confirmed the resulting account, session, and exact store/module permissions.
+Subsequent ordinary Google sign-in also linked to the same local account,
+preserving its native identity and exact read-only grants. These live checks used
+the account owner's confirmation, MFA, and Google sign-in; automated
+provider-contract tests alone do not prove that configuration.
+
+The isolated database initially lacked three serving tables and fiscal-calendar
+reference rows, causing the Daily Sales preview requests to fail. It now has the
+verified empty table definitions and the required calendar references. No sales
+transactions were copied. All seven report controller requests and the permitted
+store picker succeed for the controlled account, with normal empty-data results;
+this does not validate production financial totals.
 
 Password setup keeps the password just entered in component memory through
 email confirmation, then automatically starts password sign-in and email MFA.

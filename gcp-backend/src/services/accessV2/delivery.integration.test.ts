@@ -162,6 +162,18 @@ describe(
         activeRequest = req;
         return items.postDunnItemSalesExport(req, res);
       });
+      const { createAccessDeliveryGuard } = localRequire("./delivery");
+      app.post(
+        "/api/rusty/export/daily-sales-traffic",
+        requireAuth,
+        async (req, res) => {
+          activeRequest = req;
+          const guard = createAccessDeliveryGuard(req);
+          await waitForRelease();
+          if (!(await guard(res))) return;
+          res.send("SYNTHETIC-PRIVATE-ACCOUNT-EXPORT");
+        },
+      );
       server = app.listen(0, "127.0.0.1");
       await once(server, "listening");
       base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -309,6 +321,54 @@ describe(
       assert.equal(result.status, 200);
       assert.equal(result.headers.get("cache-control"), "private, no-store");
       assert.equal(await result.text(), "%PDF-SYNTHETIC-PRIVATE");
+    });
+    test("account export discards bytes when one of two organization contributors is revoked", async () => {
+      const who = await account(true);
+      const secondStore = (
+        await db.query(
+          "INSERT INTO stores(store_key,brand_key,display_name,owner_franchisee_id) VALUES('002','rusty_taco','Second synthetic',$1) RETURNING id",
+          [newLegacyOwner],
+        )
+      ).rows[0].id;
+      await db.query(
+        "INSERT INTO store_ownership_periods(store_id,organization_id,start_business_date,is_current,evidence) VALUES($1,$2,'2024-01-01',true,'Synthetic account fixture')",
+        [secondStore, newOrg],
+      );
+      for (const orgId of [oldOrg, newOrg]) {
+        await db.query(
+          "INSERT INTO organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,'rusty_taco','daily-sales',true)",
+          [orgId],
+        );
+        await db.query(
+          "INSERT INTO organization_memberships(user_id,organization_id,role,store_mode,module_mode) VALUES($1,$2,'owner','all_eligible','all_approved')",
+          [who.userId, orgId],
+        );
+      }
+      generated = deferred();
+      release = deferred();
+      const response = fetch(`${base}/api/rusty/export/daily-sales-traffic`, {
+        method: "POST",
+        signal: AbortSignal.timeout(10_000),
+        headers: {
+          Cookie: who.cookie,
+          Origin: fixtureOrigin,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ storeIds: [rustyStore, secondStore] }),
+      });
+      await Promise.race([
+        generated.promise,
+        response.then(async (r) => {
+          throw new Error(
+            `Account request ended before generation: ${r.status}`,
+          );
+        }),
+      ]);
+      await db.query(
+        "UPDATE organization_memberships SET status='revoked' WHERE user_id=$1 AND organization_id=$2",
+        [who.userId, newOrg],
+      );
+      await denied(response);
     });
     test("revoking a module while PDF generation waits discards its bytes", async () => {
       const who = await account();

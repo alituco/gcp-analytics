@@ -90,8 +90,9 @@ export async function fetchAccessibleBrands(): Promise<string[]> {
 
 export async function fetchStoreOptions(
   brandKey: string,
+  accessModule?: string,
 ): Promise<StoreOption[]> {
-  const stores = await fetchStores(brandKey);
+  const stores = await fetchStores(brandKey, { accessModule });
   return stores
     .map((store) => {
       const storeIdNum = normalizeStoreIdNum(store.store_key);

@@ -26,6 +26,8 @@ function fingerprint(execution: AccessExecution): string {
         userId: execution.loaded.snapshot.account.userId,
         accountRevision: execution.loaded.snapshot.account.revision,
         contextKey: execution.context?.contextKey,
+        // Account revisions contain every resolved child's key/revision. A
+        // removed contributor invalidates delivery even if another grant overlaps.
         contextRevision: execution.context?.revision,
         operation: execution.operation,
         scopes: Object.keys(execution.scopes)
@@ -60,7 +62,7 @@ export function createAccessDeliveryGuard(req: Request) {
     !original &&
     (request.authz?.accessV2 ||
       request.authz?.user.authorization_version === 2);
-  if (!original && !fencedWithoutScope) return async (_res: Response) => true;
+  if (!original && !fencedWithoutScope) return async () => true;
   const binding = requestBinding(req);
   const bindingJson = JSON.stringify(binding);
   const token = request.cookies?.[env.COOKIE_NAME];

@@ -9,7 +9,7 @@ import { shouldRedirectToSignIn } from "./authClient";
 import { setAuthUnavailable } from "./authAvailability";
 import {
   parseAccessView,
-  storeAccessContext,
+  enterAccountAccess,
   type AccessView,
 } from "../access/client";
 import { pendingInvitation } from "../access/invitationClient";
@@ -189,16 +189,10 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           return;
         }
 
-        if (nextUser.access && !nextUser.access.selectedContext) {
-          storeAccessContext(null);
-          if (
-            router.pathname !== "/app/choose-context" &&
-            router.pathname !== "/invite"
-          ) {
-            keepCheckingForRedirect = true;
-            router.replace("/app/choose-context");
-            return;
-          }
+        if (nextUser.access) {
+          if (nextUser.access.selectedContext !== "account")
+            throw new Error("Account access is unavailable");
+          enterAccountAccess();
         }
 
         setUser(nextUser);
@@ -246,7 +240,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         const storedBrand = readSelectedBrand();
         const nextSelectedBrand = selectAuthenticationBrand(
           nextUser,
-          storedBrand,
+          nextUser.access && requiredBrand ? requiredBrand : storedBrand,
         );
         if (nextSelectedBrand) {
           storeSelectedBrand(nextSelectedBrand);

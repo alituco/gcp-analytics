@@ -129,8 +129,22 @@ describe(
       assert.equal(bootstrap.status, 200);
       const payload = await bootstrap.json();
       assert.equal(payload.user.role, "viewer");
-      assert.deepEqual(payload.user.accessibleBrands, []);
-      assert.deepEqual(payload.user.capabilities, []);
+      assert.deepEqual(payload.user.accessibleBrands, ["rusty_taco"]);
+      assert.deepEqual(payload.user.capabilities.sort(), [
+        "analytics.read",
+        "dbac.sales.read",
+      ]);
+      assert.equal(payload.user.access.selectedContext, "account");
+      const accountRoster = await get(
+        "/api/stores?brand=rusty_taco&accessModule=daily-sales",
+      );
+      assert.equal(accountRoster.status, 200);
+      assert.deepEqual(
+        (await accountRoster.json()).stores.map((s: { id: number }) =>
+          Number(s.id),
+        ),
+        [mine],
+      );
       assert.equal((await get("/api/stores?brand=rusty_taco")).status, 403);
       const scoped = await get(
         "/api/stores?brand=rusty_taco",
@@ -209,10 +223,12 @@ describe(
           .status,
         403,
       );
-      const bootstrap = await (
-        await get("/api/auth/me", `organization:${org}`)
-      ).json();
-      assert.equal(bootstrap.user.access.selectedContext, null);
+      assert.equal(
+        (await get("/api/auth/me", `organization:${org}`)).status,
+        403,
+      );
+      const bootstrap = await (await get("/api/auth/me")).json();
+      assert.equal(bootstrap.user.access.selectedContext, "account");
       assert.deepEqual(bootstrap.user.access.contexts, []);
     });
     test("global inactivity closes both existing-session bootstrap and data", async () => {

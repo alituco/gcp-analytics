@@ -22,7 +22,7 @@ const DailyReportsPage: AppPageComponent = () => {
     },
   );
   if (checking || !moduleAccess.activeBrand) return null;
-  if (!user?.access || user.access.selectedContext === "platform")
+  if (!user?.access || user.access.canManagePlatform)
     return <DailyReportsDashboard />;
   return (
     <>

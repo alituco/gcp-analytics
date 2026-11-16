@@ -1,3 +1,4 @@
+import type { AccessView } from "../access/client";
 import { isAnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 
 export type AuthLandingUser = {
@@ -5,6 +6,7 @@ export type AuthLandingUser = {
   accessProfile?: string;
   accessibleBrands?: unknown;
   capabilities?: unknown;
+  access?: AccessView;
 };
 
 export function selectAuthenticationBrand(
@@ -16,6 +18,7 @@ export function selectAuthenticationBrand(
         .filter(isAnalyticsBrand)
         .filter(
           (brand) =>
+            user.access?.version === 2 ||
             user.role === "admin" ||
             user.accessProfile !== "dbac_reporting" ||
             brand === "dunn_brothers",
@@ -35,14 +38,20 @@ export function getAuthLandingPath(user: AuthLandingUser): string {
     );
   return !selectAuthenticationBrand(user, null) && canReadDbac
     ? "/app/analytics/shopify-sales"
-    : "/app/analytics/daily-sales";
+    : user.access?.version === 2
+      ? "/app/analytics"
+      : "/app/analytics/daily-sales";
 }
 
 export function isAuthProfileRouteAllowed(
   user: AuthLandingUser,
   pathname: string,
 ): boolean {
-  if (user.role === "admin" || user.accessProfile !== "dbac_reporting")
+  if (
+    user.access?.version === 2 ||
+    user.role === "admin" ||
+    user.accessProfile !== "dbac_reporting"
+  )
     return true;
   return [
     "/app",

@@ -112,16 +112,19 @@ function request(
   };
 }
 
-test("bootstrap lists independent contexts and never returns old admin/store grants without a selection", () => {
+test("bootstrap defaults to account reporting while preserving independent grant authority", () => {
   const result = buildV2RequestAuthContext(loaded(), request("/auth/me"));
   assert.equal(result.role, "viewer");
-  assert.deepEqual(result.accessibleBrands, []);
-  assert.deepEqual(result.capabilities, []);
+  assert.deepEqual(result.accessibleBrands, ["rusty_taco"]);
+  assert.deepEqual(result.capabilities.sort(), [
+    "analytics.read",
+    "dbac.sales.read",
+  ]);
   assert.deepEqual(
     result.accessView?.contexts.map((c) => c.key),
     ["dbac", `organization:${org}`],
   );
-  assert.equal(result.accessView?.selectedContext, null);
+  assert.equal(result.accessView?.selectedContext, "account");
 });
 
 test("an old-cookie owner has only their business roster, no implicit platform or DBAC authority", () => {
@@ -195,14 +198,17 @@ test("global inactivity and absent enforcement records override every context", 
   assert.throws(() => buildV2RequestAuthContext(missing, request("/auth/me")));
 });
 
-test("revoked context offers the picker again without restoring its data", () => {
+test("revoked explicit context is rejected; account bootstrap retains only remaining grants", () => {
   const value = loaded();
   value.snapshot = { ...value.snapshot, memberships: [] };
-  const result = buildV2RequestAuthContext(
-    value,
-    request("/auth/me", `organization:${org}`),
+  assert.throws(() =>
+    buildV2RequestAuthContext(
+      value,
+      request("/auth/me", `organization:${org}`),
+    ),
   );
-  assert.equal(result.accessView?.selectedContext, null);
+  const result = buildV2RequestAuthContext(value, request("/auth/me"));
+  assert.equal(result.accessView?.selectedContext, "account");
   assert.deepEqual(result.accessibleBrands, []);
   assert.deepEqual(
     result.accessView?.contexts.map((c) => c.key),

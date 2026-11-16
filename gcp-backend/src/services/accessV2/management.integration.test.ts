@@ -248,6 +248,68 @@ describe(
       });
     });
 
+    test("account management resolves the target business and never merges owner and viewer roles", async () => {
+      await fixture(async (db, service, f) => {
+        await db.query(
+          "INSERT INTO organization_memberships(user_id,organization_id,role,store_mode,module_mode) VALUES($1,$2,'viewer','selected','selected')",
+          [f.owner.userId, f.orgB],
+        );
+        const actor = { userId: f.owner.userId, contextHeader: undefined };
+        const team = (await service.team(actor, f.orgA)) as {
+          organization: { id: string };
+        };
+        assert.equal(team.organization.id, f.orgA);
+        await assert.rejects(service.team(actor, f.orgB));
+        const invitation = {
+          ...proposal(),
+          email: "account-invite@example.invalid",
+          selectedStoreIds: [f.storeA],
+          selectedModuleIds: ["daily-sales"],
+          expectedRevision: await orgRevision(db, f.orgA),
+          reason,
+        };
+        const created = (await service.mutate(
+          actor,
+          "invitation.create",
+          { organizationId: f.orgA },
+          invitation,
+        )) as { invitation: { id: string; revision: number } };
+        await assert.rejects(
+          service.mutate(
+            actor,
+            "invitation.create",
+            { organizationId: f.orgB },
+            {
+              ...invitation,
+              selectedStoreIds: [f.storeB],
+              expectedRevision: await orgRevision(db, f.orgB),
+            },
+          ),
+        );
+        await service.mutate(
+          actor,
+          "invitation.revoke",
+          { invitationId: created.invitation.id },
+          { expectedRevision: created.invitation.revision, reason },
+        );
+        assert.equal(
+          (
+            await db.query(
+              "SELECT status FROM access_invitations WHERE id=$1",
+              [created.invitation.id],
+            )
+          ).rows[0].status,
+          "revoked",
+        );
+        await assert.rejects(service.overview(actor));
+        const overview = (await service.overview({
+          ...f.platform,
+          contextHeader: "account",
+        })) as { users: unknown[] };
+        assert(overview.users.length > 0);
+      });
+    });
+
     test("real management HTTP routes deny outsider-ID bypass in business contexts and preserve platform assignment", async () => {
       await fixture(async (db, _service, f) => {
         const originalQuery = pool.query;

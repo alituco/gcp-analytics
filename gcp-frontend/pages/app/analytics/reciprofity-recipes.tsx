@@ -12,9 +12,7 @@ const RecipesPage: AppPageComponent = () => {
   if (checking) return null;
   return (
     <ReciprofityRecipeViewer
-      readOnly={Boolean(
-        user?.access && user.access.selectedContext !== "platform",
-      )}
+      readOnly={Boolean(user?.access && !user.access.canManagePlatform)}
     />
   );
 };

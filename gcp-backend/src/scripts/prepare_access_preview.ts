@@ -11,13 +11,22 @@ import {
 
 // Entirely synthetic. This script never imports app/config/env or reads .env.
 export const ACCESS_PREVIEW_PASSWORD = "AccessPreview!2026";
-export async function prepareAccessPreview(): Promise<{
+export async function prepareAccessPreview(
+  options: { frontendPort?: number; backendPort?: number } = {},
+): Promise<{
   filename: string;
   cleanup: () => Promise<void>;
 }> {
   assert.equal(
     process.env.ACCESS_PREVIEW_ALLOW_SETUP,
     "synthetic-local-preview",
+  );
+  const frontendPort = options.frontendPort ?? 3040;
+  const backendPort = options.backendPort ?? 4041;
+  assert(
+    (frontendPort === 3040 && backendPort === 4041) ||
+      (frontendPort === 3046 && backendPort === 4046),
+    "Unsupported synthetic preview ports",
   );
   const isolated = await createIsolatedAccessTestDatabase("preview");
   const db = createAccessTestPool(isolated.databaseUrl);
@@ -32,6 +41,10 @@ export async function prepareAccessPreview(): Promise<{
       "viewer",
       "accountant",
       "elizabeth",
+      "weeklyonly",
+      "noaccess",
+      "manager",
+      "mixedbrands",
     ];
     const users: Record<string, number> = {};
     for (const name of names) {
@@ -102,17 +115,23 @@ export async function prepareAccessPreview(): Promise<{
           [org, brand, module],
         );
     }
-    for (const [name, role] of [
-      ["owner", "owner"],
-      ["admin", "admin"],
+    for (const [name, role, organization] of [
+      ["owner", "owner", organizations[0]],
+      ["admin", "admin", organizations[0]],
+      ["manager", "admin", organizations[0]],
+      ["manager", "owner", organizations[1]],
     ]) {
       await db.query(
         "INSERT INTO public.organization_memberships(user_id,organization_id,role,store_mode,module_mode) VALUES($1,$2,$3,'all_eligible','all_approved')",
-        [users[name], organizations[0], role],
+        [users[name], organization, role],
       );
     }
     for (const [name, org, store, modules] of [
       ["viewer", organizations[0], stores[0], ["daily-sales"]],
+      ["weeklyonly", organizations[0], stores[0], ["weekly-sales"]],
+      ["mixedbrands", organizations[0], stores[0], ["daily-sales"]],
+      ["mixedbrands", organizations[2], stores[3], ["weekly-sales"]],
+      ["owner", organizations[1], stores[2], ["daily-sales"]],
       ["accountant", organizations[0], stores[0], ["daily-sales"]],
       [
         "accountant",
@@ -184,8 +203,8 @@ export async function prepareAccessPreview(): Promise<{
         {
           kind: "synthetic-access-preview",
           databaseUrl: isolated.databaseUrl,
-          frontendOrigin: "http://localhost:3040",
-          port: 4041,
+          frontendOrigin: `http://localhost:${frontendPort}`,
+          port: backendPort,
           cookieName: "gcp_access_preview",
           jwtSecret: randomBytes(48).toString("base64url"),
           password: ACCESS_PREVIEW_PASSWORD,
@@ -213,7 +232,7 @@ if (require.main === module) {
   prepareAccessPreview()
     .then(({ filename }) => {
       process.stdout.write(
-        `Synthetic access preview ready: ${filename}\nFrontend: http://localhost:3040\nAccounts: platform, corporate, owner, admin, viewer, accountant, elizabeth @access-preview.example.invalid\nSynthetic password: ${ACCESS_PREVIEW_PASSWORD}\n`,
+        `Synthetic access preview ready: ${filename}\nFrontend: http://localhost:3040\nAccounts: platform, corporate, owner, admin, viewer, accountant, elizabeth, weeklyonly, noaccess, manager, mixedbrands @access-preview.example.invalid\nSynthetic password: ${ACCESS_PREVIEW_PASSWORD}\n`,
       );
     })
     .catch(() => {

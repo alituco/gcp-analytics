@@ -7,6 +7,7 @@ export async function fetchStores(
   brand: AnalyticsBrand,
 ): Promise<HourlyStore[]> {
   const stores = await fetchBrandStores(brand, {
+    accessModule: "hourly-sales",
     rustyPlumChecklistOnly: brand === "rusty_taco",
   });
   const list: HourlyStore[] = stores

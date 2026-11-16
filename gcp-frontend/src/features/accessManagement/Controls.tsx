@@ -204,7 +204,7 @@ export function ChangeReview({
     if (!pending || !reason.trim() || busy) return;
     if (readAccessContext() !== pending.context) {
       setPending(null);
-      setError("Your business context changed. Review the change again.");
+      setError("Your account access changed. Review the change again.");
       return;
     }
     setBusy(true);

@@ -12,13 +12,14 @@ import {
 import {
   authorizeDbacOperation,
   authorizeModuleOperation,
+  hasPlatformAccess,
   parseContextSelection,
   resolveAccessContext,
   resolveAuthorizationMode,
 } from "./policy";
 import type { LoadedAccess } from "./repository";
 import type { AccessExecution } from "./runtime";
-import { resolveStoreScope } from "./scope";
+import { resolveStoreScope, unionStoreScopes } from "./scope";
 import type {
   AuthorizedStoreScope,
   ContextSelection,
@@ -86,6 +87,11 @@ export type AccessView = {
   effectiveModulesByBrand: Record<string, string[]>;
   canManagePlatform: boolean;
   canManageTeam: boolean;
+  managementOrganizations: Array<{
+    id: string;
+    label: string;
+    role: "owner" | "admin";
+  }>;
 };
 
 function contextKey(selection: ContextSelection): string {
@@ -137,10 +143,14 @@ export function buildAccessView(
   selected: ContextSelection | null,
 ): AccessView {
   const modules: Record<string, string[]> = {};
+  const availableContexts = listAccessContexts(loaded);
+  const canManagePlatform = resolveAccessContext(loaded.snapshot, {
+    kind: "platform",
+  }).ok;
   if (context) {
     for (const [moduleId, definition] of Object.entries(ACCESS_MANIFEST)) {
       if (
-        context.kind !== "platform" &&
+        !hasPlatformAccess(context) &&
         moduleId !== "dbac-sales" &&
         (!MODULE_ADAPTERS[moduleId] ||
           !IMPLEMENTED_ACCESS_ADAPTERS.has(MODULE_ADAPTERS[moduleId]))
@@ -174,14 +184,26 @@ export function buildAccessView(
   }
   return {
     version: 2,
-    contexts: listAccessContexts(loaded),
+    contexts: availableContexts,
     selectedContext: context && selected ? contextKey(selected) : null,
     effectiveModulesByBrand: modules,
-    canManagePlatform: context?.kind === "platform",
+    canManagePlatform,
     canManageTeam:
-      context?.kind === "platform" ||
-      (context?.kind === "organization" &&
-        context.membership.role !== "viewer"),
+      canManagePlatform ||
+      availableContexts.some(
+        (c) => c.kind === "organization" && ["owner", "admin"].includes(c.role),
+      ),
+    managementOrganizations: availableContexts
+      .filter(
+        (c) =>
+          c.kind === "organization" &&
+          (c.role === "owner" || c.role === "admin"),
+      )
+      .map((c) => ({
+        id: c.key.slice(13),
+        label: c.label,
+        role: c.role as "owner" | "admin",
+      })),
   };
 }
 
@@ -221,15 +243,8 @@ export function buildV2RequestAuthContext(
   if (selection.ok) {
     const resolved = resolveAccessContext(loaded.snapshot, selection.value);
     if (resolved.ok) context = resolved.value;
-    else if (operation.kind !== "identity")
-      throw new AccessHttpError("CONTEXT_FORBIDDEN");
-  } else if (operation.kind !== "identity") {
-    throw new AccessHttpError(
-      selection.reason === "context_required"
-        ? "CONTEXT_REQUIRED"
-        : "CONTEXT_FORBIDDEN",
-    );
-  }
+    else throw new AccessHttpError("CONTEXT_FORBIDDEN");
+  } else throw new AccessHttpError("CONTEXT_FORBIDDEN");
   const view = buildAccessView(
     loaded,
     context,
@@ -239,7 +254,7 @@ export function buildV2RequestAuthContext(
   const accessibleStoreIdsByBrand: Record<string, number[]> = {};
   const accessibleStoreIdNumsByBrand: Record<string, number[]> = {};
   const capabilities = new Set<AuthCapability>();
-  if (context?.kind === "platform") {
+  if (hasPlatformAccess(context)) {
     for (const value of [
       "analytics.read",
       "dbac.sales.read",
@@ -254,11 +269,17 @@ export function buildV2RequestAuthContext(
       "features.preview",
     ] as AuthCapability[])
       capabilities.add(value);
-  } else if (context?.kind === "dbac") {
-    capabilities.add("dbac.sales.read");
-    if (context.level === "manage") capabilities.add("dbac.sales.manage");
-  } else if (Object.keys(view.effectiveModulesByBrand).length) {
-    capabilities.add("analytics.read");
+  } else if (context) {
+    if (authorizeDbacOperation(context, "read").ok)
+      capabilities.add("dbac.sales.read");
+    if (authorizeDbacOperation(context, "manage").ok)
+      capabilities.add("dbac.sales.manage");
+    if (
+      Object.keys(view.effectiveModulesByBrand).some(
+        (brand) => brand !== "dbac",
+      )
+    )
+      capabilities.add("analytics.read");
   }
   const attachScope = (brandKey: string, moduleId: string, action: string) => {
     if (!context) throw new AccessHttpError("CONTEXT_REQUIRED");
@@ -273,7 +294,7 @@ export function buildV2RequestAuthContext(
   if (operation.kind === "module") {
     if (!context) throw new AccessHttpError("CONTEXT_REQUIRED");
     if (
-      context.kind !== "platform" &&
+      !hasPlatformAccess(context) &&
       !IMPLEMENTED_ACCESS_ADAPTERS.has(operation.scopeAdapter)
     )
       throw new AccessHttpError("MODULE_NOT_READY");
@@ -291,9 +312,24 @@ export function buildV2RequestAuthContext(
     }
   } else if (operation.kind === "store-options") {
     if (!context) throw new AccessHttpError("CONTEXT_REQUIRED");
+    const selector = req.query.accessModule;
+    if (
+      selector !== undefined &&
+      (typeof selector !== "string" ||
+        !(operation.eligibleModuleIds as readonly string[]).includes(selector))
+    )
+      throw new AccessHttpError("INVALID_MODULE");
+    if (
+      selector === undefined &&
+      context.kind === "account" &&
+      !hasPlatformAccess(context)
+    )
+      throw new AccessHttpError("MODULE_REQUIRED");
     for (const brandKey of requestedBrands(req, operation)) {
       const moduleId = operation.eligibleModuleIds.find(
         (id) =>
+          (selector === undefined || id === selector) &&
+          IMPLEMENTED_ACCESS_ADAPTERS.has(MODULE_ADAPTERS[id]!) &&
           authorizeModuleOperation(context!, {
             moduleId: id,
             action: "read",
@@ -307,7 +343,7 @@ export function buildV2RequestAuthContext(
     if (!context || !authorizeDbacOperation(context, operation.action).ok)
       throw new AccessHttpError("DBAC_FORBIDDEN");
   } else if (operation.kind === "platform-admin") {
-    if (context?.kind !== "platform")
+    if (!hasPlatformAccess(context))
       throw new AccessHttpError("PLATFORM_REQUIRED");
   }
   // Bootstrap and platform administration need a roster for their selected context,
@@ -316,12 +352,28 @@ export function buildV2RequestAuthContext(
     for (const [brandKey, modules] of Object.entries(
       view.effectiveModulesByBrand,
     )) {
-      const moduleId = modules.find((id) =>
+      const moduleIds = modules.filter((id) =>
         ["stores", "store_dates"].includes(
           getModuleDefinition(id)?.dataScope ?? "",
         ),
       );
-      if (moduleId) attachScope(brandKey, moduleId, "read");
+      if (moduleIds.length && context) {
+        const candidates = moduleIds.map((moduleId) =>
+          resolveStoreScope(
+            context!,
+            { moduleId, action: "read", brandKey },
+            loaded.stores,
+          ),
+        );
+        const combined = unionStoreScopes(
+          context,
+          { moduleId: "store-options", action: "read", brandKey },
+          candidates.flatMap((candidate) =>
+            candidate.ok ? [candidate.value] : [],
+          ),
+        );
+        if (combined.ok) scopes[brandKey] = combined.value;
+      }
     }
   }
   for (const [brandKey, scope] of Object.entries(scopes)) {
@@ -340,7 +392,7 @@ export function buildV2RequestAuthContext(
       : operation.kind === "module" || operation.kind === "store-options"
         ? requestedBrands(req, operation)
         : [];
-  const role = context?.kind === "platform" ? "admin" : "viewer";
+  const role = hasPlatformAccess(context) ? "admin" : "viewer";
   const execution: AccessExecution = { loaded, context, operation, scopes };
   return {
     user: { ...loaded.user, role },

@@ -280,14 +280,8 @@ export default function AccountPage() {
                 {user?.access && (
                   <div
                     className="d-flex flex-wrap gap-2 mb-3"
-                    aria-label="Workspace controls"
+                    aria-label="Access management"
                   >
-                    <Link
-                      className="btn btn-outline-primary"
-                      href="/app/choose-context"
-                    >
-                      Switch workspace
-                    </Link>
                     {user.access.canManagePlatform && (
                       <Link
                         className="btn btn-outline-primary"

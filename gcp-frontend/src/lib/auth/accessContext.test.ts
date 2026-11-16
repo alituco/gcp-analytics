@@ -2,88 +2,102 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   accessFetch,
+  enterAccountAccess,
   parseAccessView,
   readAccessContext,
   readSelectedBrand,
   storeAccessContext,
   storeSelectedBrand,
 } from "../access/client";
+import {
+  fetchAccessibleAnalyticsBrands,
+  fetchAccessibleBrandsForModule,
+} from "../api/analyticsBrands";
 import { proxyAuthHeaders } from "../api/proxyAuthHeaders";
 import { getAnalyticsModuleAccess } from "./moduleAccess";
 
 function storage() {
   const entries = new Map<string, string>();
   return {
+    get length() {
+      return entries.size;
+    },
+    key: (index: number) => [...entries.keys()][index] ?? null,
     getItem: (key: string) => entries.get(key) ?? null,
     setItem: (key: string, value: string) => entries.set(key, value),
     removeItem: (key: string) => entries.delete(key),
   };
 }
 
-test("context and brand selections stay inside the tab and workspace", () => {
+test("account access clears stale business preferences and preserves the current brand within the tab", () => {
   const previous = globalThis.window;
-  const shared = storage();
   const first = {
     sessionStorage: storage(),
-    localStorage: shared,
-    location: { origin: "https://dashboard.example" },
-  };
-  const second = {
-    sessionStorage: storage(),
-    localStorage: shared,
+    localStorage: storage(),
     location: { origin: "https://dashboard.example" },
   };
   try {
     globalThis.window = first as unknown as Window & typeof globalThis;
-    storeAccessContext("staff");
-    storeSelectedBrand("rusty_taco");
-    storeAccessContext("dbac");
-    assert.equal(readSelectedBrand(), null);
-    storeAccessContext("staff");
+    first.sessionStorage.setItem("dashboard-access-context-v2", "staff");
+    first.sessionStorage.setItem("dashboard-access-brand:staff", "rusty_taco");
+    first.sessionStorage.setItem(
+      "dashboard-access-brand:dbac",
+      "dunn_brothers",
+    );
+    first.sessionStorage.setItem("dashboard-pending-invitation", "pending");
+    enterAccountAccess();
+    assert.equal(readAccessContext(), "account");
     assert.equal(readSelectedBrand(), "rusty_taco");
+    assert.equal(
+      first.sessionStorage.getItem("dashboard-access-brand:staff"),
+      null,
+    );
+    assert.equal(
+      first.sessionStorage.getItem("dashboard-access-brand:dbac"),
+      null,
+    );
+    assert.equal(
+      first.sessionStorage.getItem("dashboard-pending-invitation"),
+      "pending",
+    );
+    storeSelectedBrand("dunn_brothers");
+    assert.equal(readSelectedBrand(), "dunn_brothers");
+    const second = { ...first, sessionStorage: storage() };
     globalThis.window = second as unknown as Window & typeof globalThis;
     assert.equal(readAccessContext(), null);
-    storeAccessContext("platform");
-    storeSelectedBrand("dunn_brothers");
-    globalThis.window = first as unknown as Window & typeof globalThis;
-    assert.equal(readAccessContext(), "staff");
-    assert.equal(readSelectedBrand(), "rusty_taco");
+    assert.equal(readSelectedBrand(), null);
   } finally {
     globalThis.window = previous;
   }
 });
 
-test("only same-origin API requests receive context, and late old-context responses are discarded", async () => {
-  const previousWindow = globalThis.window;
-  const previousFetch = globalThis.fetch;
-  const requests: Array<{ url: string; headers: Headers }> = [];
+test("account requests discard stale workspace headers and responses after logout", async () => {
+  const previousWindow = globalThis.window,
+    previousFetch = globalThis.fetch;
+  const requests: Headers[] = [];
   try {
     globalThis.window = {
       sessionStorage: storage(),
       localStorage: storage(),
       location: { origin: "https://dashboard.example" },
     } as unknown as Window & typeof globalThis;
-    globalThis.fetch = async (input, init) => {
-      requests.push({
-        url: String(input),
-        headers: new Headers(init?.headers),
-      });
+    window.sessionStorage.setItem("dashboard-access-context-v2", "staff");
+    globalThis.fetch = async (_input, init) => {
+      requests.push(new Headers(init?.headers));
       return new Response("{}");
     };
-    storeAccessContext("staff");
-    await accessFetch("/api/stores?brand=rusty_taco");
-    await accessFetch("https://files.example/report.pdf");
-    await accessFetch("/assets/logo.png");
-    assert.equal(requests[0].headers.get("x-access-context"), "staff");
-    assert.equal(requests[1].headers.get("x-access-context"), null);
-    assert.equal(requests[2].headers.get("x-access-context"), null);
-    let finish!: (r: Response) => void;
+    await accessFetch("/api/stores?brand=rusty_taco", {
+      headers: { "X-Access-Context": "platform" },
+    });
+    assert.equal(requests[0].get("x-access-context"), null);
+    enterAccountAccess();
+    let finish!: (response: Response) => void;
     globalThis.fetch = async () =>
       new Promise<Response>((resolve) => {
         finish = resolve;
       });
     const pending = accessFetch("/api/stores?brand=rusty_taco");
-    storeAccessContext("dbac");
+    storeAccessContext(null);
     finish(new Response("{}"));
     await assert.rejects(
       pending,
@@ -118,7 +132,7 @@ test("v2 module navigation uses the explicit approved module list even for an ol
   const access = parseAccessView({
     version: 2,
     contexts: [],
-    selectedContext: "staff",
+    selectedContext: "account",
     canManagePlatform: false,
     canManageTeam: false,
     effectiveModulesByBrand: {
@@ -143,8 +157,8 @@ test("v2 module navigation uses the explicit approved module list even for an ol
     false,
   );
   assert.equal(
-    getAnalyticsModuleAccess("dunn-hot-cold-analysis", context).activeBrand,
-    "dunn_brothers",
+    getAnalyticsModuleAccess("dunn-hot-cold-analysis", context).allowed,
+    false,
   );
   assert.equal(
     getAnalyticsModuleAccess("dunn-hot-cold-analysis", {
@@ -153,4 +167,54 @@ test("v2 module navigation uses the explicit approved module list even for an ol
     }).allowed,
     false,
   );
+});
+
+test("report brand pickers use exact module grants and preserve legacy brand scope", async () => {
+  const originalFetch = globalThis.fetch;
+  let user: { accessibleBrands: string[]; access?: unknown } = {
+    accessibleBrands: ["rusty_taco", "dunn_brothers", "future_brand"],
+    access: {
+      version: 2,
+      contexts: [],
+      selectedContext: "account",
+      canManagePlatform: false,
+      canManageTeam: false,
+      effectiveModulesByBrand: {
+        rusty_taco: ["daily-sales"],
+        dunn_brothers: ["weekly-sales"],
+        future_brand: ["store-profiles"],
+      },
+    },
+  };
+  try {
+    globalThis.fetch = async () => Response.json({ user });
+    assert.deepEqual(await fetchAccessibleAnalyticsBrands("daily-sales"), [
+      "rusty_taco",
+    ]);
+    assert.deepEqual(await fetchAccessibleAnalyticsBrands("weekly-sales"), [
+      "dunn_brothers",
+    ]);
+    assert.deepEqual(await fetchAccessibleAnalyticsBrands("hourly-sales"), []);
+    assert.deepEqual(await fetchAccessibleBrandsForModule("store-profiles"), [
+      "future_brand",
+    ]);
+    user = {
+      accessibleBrands: ["rusty_taco", "dunn_brothers", "future_brand"],
+    };
+    assert.deepEqual(await fetchAccessibleAnalyticsBrands("daily-sales"), [
+      "rusty_taco",
+      "dunn_brothers",
+    ]);
+    assert.deepEqual(
+      await fetchAccessibleBrandsForModule("store-profiles"),
+      user.accessibleBrands,
+    );
+    user.access = { version: 2 };
+    await assert.rejects(
+      fetchAccessibleAnalyticsBrands("daily-sales"),
+      /Invalid access response/,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

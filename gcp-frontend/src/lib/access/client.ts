@@ -1,7 +1,7 @@
 export type AccessContextOption = {
   key: string;
   label: string;
-  kind: "platform" | "staff" | "organization" | "dbac";
+  kind: "account" | "platform" | "staff" | "organization" | "dbac";
   role: string;
 };
 export type AccessView = {
@@ -11,10 +11,26 @@ export type AccessView = {
   effectiveModulesByBrand: Record<string, string[]>;
   canManagePlatform: boolean;
   canManageTeam: boolean;
+  managementOrganizations?: Array<{
+    id: string;
+    label: string;
+    role: "owner" | "admin";
+  }>;
 };
 
+export const BRAND_CHANGE_EVENT = "dashboard-brand-changed";
 const CONTEXT_KEY = "dashboard-access-context-v2";
+let accessGeneration = 0;
 export function accessRoleLabel(access: AccessView | undefined): string | null {
+  if (access?.selectedContext === "account") {
+    if (access.canManagePlatform) return "Platform Admin";
+    if (access.canManageTeam) return "Team manager";
+    if (access.contexts.some((value) => value.kind === "staff"))
+      return "Corporate Viewer";
+    if (access.contexts.length === 1 && access.contexts[0].kind === "dbac")
+      return "DBAC access";
+    return "Viewer";
+  }
   const context = access?.contexts.find(
     (value) => value.key === access.selectedContext,
   );
@@ -33,7 +49,7 @@ export function accessRoleLabel(access: AccessView | undefined): string | null {
   );
 }
 const CONTEXT_PATTERN =
-  /^(?:platform|staff|dbac|organization:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/;
+  /^(?:account|platform|staff|dbac|organization:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/;
 
 export function readAccessContext(): string | null {
   if (typeof window === "undefined") return null;
@@ -45,23 +61,33 @@ export function readAccessContext(): string | null {
   }
 }
 
-/** A tab chooses one context. Cookies and cross-tab localStorage never select it. */
+/** Clear authentication-bound UI state without selecting a business scope. */
 export function storeAccessContext(context: string | null): void {
   if (typeof window === "undefined") return;
-  if (context !== null && !CONTEXT_PATTERN.test(context))
+  if (context !== null && context !== "account")
     throw new Error("Invalid access context");
+  accessGeneration++;
   if (context === null) window.sessionStorage.removeItem(CONTEXT_KEY);
   else window.sessionStorage.setItem(CONTEXT_KEY, context);
 }
 
-export function selectAccessContext(
-  context: string,
-  destination = "/app/analytics",
-): void {
-  storeAccessContext(context);
-  // A full navigation disposes the previous context's React state and in-memory
-  // query caches. Other tabs keep their independent sessionStorage selection.
-  window.location.assign(destination);
+/** Migrate tab preferences; permissions always come from the account response. */
+export function enterAccountAccess(): void {
+  if (typeof window === "undefined") return;
+  const previous = readAccessContext();
+  const brand = readSelectedBrand();
+  const keep = accessBrandStorageKey("account");
+  const keys = Array.from(
+    { length: window.sessionStorage.length },
+    (_, index) => window.sessionStorage.key(index),
+  );
+  for (const key of keys) {
+    if (key?.startsWith("dashboard-access-brand:") && key !== keep)
+      window.sessionStorage.removeItem(key);
+  }
+  window.sessionStorage.setItem(CONTEXT_KEY, "account");
+  if (previous !== "account" && brand)
+    window.sessionStorage.setItem(keep, brand);
 }
 
 export function accessBrandStorageKey(
@@ -83,8 +109,10 @@ export function storeSelectedBrand(brand: string | null): void {
   const context = readAccessContext();
   const storage = context ? window.sessionStorage : window.localStorage;
   const key = accessBrandStorageKey(context);
+  const previous = storage.getItem(key);
   if (brand) storage.setItem(key, brand);
   else storage.removeItem(key);
+  if (previous !== brand) window.dispatchEvent?.(new Event(BRAND_CHANGE_EVENT));
 }
 
 export function parseAccessView(raw: unknown): AccessView | undefined {
@@ -114,7 +142,9 @@ export function parseAccessView(raw: unknown): AccessView | undefined {
         typeof c.key !== "string" ||
         !CONTEXT_PATTERN.test(c.key) ||
         typeof c.label !== "string" ||
-        !["platform", "staff", "organization", "dbac"].includes(c.kind) ||
+        !["account", "platform", "staff", "organization", "dbac"].includes(
+          c.kind,
+        ) ||
         typeof c.role !== "string",
     )
   )
@@ -126,10 +156,23 @@ export function parseAccessView(raw: unknown): AccessView | undefined {
     )
   )
     throw new Error("Invalid access response");
+  if (
+    v.managementOrganizations !== undefined &&
+    (!Array.isArray(v.managementOrganizations) ||
+      v.managementOrganizations.some(
+        (org) =>
+          !org ||
+          typeof org.id !== "string" ||
+          !CONTEXT_PATTERN.test(`organization:${org.id}`) ||
+          typeof org.label !== "string" ||
+          !["owner", "admin"].includes(org.role),
+      ))
+  )
+    throw new Error("Invalid access response");
   return v;
 }
 
-/** Only our API receives the context. The backend independently verifies it. */
+/** Reporting uses the account scope; stale workspace headers never narrow or widen it. */
 export async function accessFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
@@ -148,14 +191,13 @@ export async function accessFetch(
     !url.pathname.startsWith("/api/")
   )
     return fetch(input, init);
-  const selected = readAccessContext();
+  const generation = accessGeneration;
   const headers = new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined),
   );
-  if (selected) headers.set("X-Access-Context", selected);
-  else headers.delete("X-Access-Context");
+  headers.delete("X-Access-Context");
   const response = await fetch(input, { ...init, headers });
-  if (readAccessContext() !== selected)
-    throw new DOMException("Access context changed", "AbortError");
+  if (accessGeneration !== generation)
+    throw new DOMException("Account access changed", "AbortError");
   return response;
 }

@@ -8,18 +8,18 @@ This document records the agreed policy, current implementation evidence, propos
 
 Keep existing user IDs, historical-password migration, and Google/native identity bindings. Add explicit permissions around the existing authentication system. Do not switch identity providers or import role authority from browser state, email domains, or stale token claims.
 
-| Role or profile | Reporting scope and actions | People administration |
-| --- | --- | --- |
-| Platform Admin | Explicit platform-wide administration | Staff access, businesses, owners, memberships, module approvals, store assignments, and global account status |
-| Corporate Viewer | Approved modules; all brands or selected brands; view/download only | None |
-| Franchisee Owner | All approved stores and modules in their business; view/download only | Add/remove business admins and viewers; manage viewers' assignments |
-| Franchisee Admin | Same business-wide reporting scope as owner; view/download only | Add/remove viewers and change viewers' assignments; cannot manage owners or other admins |
-| Franchisee Viewer | Explicit stores or all current/future eligible stores; explicit modules or all current/future approved modules | None |
-| Custom Staff | Explicit module permissions, with independent data scope | None unless an independently approved authority exists |
+| Role or profile   | Reporting scope and actions                                                                                    | People administration                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Platform Admin    | Explicit platform-wide administration                                                                          | Staff access, businesses, owners, memberships, module approvals, store assignments, and global account status |
+| Corporate Viewer  | Approved modules; all brands or selected brands; view/download only                                            | None                                                                                                          |
+| Franchisee Owner  | All approved stores and modules in their business; view/download only                                          | Add/remove business admins and viewers; manage viewers' assignments                                           |
+| Franchisee Admin  | Same business-wide reporting scope as owner; view/download only                                                | Add/remove viewers and change viewers' assignments; cannot manage owners or other admins                      |
+| Franchisee Viewer | Explicit stores or all current/future eligible stores; explicit modules or all current/future approved modules | None                                                                                                          |
+| Custom Staff      | Explicit module permissions, with independent data scope                                                       | None unless an independently approved authority exists                                                        |
 
 Multiple owners are allowed; only Platform Admin appoints/removes owners. Owners and business admins receive no business-data editing authority from their team-management role. An admin with a smaller store scope is not a separate franchisee role: business admins administer the whole business.
 
-One person can have multiple business memberships. The selected business determines the current reporting and delegation scope. Do not union memberships, or apply staff/platform privileges implicitly inside a franchisee context. A removed membership does not disable the person's other memberships. A globally inactive user is denied in every context and cannot be reactivated by an invitation or business administrator.
+One person can have multiple business memberships. Reporting opens directly with all permitted stores together, using the existing brand selector rather than a workspace chooser. For each exact module/action/brand, resolve each grant independently, then combine and deduplicate its authorized store/date windows. Never combine module lists and store lists independently or promote a business role into account-wide management authority. Team management resolves authority for the target business; ownership in one business cannot grant management rights in another. A removed membership does not disable the person's other memberships. A globally inactive user is denied in every context and cannot be reactivated by an invitation or business administrator.
 
 Corporate all-brand scope includes future brands, stores, and franchisees. Selected-brand staff scope includes future stores in those selected brands, not new brands. A new reporting module still requires GCP approval. Readiness is evaluated separately for every brand/module; granting a module does not publish it.
 
@@ -29,23 +29,23 @@ Franchisee MVP eligibility is limited to Daily Sales, Weekly Sales, Hourly Sales
 
 The corporate reporting preset contains:
 
-| Module ID | Display name / allowed use |
-| --- | --- |
-| daily-sales | Daily Sales, read/download |
-| weekly-sales | Weekly Sales, read/download |
-| hourly-sales | Hourly Sales, read/download |
-| dunn-hot-cold-analysis | Dunn Hot/Cold Analysis, read/download |
-| store-profiles | Store Profiles, no profile or tag edits |
-| franchisee-score-card | Franchisee Score Card, approved corporate comparisons |
-| rusty-plum-labor-report | Labor reporting where published, no administration |
-| royalty | Royalty & Ad Fund reporting, no rates or settings changes |
-| ezcater-overview | Sales, earnings, fees; no connection, import, or scheduling administration |
-| reciprofity-recipes | Recipe Viewer, no tags/catalog/product-match edits |
-| dunn-historical-checks | Dunn QU Checks, including scoped receipt detail |
-| item-sales | Dunn Item Sales, existing saved groups and downloads; no group mutation |
-| cogs-items | COGS Item Pricing and its necessary read dependencies, no sync administration |
-| daily-reports | Preview/download PDFs; no sending, recipient changes, schedules, or run administration |
-| site-zeus | SiteZeus location analytics, read only |
+| Module ID               | Display name / allowed use                                                             |
+| ----------------------- | -------------------------------------------------------------------------------------- |
+| daily-sales             | Daily Sales, read/download                                                             |
+| weekly-sales            | Weekly Sales, read/download                                                            |
+| hourly-sales            | Hourly Sales, read/download                                                            |
+| dunn-hot-cold-analysis  | Dunn Hot/Cold Analysis, read/download                                                  |
+| store-profiles          | Store Profiles, no profile or tag edits                                                |
+| franchisee-score-card   | Franchisee Score Card, approved corporate comparisons                                  |
+| rusty-plum-labor-report | Labor reporting where published, no administration                                     |
+| royalty                 | Royalty & Ad Fund reporting, no rates or settings changes                              |
+| ezcater-overview        | Sales, earnings, fees; no connection, import, or scheduling administration             |
+| reciprofity-recipes     | Recipe Viewer, no tags/catalog/product-match edits                                     |
+| dunn-historical-checks  | Dunn QU Checks, including scoped receipt detail                                        |
+| item-sales              | Dunn Item Sales, existing saved groups and downloads; no group mutation                |
+| cogs-items              | COGS Item Pricing and its necessary read dependencies, no sync administration          |
+| daily-reports           | Preview/download PDFs; no sending, recipient changes, schedules, or run administration |
+| site-zeus               | SiteZeus location analytics, read only                                                 |
 
 Generic export navigation is not a blanket data grant: every export must resolve to an approved module/action/dataset. Unapproved APIs remain denied even when they use the same underlying sales tables. Copilot, LTO campaign/export administration, invoice administration, ingestion settings, Data Validation, and unpublished modules are not included in the corporate preset. The Franchisee Dashboard currently remains unpublished; it is not silently included when it becomes ready.
 
@@ -53,20 +53,20 @@ DBAC remains independent of restaurant permissions. Preserve public.dbac_access_
 
 ### Reviewed existing-account mapping
 
-| Existing ID | Email | Target |
-| --- | --- | --- |
-| 1 | alialtaraif@gmail.com | Platform Admin |
-| 2 | aaltaraif@galacapitalpartners.com | Ormi Ploutou franchisee viewer, restricted to its assigned Rusty stores and permitted MVP modules |
-| 3 | admin@dunn.com | Disable during the authorized rollout, not during planning |
-| 4 | jgregory@galacapitalpartners.com | All-brand Corporate Viewer plus existing DBAC read |
-| 5 | yyang@galacapitalpartners.com | Keep globally inactive; already disabled live |
-| 6 | rdoshi@magservicesinc.com | Rusty-only Corporate Viewer |
-| 7 | view@dunnbrothers.com | Dunn-only Corporate Viewer |
-| 8 | banderson@dunnbrothers.com | Dunn-only Corporate Viewer |
-| 9 | pgarofano@dunnbrothers.com | Dunn-only Corporate Viewer |
-| 10 | ddrago@rustytaco.com | Rusty-only Corporate Viewer |
-| 11 | mmeche@mooyah.com | Rusty-only Corporate Viewer, as explicitly confirmed; do not infer scope from its email domain |
-| 12 | emac@dunnbrothers.com | Custom Staff: assigned Dunn reporting in the four MVP modules plus existing DBAC manage |
+| Existing ID | Email                             | Target                                                                                            |
+| ----------- | --------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1           | alialtaraif@gmail.com             | Platform Admin                                                                                    |
+| 2           | aaltaraif@galacapitalpartners.com | Ormi Ploutou franchisee viewer, restricted to its assigned Rusty stores and permitted MVP modules |
+| 3           | admin@dunn.com                    | Disable during the authorized rollout, not during planning                                        |
+| 4           | jgregory@galacapitalpartners.com  | All-brand Corporate Viewer plus existing DBAC read                                                |
+| 5           | yyang@galacapitalpartners.com     | Keep globally inactive; already disabled live                                                     |
+| 6           | rdoshi@magservicesinc.com         | Rusty-only Corporate Viewer                                                                       |
+| 7           | view@dunnbrothers.com             | Dunn-only Corporate Viewer                                                                        |
+| 8           | banderson@dunnbrothers.com        | Dunn-only Corporate Viewer                                                                        |
+| 9           | pgarofano@dunnbrothers.com        | Dunn-only Corporate Viewer                                                                        |
+| 10          | ddrago@rustytaco.com              | Rusty-only Corporate Viewer                                                                       |
+| 11          | mmeche@mooyah.com                 | Rusty-only Corporate Viewer, as explicitly confirmed; do not infer scope from its email domain    |
+| 12          | emac@dunnbrothers.com             | Custom Staff: assigned Dunn reporting in the four MVP modules plus existing DBAC manage           |
 
 Revalidate IDs/emails/current state immediately before generating a rollout diff. Do not automatically enroll a new account created after this snapshot. Do not restore inactive users from a stale mapping file. Exclude accounts scheduled for disablement from the new historical-authentication enrollment cohort, including IDs 3 and 5. Exact initial viewer selections and business module approvals belong in the reviewed backfill manifest; the eligible-module list alone is not a live grant.
 
@@ -91,20 +91,20 @@ Relevant sources: [authorization](../gcp-backend/src/services/auth/authorization
 
 Use additive migrations. Allocate migration numbers from the integrated release branch; do not assume numbers after 0073 are unoccupied. Final names can follow repository conventions, but the following responsibilities must remain separate.
 
-| Proposed table / group | Responsibility |
-| --- | --- |
-| access_organizations | Real franchisee businesses, active status, revision, and an optional unique link to legacy franchisees.id. Classify synthetic staff groups explicitly rather than converting them into owners. |
-| organization_memberships | User, organization, owner/admin/viewer role, status, revision, audit timestamps; one effective membership per pair. Preserve users.id. |
-| membership_policies | Viewer store mode: selected or all_eligible; module mode: selected or all_approved. Owners/admins use business-wide modes. |
-| membership_store_selections | Stable internal store IDs for explicit selections. Never use bare external store numbers as global identity. |
-| membership_module_selections | Stable selected module IDs, always intersected with the organization's per-brand approvals and readiness. |
-| organization_module_approvals | Organization, brand, module, enabled state, revision. Franchisee eligibility is restricted to the approved MVP catalog. |
-| staff_access_profiles + selected-brand/module grants | Corporate/custom staff; all-brand or selected-brand data policy; explicit module/action grants. Staff access does not depend on a fake franchisee association. |
-| platform_admin_assignments | Explicit platform authority separate from business roles. |
-| store_ownership_periods / current ownership state | Business, stable store ID, verified ownership dates and evidence, current-owner state, revision. Enforce at most one current owner per store and nonoverlapping verified ownership periods. Unknown dates remain explicitly unknown. |
-| access_invitations + onboarding transactions | Hashed one-use invitation token, verified target email, server-owned role/scope proposal, issuer, expiry, status, browser-bound onboarding/identity binding state. |
-| access_audit_events | Actor, context, target, approved changes, reasons and revisions; no passwords, tokens, client secrets, or password hashes. |
-| authorization_rollout_state | Explicit legacy / v2-enforced / blocked state per account, with a monotonic enforcement fence; context state can narrow this further but cannot bypass it. |
+| Proposed table / group                               | Responsibility                                                                                                                                                                                                                       |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| access_organizations                                 | Real franchisee businesses, active status, revision, and an optional unique link to legacy franchisees.id. Classify synthetic staff groups explicitly rather than converting them into owners.                                       |
+| organization_memberships                             | User, organization, owner/admin/viewer role, status, revision, audit timestamps; one effective membership per pair. Preserve users.id.                                                                                               |
+| membership_policies                                  | Viewer store mode: selected or all_eligible; module mode: selected or all_approved. Owners/admins use business-wide modes.                                                                                                           |
+| membership_store_selections                          | Stable internal store IDs for explicit selections. Never use bare external store numbers as global identity.                                                                                                                         |
+| membership_module_selections                         | Stable selected module IDs, always intersected with the organization's per-brand approvals and readiness.                                                                                                                            |
+| organization_module_approvals                        | Organization, brand, module, enabled state, revision. Franchisee eligibility is restricted to the approved MVP catalog.                                                                                                              |
+| staff_access_profiles + selected-brand/module grants | Corporate/custom staff; all-brand or selected-brand data policy; explicit module/action grants. Staff access does not depend on a fake franchisee association.                                                                       |
+| platform_admin_assignments                           | Explicit platform authority separate from business roles.                                                                                                                                                                            |
+| store_ownership_periods / current ownership state    | Business, stable store ID, verified ownership dates and evidence, current-owner state, revision. Enforce at most one current owner per store and nonoverlapping verified ownership periods. Unknown dates remain explicitly unknown. |
+| access_invitations + onboarding transactions         | Hashed one-use invitation token, verified target email, server-owned role/scope proposal, issuer, expiry, status, browser-bound onboarding/identity binding state.                                                                   |
+| access_audit_events                                  | Actor, context, target, approved changes, reasons and revisions; no passwords, tokens, client secrets, or password hashes.                                                                                                           |
+| authorization_rollout_state                          | Explicit legacy / v2-enforced / blocked state per account, with a monotonic enforcement fence; context state can narrow this further but cannot bypass it.                                                                           |
 
 Retain DBAC grants independently. Preserve any recipe-catalog-only grants when integrating that feature: catalog availability is not restaurant-sales authority, and existing literal admin/viewer checks must be adapted before renaming roles. No duplicate permission store should silently compete with the existing source of truth.
 
@@ -113,15 +113,15 @@ Keep brand/module readiness in a versioned server-consumable manifest initially,
 Resolve every protected operation as:
 
 1. Validate authentication and global active state.
-2. Validate the requested context: explicit platform/staff context or one active business membership belonging to this user. Do not take role, scopes, or owner status from the request.
+2. Resolve the account's current active grants for reporting; absent context headers use this account reporting mode. Invalid explicit context headers still deny access. For management, resolve the actual platform grant or role in the requested target business. Never take role, scopes, or owner status from the request.
 3. Check semantic action and module grant, business approval where applicable, brand scope, and per-brand readiness.
-4. Derive eligible stores and business-date windows; intersect viewer selections and requested filters.
+4. Derive eligible stores and business-date windows independently for each qualifying grant. Combine overlapping windows per store, preserve ownership gaps, and then intersect requested filters. Store-option requests identify the report module so a picker cannot mix stores authorized for different reports.
 5. Pass the resolved scope into the data adapter before aggregation.
 6. Return UI-safe effective permissions and a scope revision; recheck authority before every mutation commit or artifact delivery.
 
-Use separate DBAC/staff product authority for DBAC routes. A DBAC grant must neither require nor expand restaurant access. Platform privileges are used in an explicit platform context, not smuggled into an ordinary franchisee report or delegated grant.
+Use separate DBAC/staff product authority for DBAC routes. A DBAC grant must neither require nor expand restaurant access. Platform privileges require an actual platform grant; business ownership or an aggregated reporting scope never creates them.
 
-The scope object needs stable store IDs, brand identifiers, normalized half-open business-date windows, membership/context ID, authorization/ownership revision, and a fingerprint. External store numbers must be translated within the authorized brand. Missing/empty selections mean no access, never all stores. Unsupported modules or scope adapters deny access for v2 contexts. Once an account is v2-enforced, every protected request must use the new authorization path: omitting a context, selecting an old context, or using an old JWT cannot restore legacy scope.
+The scope object needs stable store IDs, brand identifiers, normalized half-open business-date windows, contributing grant/context IDs, authorization/ownership revisions, and a fingerprint. External store numbers must be translated within the authorized brand. An omitted store filter means all stores authorized for the exact report operation; an explicitly empty or invalid filter never widens access. Unsupported modules or scope adapters deny access for v2 contexts. Once an account is v2-enforced, every protected request must use the new authorization path: omitting a context, selecting an old context, or using an old JWT cannot restore legacy scope.
 
 ## 4. Historical store access
 
@@ -146,38 +146,38 @@ Cache keys and artifacts include context, effective stores/windows, and authoriz
 
 ## 5. Module/action implementation inventory
 
-| Surface | Required implementation boundary |
-| --- | --- |
-| Four franchisee modules | Scope data, store options, totals, comparisons, previous periods, denominators and downloads. Do not include global/brand peer metrics inside otherwise approved pages. |
-| Store Profiles | Separate profile/tag reads from both tag and full-profile writes. Remove automatic viewer tag-edit capability. |
-| Franchisee Score Card | Corporate-only in MVP; its current peer query uses all brand stores. Peer population must follow approved corporate scope. |
-| Labor | Identify report read/download operations semantically, including POST-based reads; exclude configuration and operations. |
-| Royalty & Ad Fund | Separate reporting from rates, accounting settings/administration, invoice generation, recipients and sends. Corporate approval is not access to the entire invoice-admin controller. |
-| ezCater Overview | Replace literal-admin gating with overview read plus approved store scope. Connection, import, reconciliation, scheduling and portal administration remain separate. |
-| Recipe Viewer | Reads and tag/catalog/product-match writes must use different permissions. Preserve reviewed catalog-only grants without adding sales scope. |
-| Dunn QU Checks | Authorize search, summary, store options and individual receipt lookup independently. |
-| Dunn Item Sales | Read existing saved groups. Export resolves the authorized saved group and version on the server; reject arbitrary item substitution. No create/update/copy/archive/delete for viewers. |
-| COGS Item Pricing | Grant only required store-items, combo-item-receipts, receipt-details and store-option reads. Keep sync runs/settings and unrelated COGS administration denied. |
-| Daily Reports | Separate PDF preview/download and minimal scoped report options from settings, recipients, manual sends, schedules, run history and ingestion. |
-| SiteZeus | Remove protected dataset from the client bundle/public static assets. Serve scoped data through an authorized API. Historical deployed assets need release/cache review before claiming confidentiality. |
-| DBAC | Keep read/manage independently enforced; John read, Elizabeth manage, other listed viewers none. Adding Hot/Cold to Elizabeth must not remove the rest of her reporting restriction. |
+| Surface                 | Required implementation boundary                                                                                                                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Four franchisee modules | Scope data, store options, totals, comparisons, previous periods, denominators and downloads. Do not include global/brand peer metrics inside otherwise approved pages.                                  |
+| Store Profiles          | Separate profile/tag reads from both tag and full-profile writes. Remove automatic viewer tag-edit capability.                                                                                           |
+| Franchisee Score Card   | Corporate-only in MVP; its current peer query uses all brand stores. Peer population must follow approved corporate scope.                                                                               |
+| Labor                   | Identify report read/download operations semantically, including POST-based reads; exclude configuration and operations.                                                                                 |
+| Royalty & Ad Fund       | Separate reporting from rates, accounting settings/administration, invoice generation, recipients and sends. Corporate approval is not access to the entire invoice-admin controller.                    |
+| ezCater Overview        | Replace literal-admin gating with overview read plus approved store scope. Connection, import, reconciliation, scheduling and portal administration remain separate.                                     |
+| Recipe Viewer           | Reads and tag/catalog/product-match writes must use different permissions. Preserve reviewed catalog-only grants without adding sales scope.                                                             |
+| Dunn QU Checks          | Authorize search, summary, store options and individual receipt lookup independently.                                                                                                                    |
+| Dunn Item Sales         | Read existing saved groups. Export resolves the authorized saved group and version on the server; reject arbitrary item substitution. No create/update/copy/archive/delete for viewers.                  |
+| COGS Item Pricing       | Grant only required store-items, combo-item-receipts, receipt-details and store-option reads. Keep sync runs/settings and unrelated COGS administration denied.                                          |
+| Daily Reports           | Separate PDF preview/download and minimal scoped report options from settings, recipients, manual sends, schedules, run history and ingestion.                                                           |
+| SiteZeus                | Remove protected dataset from the client bundle/public static assets. Serve scoped data through an authorized API. Historical deployed assets need release/cache review before claiming confidentiality. |
+| DBAC                    | Keep read/manage independently enforced; John read, Elizabeth manage, other listed viewers none. Adding Hot/Cold to Elizabeth must not remove the rest of her reporting restriction.                     |
 
-Inventory every route and data-bearing asset before enforcement: shared /stores, both brand routers, /reports/daily-flash*, export/PDF/CSV endpoints, receipt detail, Copilot query/session/history routes, saved artifacts, background jobs and email delivery. Do not infer authorization from GET/POST or whether a button is visible.
+Inventory every route and data-bearing asset before enforcement: shared /stores, both brand routers, /reports/daily-flash\*, export/PDF/CSV endpoints, receipt detail, Copilot query/session/history routes, saved artifacts, background jobs and email delivery. Do not infer authorization from GET/POST or whether a button is visible.
 
 ## 6. Invitations and Cognito onboarding
 
 ### Current AWS findings (read-only, November 15)
 
-| Item | Production finding |
-| --- | --- |
-| Pool | dashboard360-prod, us-west-2_gEYt69TxW; ESSENTIALS; estimated user count 0 |
-| Signup | AllowAdminCreateUserOnly=true; self-registration disabled |
-| MFA | Required; software-token enabled; no email-MFA configuration returned |
-| Triggers | No production migration or pre-signup trigger configured |
-| App clients | One listed client, dashboard360-prod-web (2u1d1eoq1ek8bq4tcaj6f17fr); has a secret |
-| Native flows | ALLOW_USER_SRP_AUTH only; existing preview uses password flow for historical migration |
-| Client attributes | Reads email/email_verified; writes email; required migration/Google-proof additions are absent |
-| Google mapping | email, email_verified and username; preview's custom:google_access_token proof mapping is absent |
+| Item               | Production finding                                                                                                                                  |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pool               | dashboard360-prod, us-west-2_gEYt69TxW; ESSENTIALS; estimated user count 0                                                                          |
+| Signup             | AllowAdminCreateUserOnly=true; self-registration disabled                                                                                           |
+| MFA                | Required; software-token enabled; no email-MFA configuration returned                                                                               |
+| Triggers           | No production migration or pre-signup trigger configured                                                                                            |
+| App clients        | One listed client, dashboard360-prod-web (2u1d1eoq1ek8bq4tcaj6f17fr); has a secret                                                                  |
+| Native flows       | ALLOW_USER_SRP_AUTH only; existing preview uses password flow for historical migration                                                              |
+| Client attributes  | Reads email/email_verified; writes email; required migration/Google-proof additions are absent                                                      |
+| Google mapping     | email, email_verified and username; preview's custom:google_access_token proof mapping is absent                                                    |
 | Named backend role | express-backend-ec2-role has one attached SecretsManager read policy, no inline policies, no Cognito administrator actions, no permissions boundary |
 
 The operator could read the pool, clients, providers, MFA and named role policies. Listing instance profiles for that role was denied, so actual instance/profile binding was not independently established. Production configuration-write and migration-function deployment permissions were not proven with a mutating probe. Read permission does not establish write permission.
@@ -225,7 +225,7 @@ Proposed UI:
 - Platform Access Administration: users, staff preset/scope, explicit DBAC No access/View/Manage, businesses, owners, module approvals, store assignments/history, invitations, disabled status and audit.
 - Franchisee Manage Team: owner sees admins/viewers; admin manages viewers only. Owner/admin cannot globally disable a person or change another business. Invitations show Pending/Accepted/Expired/Revoked without exposing secrets.
 - Viewer access editor: selected stores or all current/future eligible stores; selected modules or all current/future approved modules. Display brand availability and effective inherited limits.
-- Context switcher: explicit staff/platform or business context, then brand selection. Cancel old requests, clear scoped cached results/selections and prevent late responses from a previous context rendering. Parallel browser tabs may use different contexts safely.
+- Direct dashboard entry: retain the existing brand selector and show the reports/stores permitted for that brand, including stores across multiple approved businesses. Remove the mandatory workspace page and global workspace selector. Clear obsolete context selections/caches. Manage Team selects a target business only when needed; it does not change reporting access.
 - Invite acceptance: verified target identity, new/existing account handling, no administrative implementation details in the user flow.
 - Effective-access preview: show a readable summary of the proposed permissions before saving. Previewing another profile must not create an impersonated session or silently alter permissions.
 
@@ -237,15 +237,15 @@ Business membership changes must serialize against actor/target revisions. Owner
 
 Each unit should be a reviewable PR; split further when needed. Do not bundle the entire rollout into one large unreviewable change.
 
-| Unit | Work | Exit evidence |
-| --- | --- | --- |
-| 0. Clean integration baseline | Start a clean branch from current release; integrate reviewed Cognito commits; intentionally reconcile intended recipe/catalog additions separately from dirty main work | Auth regression suite, branch/file diff, no unrelated files |
-| 1. Manifest and additive schema | Define semantic module actions/readiness and new business/staff/membership/history tables; add the compatibility enforcement fence and dry-run mapping tool | Schema constraints, empty-denies tests, immutable ID/grant checks, reviewed mapping output |
-| 2. Resolver and dated data adapters | Validate context, module/action, scope and business-date windows; enforce the four franchisee modules and all denied alternate routes | Exact-row/aggregate PostgreSQL and Athena fixture checks; no cross-business deltas |
-| 3. Corporate read-only boundaries | Split approved corporate reads from writes/admin, SiteZeus delivery, existing-group-only exports, Elizabeth Hot/Cold, independent DBAC | HTTP read success and direct mutation/side-route denial matrix |
-| 4. Invitation/authentication proof | Implement invitation-bound enrollment, pool-level signup admission and provider flows in an isolated environment; reconcile signup/MFA/client prerequisites | Real Google/native/email-code tests with controlled users; direct API/hosted signup denied without admission; no historical-password preemption, regression or takeover |
-| 5. Management and context UI | Platform administration, Manage Team, viewer scopes, context switching, invitation status | Browser tests for each actor, multi-tab contexts, wrong-account invites and stale responses |
-| 6. Backfill rehearsal and release package | Classify legacy groups, reviewed account/module/store mapping, evidence-backed ownership data, dry-run/apply tooling with exact target guards | Before/after access diff, revocation preservation, migration rerun safety, pilot/rollback checklist |
+| Unit                                      | Work                                                                                                                                                                     | Exit evidence                                                                                                                                                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0. Clean integration baseline             | Start a clean branch from current release; integrate reviewed Cognito commits; intentionally reconcile intended recipe/catalog additions separately from dirty main work | Auth regression suite, branch/file diff, no unrelated files                                                                                                             |
+| 1. Manifest and additive schema           | Define semantic module actions/readiness and new business/staff/membership/history tables; add the compatibility enforcement fence and dry-run mapping tool              | Schema constraints, empty-denies tests, immutable ID/grant checks, reviewed mapping output                                                                              |
+| 2. Resolver and dated data adapters       | Validate context, module/action, scope and business-date windows; enforce the four franchisee modules and all denied alternate routes                                    | Exact-row/aggregate PostgreSQL and Athena fixture checks; no cross-business deltas                                                                                      |
+| 3. Corporate read-only boundaries         | Split approved corporate reads from writes/admin, SiteZeus delivery, existing-group-only exports, Elizabeth Hot/Cold, independent DBAC                                   | HTTP read success and direct mutation/side-route denial matrix                                                                                                          |
+| 4. Invitation/authentication proof        | Implement invitation-bound enrollment, pool-level signup admission and provider flows in an isolated environment; reconcile signup/MFA/client prerequisites              | Real Google/native/email-code tests with controlled users; direct API/hosted signup denied without admission; no historical-password preemption, regression or takeover |
+| 5. Management and reporting UI            | Platform administration, business-specific Manage Team, direct dashboard entry, brand selection, viewer scopes and invitation status                                     | Browser tests for each actor, combined reporting, module-specific store pickers, wrong-account invites and stale responses                                              |
+| 6. Backfill rehearsal and release package | Classify legacy groups, reviewed account/module/store mapping, evidence-backed ownership data, dry-run/apply tooling with exact target guards                            | Before/after access diff, revocation preservation, migration rerun safety, pilot/rollback checklist                                                                     |
 
 Work on authorization and management UI can continue while isolated signup proof is developed, but no new-user rollout passes without that proof. No test may reuse a production-owner database URL or send uncontrolled invitation emails. Existing human preview accounts/credentials must not be reset as test fixtures.
 
@@ -253,20 +253,20 @@ Work on authorization and management UI can continue while isolated signup proof
 
 Create synthetic fixtures with two businesses in the same brand, another brand sharing an external store number, multiple memberships with different roles, corporate/custom users, separate DBAC grants, inactive/transferred stores, and globally inactive users. Make store/date values distinctive so an unauthorized contribution to an aggregate is detectable.
 
-| Area | Required assertions |
-| --- | --- |
-| Context | Missing/forged/stale/inactive context denied; owner in A cannot act as owner in B; corporate authority does not leak into franchisee context; independent tabs remain independent |
-| Delegation | Platform-only owner appointment; owner manages admins/viewers; admin only viewers; role changes and issuer-demotion races are checked at commit |
-| Dynamic grants | Explicit selections stay fixed; all-current/future follows only approved organization/brand scope; removal takes effect; empty never means all |
-| Isolation | Exact authorized records and every total, denominator, comparison, rank, prior period and export; changing another business's fixtures cannot change franchisee responses |
-| Direct API bypasses | Hidden/unapproved module APIs, receipt detail, PDFs, CSVs, Copilot/history, static assets, group mutation, settings, sends, schedules and refresh/admin operations denied |
-| Corporate read-only | Every approved read succeeds; every business-data mutation fails, including semantic writes behind broad analytics.read or literal-admin gates |
-| DBAC | None/read/manage independent of restaurant role and scope; no org-admin inheritance; Elizabeth manages DBAC without managing restaurants |
-| Transfers | A-to-B-to-C, reacquisition, boundary dates, partial weeks, prior-year comparisons, late corrections, retired stores, last-store sale; seller loses prior all-history privilege |
-| Invitations | Correct verified email, wrong account, plus aliases, collisions, replay, expiry, revoke/reissue, simultaneous acceptance, multiple organizations, actor demotion and global disable; a legacy account accepting its first v2 invite cannot recover broader access through old cookies or omitted context |
-| Authentication | Existing Google/native mapping and old password remain valid as agreed; direct/hosted signup for historical, uninvited, globally disabled or ambiguous accounts is denied; an invited email without enrollment proof is denied; unknown clients cannot bypass admission; Google-first native enrollment has distinct proven state; stale email-verification fix remains narrow |
-| Revocation/caches | Existing legacy/Cognito session after role/module/store/member/global removal; context and ownership revisions invalidate caches and artifact access |
-| Rollback | No restoration of disabled accounts, consumed invites, old credentials, revoked grants, or broader legacy scope |
+| Area                | Required assertions                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Account reporting   | Missing header resolves current account grants; forged/stale explicit context denied; Daily Sales in A cannot authorize Daily Sales in B where only Weekly is granted; owner in A cannot manage B; overlapping store windows do not double-count data                                                                                                                          |
+| Delegation          | Platform-only owner appointment; owner manages admins/viewers; admin only viewers; role changes and issuer-demotion races are checked at commit                                                                                                                                                                                                                                |
+| Dynamic grants      | Explicit selections stay fixed; all-current/future follows only approved organization/brand scope; removal takes effect; empty never means all                                                                                                                                                                                                                                 |
+| Isolation           | Exact authorized records and every total, denominator, comparison, rank, prior period and export; changing another business's fixtures cannot change franchisee responses                                                                                                                                                                                                      |
+| Direct API bypasses | Hidden/unapproved module APIs, receipt detail, PDFs, CSVs, Copilot/history, static assets, group mutation, settings, sends, schedules and refresh/admin operations denied                                                                                                                                                                                                      |
+| Corporate read-only | Every approved read succeeds; every business-data mutation fails, including semantic writes behind broad analytics.read or literal-admin gates                                                                                                                                                                                                                                 |
+| DBAC                | None/read/manage independent of restaurant role and scope; no org-admin inheritance; Elizabeth manages DBAC without managing restaurants                                                                                                                                                                                                                                       |
+| Transfers           | A-to-B-to-C, reacquisition, boundary dates, partial weeks, prior-year comparisons, late corrections, retired stores, last-store sale; seller loses prior all-history privilege                                                                                                                                                                                                 |
+| Invitations         | Correct verified email, wrong account, plus aliases, collisions, replay, expiry, revoke/reissue, simultaneous acceptance, multiple organizations, actor demotion and global disable; a legacy account accepting its first v2 invite cannot recover broader access through old cookies or omitted context                                                                       |
+| Authentication      | Existing Google/native mapping and old password remain valid as agreed; direct/hosted signup for historical, uninvited, globally disabled or ambiguous accounts is denied; an invited email without enrollment proof is denied; unknown clients cannot bypass admission; Google-first native enrollment has distinct proven state; stale email-verification fix remains narrow |
+| Revocation/caches   | Existing legacy/Cognito session after role/module/store/member/global removal; context and ownership revisions invalidate caches and artifact access                                                                                                                                                                                                                           |
+| Rollback            | No restoration of disabled accounts, consumed invites, old credentials, revoked grants, or broader legacy scope                                                                                                                                                                                                                                                                |
 
 Add required PR and deploy authorization/auth jobs. Real database integration must run against an isolated Postgres service or exact allowlisted test branch and fail CI if skipped. Preserve the current guards: AUTH_INTEGRATION_DATABASE_URL, AUTH_INTEGRATION_DATABASE_HOST, and AUTH_INTEGRATION_ALLOW_WRITES=cognito-test. Do not treat mock controller tests or green existing CI as proof of SQL isolation.
 
@@ -286,7 +286,7 @@ Only after separate, explicit production authorization, execute:
 
 1. Deploy a compatibility-capable backend and additive schema before activating any v2 account; every serving instance must enforce the account-wide fence. No legacy/no-context entry point may bypass it. Keep enrollment/delegation disabled until mappings and tests pass.
 2. Apply the reviewed mapping and approved ownership records with dry-run/exact-host/pool guards, transactional writes and audit. Preserve IDs, credentials, identity subjects, migration cohort state and current revocations. Complete the reviewed legacy-account translations before enabling self-service business invitations to those accounts.
-3. Validate a named, nonadmin pilot for both brands, business switching, direct API denials, approved downloads, DBAC exceptions and both login methods. Use controlled recipients; invitations are not bulk-sent as a migration side effect.
+3. Validate a named, nonadmin pilot for both brands, combined multi-business reporting, direct API denials, approved downloads, DBAC exceptions and both login methods. Use controlled recipients; invitations are not bulk-sent as a migration side effect.
 4. Verify the named replacement Platform Admin access, then disable admin@dunn.com as authorized for rollout. Never reactivate YY. Expand only after the pilot's exact access diff and operational checks pass.
 
 Rollback first disables new invitation/delegation and affected contexts as necessary. Keep the pool-level signup admission guard active. If it must be removed or rolled back incompatibly, disable pool self-registration first; disabling application signup endpoints alone does not close hosted signup. Keep additive tables, historical ownership records, identities, enrollment consumption, auth cutoffs, global disables and audit. Roll back only to a build that understands the new constraints. Missing membership/table/query failure must never fall back to users.franchisee_id. Returning to an unrestricted older build is not a supported rollback: context/v2 flags cannot constrain code that ignores them. If no compatible build is available, use an explicitly verified access-denial/maintenance mechanism while repairing the compatible build, preserving revocations. Do not restore an old database snapshot. Re-run existing-session, no-context and new-login denial checks after rollback.

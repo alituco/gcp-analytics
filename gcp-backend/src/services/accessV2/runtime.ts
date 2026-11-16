@@ -5,6 +5,8 @@ import type { AuthorizedStoreScope, ResolvedAccessContext } from "./types";
 
 export type AccessExecution = Readonly<{
   loaded: LoadedAccess;
+  /** Account mode retains separate grant contexts; scopes below are the
+   * normalized union for this exact operation, never a global store roster. */
   context: ResolvedAccessContext | null;
   operation: AccessOperation;
   scopes: Readonly<Record<string, AuthorizedStoreScope>>;

@@ -100,11 +100,16 @@ test("context header is explicit, singular and validated; missing selection neve
     parseContextSelection(`organization:${ORGANIZATION_A.toUpperCase()}`),
     { ok: true, value: { kind: "organization", id: ORGANIZATION_A } },
   );
-  for (const value of [undefined, null, ""])
-    assert.deepEqual(parseContextSelection(value), {
-      ok: false,
-      reason: "context_required",
-    });
+  assert.deepEqual(parseContextSelection(undefined), {
+    ok: true,
+    value: { kind: "account" },
+  });
+  assert.deepEqual(parseContextSelection("account"), {
+    ok: true,
+    value: { kind: "account" },
+  });
+  for (const value of [null, ""])
+    assert.equal(parseContextSelection(value).ok, false);
   for (const value of [
     ["platform"],
     "staff,platform",

@@ -1,3 +1,9 @@
+import {
+  frontendPort,
+  backendPort,
+  frontendOrigin,
+  backendOrigin,
+} from "./ports";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { open, stat } from "node:fs/promises";
@@ -46,7 +52,7 @@ async function stopChildren(): Promise<void> {
 export default async function setup() {
   assert.equal(process.env.ACCESS_BROWSER_ALLOW_RUN, "synthetic-local-preview");
   if (process.env.ACCESS_BROWSER_MANAGE_SERVERS !== "true") {
-    await waitFor("http://localhost:3040/api/auth/config", true);
+    await waitFor(`${frontendOrigin}/api/auth/config`, true);
     return;
   }
   // Never share a running app or load real frontend env files in managed mode.
@@ -57,13 +63,13 @@ export default async function setup() {
     ".env.development.local",
   ])
     await assert.rejects(stat(path.join(frontend, name)), { code: "ENOENT" });
-  for (const port of [3040, 4041]) {
+  for (const port of [frontendPort, backendPort]) {
     await assert.rejects(
       fetch(`http://127.0.0.1:${port}`, { signal: AbortSignal.timeout(500) }),
     );
   }
   process.env.ACCESS_PREVIEW_ALLOW_SETUP = "synthetic-local-preview";
-  const preview = await prepareAccessPreview();
+  const preview = await prepareAccessPreview({ frontendPort, backendPort });
   const log = await open(
     path.join(path.dirname(preview.filename), "browser-servers.log"),
     "a",
@@ -95,7 +101,7 @@ export default async function setup() {
         },
       ),
     );
-    await waitFor("http://127.0.0.1:4041/api/auth/config", true);
+    await waitFor(`${backendOrigin}/api/auth/config`, true);
     children.push(
       spawn(
         process.execPath,
@@ -105,7 +111,7 @@ export default async function setup() {
           "--hostname",
           "127.0.0.1",
           "--port",
-          "3040",
+          String(frontendPort),
         ],
         {
           cwd: frontend,
@@ -113,13 +119,13 @@ export default async function setup() {
             ...cleanEnv,
             NODE_ENV: "development",
             NEXT_TELEMETRY_DISABLED: "1",
-            NEXT_PUBLIC_BACKEND_ORIGIN: "http://127.0.0.1:4041",
+            NEXT_PUBLIC_BACKEND_ORIGIN: backendOrigin,
           },
           stdio: ["ignore", log.fd, log.fd],
         },
       ),
     );
-    await waitFor("http://localhost:3040/api/auth/config", true);
+    await waitFor(`${frontendOrigin}/api/auth/config`, true);
   } catch (error) {
     await stopChildren();
     await log.close();

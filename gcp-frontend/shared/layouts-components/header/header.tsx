@@ -1,4 +1,13 @@
-import { accessFetch, accessRoleLabel, readSelectedBrand, parseAccessView, selectAccessContext, type AccessView } from "@/src/lib/access/client";
+import {
+  accessFetch,
+  BRAND_CHANGE_EVENT,
+  enterAccountAccess,
+  storeSelectedBrand,
+  accessRoleLabel,
+  readSelectedBrand,
+  parseAccessView,
+  type AccessView,
+} from "@/src/lib/access/client";
 import Link from "next/link";
 import React, { Fragment, useEffect, useRef, useState, useMemo } from "react";
 import { basePath } from "@/next.config";
@@ -13,8 +22,13 @@ import SpkBadge from "@/shared/@spk-reusable-components/reusable-uielements/spk-
 import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
 import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
 import SpkListgroup from "@/shared/@spk-reusable-components/reusable-uielements/spk-listgroup";
-import { clearSelectedBrand } from "@/src/lib/auth/brandSelection";
+import {
+  clearSelectedBrand,
+  getBrandName,
+} from "@/src/lib/auth/brandSelection";
 import { withBase } from "@/src/lib/api/client";
+import { selectAuthenticationBrand } from "@/src/lib/auth/authLanding";
+import { isAnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 import { logoutRedirect } from "@/src/lib/auth/authClient";
 import {
   EMPTY_MODULE_ACCESS_CONTEXT,
@@ -48,6 +62,9 @@ const HEADER_THEME_SELECTOR_ENABLED = false;
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
   const [logoutError, setLogoutError] = useState(false);
   const [accessView, setAccessView] = useState<AccessView>();
+  const [brandOptions, setBrandOptions] = useState<string[]>([]);
+  const [headerBrand, setHeaderBrand] = useState("");
+  const [brandRevision, setBrandRevision] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
   const [organizationName, setOrganizationName] = useState<string | null>(null);
   const [userDisplayName, setUserDisplayName] = useState<string>("User");
@@ -58,6 +75,18 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       BYPASS_AUTH ? LOCAL_PREVIEW_ACCESS_CONTEXT : EMPTY_MODULE_ACCESS_CONTEXT,
     ),
   );
+
+  useEffect(() => {
+    const changed = () => {
+      setHeaderBrand(readSelectedBrand() ?? "");
+      setSearchMenuItems(
+        filterMenuItemsForAccess(MENUITEMS, EMPTY_MODULE_ACCESS_CONTEXT),
+      );
+      setBrandRevision((value) => value + 1);
+    };
+    window.addEventListener(BRAND_CHANGE_EVENT, changed);
+    return () => window.removeEventListener(BRAND_CHANGE_EVENT, changed);
+  }, []);
 
   // Load user organization on mount
   useEffect(() => {
@@ -103,7 +132,21 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             ? rawOrg.trim()
             : null;
         if (!cancelled) {
+          if (access?.selectedContext === "account") enterAccountAccess();
           setAccessView(access);
+          setBrandOptions(accessibleBrands.filter(isAnalyticsBrand));
+          setHeaderBrand(
+            selectAuthenticationBrand(
+              {
+                role: normalizedRole,
+                accessProfile: data.user?.accessProfile,
+                accessibleBrands,
+                capabilities,
+                access,
+              },
+              readSelectedBrand(),
+            ) ?? "",
+          );
           setUserDisplayName(normalizedDisplayName);
           setUserRole(normalizedRole);
           setOrganizationName(normalizedOrg);
@@ -133,7 +176,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [brandRevision]);
 
   // The top-level navigation also clears Cognito's managed-login session.
   const handleLogout = async () => {
@@ -843,17 +886,59 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
 
           {/* <!-- Start::header-content-right --> */}
           <ul className="header-content-right">
+            {accessView && brandOptions.length > 0 && (
+              <li className="header-element d-none d-lg-flex align-items-center px-2">
+                {brandOptions.length > 1 ? (
+                  <>
+                    <label
+                      className="visually-hidden"
+                      htmlFor="reporting-brand-selector"
+                    >
+                      Reporting brand
+                    </label>
+                    <select
+                      id="reporting-brand-selector"
+                      className="form-select form-select-sm"
+                      value={headerBrand}
+                      onChange={(event) => {
+                        const brand = event.target.value;
+                        if (!brandOptions.includes(brand)) return;
+                        storeSelectedBrand(brand);
+                        window.location.assign("/app/analytics");
+                      }}
+                    >
+                      {brandOptions.map((brand) => (
+                        <option key={brand} value={brand}>
+                          {getBrandName(brand)}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                ) : (
+                  <span className="small text-nowrap">
+                    {getBrandName(brandOptions[0])}
+                  </span>
+                )}
+              </li>
+            )}
             {accessView && (
               <li className="header-element d-flex align-items-center gap-2 px-2">
-                <label className="visually-hidden" htmlFor="access-context-selector">Business or workspace</label>
-                <select id="access-context-selector" className="form-select form-select-sm" style={{ maxWidth: 230 }}
-                  value={accessView.selectedContext ?? ""}
-                  onChange={(event) => selectAccessContext(event.target.value, event.target.value === "platform" ? "/app/access" : "/app/analytics")}>
-                  <option value="" disabled>Select a workspace</option>
-                  {accessView.contexts.map((context) => <option key={context.key} value={context.key}>{context.label}</option>)}
-                </select>
-                {accessView.canManagePlatform && <Link href="/app/access" className="btn btn-sm btn-outline-primary text-nowrap">Access</Link>}
-                {!accessView.canManagePlatform && accessView.canManageTeam && <Link href="/app/team" className="btn btn-sm btn-outline-primary text-nowrap">Manage team</Link>}
+                {accessView.canManagePlatform && (
+                  <Link
+                    href="/app/access"
+                    className="btn btn-sm btn-outline-primary text-nowrap"
+                  >
+                    Access
+                  </Link>
+                )}
+                {!accessView.canManagePlatform && accessView.canManageTeam && (
+                  <Link
+                    href="/app/team"
+                    className="btn btn-sm btn-outline-primary text-nowrap"
+                  >
+                    Manage team
+                  </Link>
+                )}
               </li>
             )}
             {/* <!-- Start::header-element --> */}
@@ -1000,7 +1085,9 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
               <Dropdown.Item className="text-center border-bottom">
                 <div>
                   <span>{userDisplayName}</span>
-                  <span className="d-block fs-12 text-muted">{accessRoleLabel(accessView) ?? userRole}</span>
+                  <span className="d-block fs-12 text-muted">
+                    {accessRoleLabel(accessView) ?? userRole}
+                  </span>
                 </div>
               </Dropdown.Item>
               {organizationName && (

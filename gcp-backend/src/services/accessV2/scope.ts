@@ -163,6 +163,27 @@ export function resolveStoreScope(
   )
     return deny("invalid_filter");
   if (request.requestedStoreIds?.length === 0) return deny("no_store_access");
+  if (context.kind === "account") {
+    const scopes: AuthorizedStoreScope[] = [];
+    for (const child of context.contexts) {
+      // Apply request filters only AFTER combining the independently authorized
+      // scopes: a store allowed by B must not be rejected by A's narrower grant.
+      if (!authorizeModuleOperation(child, request, manifest).ok) continue;
+      const scope = resolveStoreScope(
+        child,
+        {
+          moduleId: request.moduleId,
+          action: request.action,
+          brandKey: request.brandKey,
+        },
+        stores,
+        manifest,
+      );
+      if (scope.ok) scopes.push(scope.value);
+      else if (scope.reason !== "no_store_access") return scope;
+    }
+    return unionStoreScopes(context, request, scopes);
+  }
   const brandStores = stores.filter(
     (store) => store.brandKey === request.brandKey,
   );
@@ -229,6 +250,82 @@ export function resolveStoreScope(
           ...result,
           policyRevision: context.revision,
           ownershipRevisions: revisions,
+        }),
+      )
+      .digest("hex"),
+  });
+}
+
+/** Combine already-authorized operation scopes, preserving each store's date
+ * union. The roster sentinel is only for metadata spanning multiple modules. */
+export function unionStoreScopes(
+  context: ResolvedAccessContext,
+  request: StoreScopeRequest,
+  scopes: readonly AuthorizedStoreScope[],
+): AccessDecision<AuthorizedStoreScope> {
+  if (
+    !request.brandKey ||
+    scopes.some(
+      (scope) =>
+        scope.userId !== context.userId ||
+        scope.brandKey !== request.brandKey ||
+        scope.action !== request.action ||
+        (request.moduleId !== "store-options" &&
+          scope.moduleId !== request.moduleId),
+    )
+  )
+    return deny("invalid_snapshot");
+  if (request.dateRange !== undefined && !validWindow(request.dateRange))
+    return deny("invalid_filter");
+  if (
+    request.requestedStoreIds !== undefined &&
+    (!Array.isArray(request.requestedStoreIds) ||
+      request.requestedStoreIds.some((id) => !validId(id)))
+  )
+    return deny("invalid_filter");
+  if (request.requestedStoreIds?.length === 0) return deny("no_store_access");
+  const byStore = new Map<number, DateWindow[]>();
+  for (const scope of scopes)
+    for (const window of scope.windows) {
+      if (!validId(window.storeId)) return deny("invalid_snapshot");
+      const list = byStore.get(window.storeId) ?? [];
+      list.push({
+        startDate: window.startDate,
+        endDateExclusive: window.endDateExclusive,
+      });
+      byStore.set(window.storeId, list);
+    }
+  const selected =
+    request.requestedStoreIds === undefined
+      ? [...byStore.keys()]
+      : [...new Set(request.requestedStoreIds)];
+  if (selected.some((id) => !byStore.has(id))) return deny("store_forbidden");
+  const windows: StoreDateWindow[] = [];
+  for (const storeId of selected.sort((a, b) => a - b)) {
+    const normalized = intersectDateWindows(
+      byStore.get(storeId)!,
+      request.dateRange ?? { startDate: null, endDateExclusive: null },
+    );
+    if (!normalized.ok) return normalized;
+    windows.push(...normalized.value.map((window) => ({ storeId, ...window })));
+  }
+  if (!windows.length) return deny("no_store_access");
+  const result = {
+    userId: context.userId,
+    contextKey: context.contextKey,
+    moduleId: request.moduleId,
+    action: request.action,
+    brandKey: request.brandKey,
+    windows,
+  };
+  return allow({
+    ...result,
+    fingerprint: createHash("sha256")
+      .update(
+        JSON.stringify({
+          ...result,
+          policyRevision: context.revision,
+          contributors: scopes.map((scope) => scope.fingerprint).sort(),
         }),
       )
       .digest("hex"),

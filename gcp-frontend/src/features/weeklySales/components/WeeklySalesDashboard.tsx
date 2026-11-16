@@ -250,7 +250,7 @@ export default function WeeklySalesDashboard() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchAccessibleAnalyticsBrands()
+    fetchAccessibleAnalyticsBrands("weekly-sales")
       .then((accessible) => {
         if (cancelled) return;
         setBrands(accessible);
@@ -267,6 +267,7 @@ export default function WeeklySalesDashboard() {
                 ? "rusty_taco"
                 : (accessible[0] ?? null);
         setSelectedBrandKey(initial);
+        if (initial) setSelectedBrand(initial);
         if (!initial) {
           setBrandError("No supported analytics brand is available.");
           setLoading(false);
@@ -615,6 +616,7 @@ export default function WeeklySalesDashboard() {
             value={selectedBrandKey ?? ""}
             onChange={(event) => {
               const next = event.target.value as AnalyticsBrand;
+              if (!brands.includes(next)) return;
               setSelectedBrandKey(next);
               setSelectedBrand(next);
             }}

@@ -247,7 +247,7 @@ export async function fetchRustyStores(opts: {
   asOf: string;
 }): Promise<RustyStore[]> {
   const resp = await get<RustyStoresResponse>(
-    `/api/rusty/stores${qs({ asOf: opts.asOf })}`,
+    `/api/rusty/stores${qs({ asOf: opts.asOf, accessModule: "daily-sales" })}`,
   );
   return resp.stores;
 }

@@ -1,4 +1,3 @@
-import { accessFetch } from "@/src/lib/access/client";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import Flatpickr from "react-flatpickr";
@@ -13,7 +12,6 @@ import {
   Form,
 } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
-import { withBase } from "@/src/lib/api/client";
 
 import KPICard from "./KPICard";
 import TimeHorizonGrid from "./TimeHorizonGrid";
@@ -45,7 +43,10 @@ import {
   getSelectedBrand,
   setSelectedBrand,
 } from "../../../lib/auth/brandSelection";
-import type { AnalyticsBrand } from "../../../lib/api/analyticsBrands";
+import {
+  fetchAccessibleAnalyticsBrands,
+  type AnalyticsBrand,
+} from "../../../lib/api/analyticsBrands";
 import {
   isDailySalesRequestReady,
   resolveDailySalesBrand,
@@ -488,20 +489,8 @@ export default function DailySalesDashboard() {
     (async () => {
       try {
         setLoadingBrands(true);
-        const res = await accessFetch(withBase("/api/auth/brands"), {
-          credentials: "include",
-        });
-        if (!res.ok)
-          throw new Error(`Failed to fetch brands: ${res.statusText}`);
-        const data = await res.json();
-        const rawBrands: unknown[] = Array.isArray(data?.brands)
-          ? data.brands
-          : [];
-        const preferred = resolveDailySalesBrand(rawBrands, getSelectedBrand());
-        const brands = rawBrands.filter(
-          (brand): brand is AnalyticsBrand =>
-            brand === "rusty_taco" || brand === "dunn_brothers",
-        );
+        const brands = await fetchAccessibleAnalyticsBrands("daily-sales");
+        const preferred = resolveDailySalesBrand(brands, getSelectedBrand());
         setAccessibleBrands(brands);
         setSelectedBrandFilter(preferred);
 
@@ -543,6 +532,7 @@ export default function DailySalesDashboard() {
         setLoadingStores(true);
         setLoadedStoresBrand(null);
         const storesList = await fetchStores(targetBrand, {
+          accessModule: "daily-sales",
           rustyPlumChecklistOnly: targetBrand === "rusty_taco",
         });
         if (cancelled) return;
@@ -927,6 +917,7 @@ export default function DailySalesDashboard() {
                 value={selectedBrandFilter ?? ""}
                 onChange={(e) => {
                   const nextBrand = e.target.value as AnalyticsBrand;
+                  if (!accessibleBrands.includes(nextBrand)) return;
                   setLoadingStores(true);
                   setLoadedStoresBrand(null);
                   setSelectedBrandFilter(nextBrand);

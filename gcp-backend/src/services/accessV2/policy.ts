@@ -13,6 +13,7 @@ import type {
   MembershipRole,
   ModuleOperation,
   ResolvedAccessContext,
+  ScopedAccessContext,
 } from "./types";
 
 export const deny = (reason: DenialReason): AccessDecision<never> => ({
@@ -53,11 +54,15 @@ export function resolveAuthorizationMode(
 export function parseContextSelection(
   header: unknown,
 ): AccessDecision<ContextSelection> {
-  if (header === undefined || header === null || header === "")
-    return deny("context_required");
+  if (header === undefined) return allow({ kind: "account" });
   if (typeof header !== "string") return deny("context_forbidden");
   const value = header.trim();
-  if (value === "platform" || value === "staff" || value === "dbac")
+  if (
+    value === "account" ||
+    value === "platform" ||
+    value === "staff" ||
+    value === "dbac"
+  )
     return allow({ kind: value });
   if (value.startsWith("organization:") && UUID.test(value.slice(13)))
     return allow({ kind: "organization", id: value.slice(13).toLowerCase() });
@@ -75,6 +80,35 @@ export function resolveAccessContext(
   if (!selection) return deny("context_required");
   const { userId, revision } = snapshot.account;
   const base = { userId, revision: `account:${revision}` };
+  if (selection.kind === "account") {
+    const candidates: ContextSelection[] = [
+      { kind: "platform" },
+      { kind: "staff" },
+      { kind: "dbac" },
+      ...[...new Set(snapshot.memberships.map((m) => m.organizationId))]
+        .sort()
+        .map((id) => ({ kind: "organization" as const, id })),
+    ];
+    const contexts: ScopedAccessContext[] = [];
+    for (const candidate of candidates) {
+      const resolved = resolveAccessContext(snapshot, candidate);
+      if (resolved.ok && resolved.value.kind !== "account")
+        contexts.push(resolved.value);
+      else if (!resolved.ok && resolved.reason !== "context_forbidden")
+        return resolved;
+    }
+    contexts.sort((a, b) => a.contextKey.localeCompare(b.contextKey));
+    return allow({
+      ...base,
+      kind: "account",
+      contextKey: "account",
+      contexts,
+      revision: JSON.stringify([
+        base.revision,
+        contexts.map((c) => [c.contextKey, c.revision]),
+      ]),
+    });
+  }
   if (selection.kind === "platform") {
     if (snapshot.platformAdmin?.isActive !== true)
       return deny("context_forbidden");
@@ -178,6 +212,12 @@ export function authorizeDbacOperation(
   action: "read" | "manage",
 ): AccessDecision<true> {
   if (action !== "read" && action !== "manage") return deny("action_forbidden");
+  if (context.kind === "account")
+    return context.contexts.some(
+      (child) => authorizeDbacOperation(child, action).ok,
+    )
+      ? allow(true)
+      : deny("context_forbidden");
   if (context.kind === "platform") return allow(true);
   if (context.kind !== "dbac") return deny("context_forbidden");
   return action === "read" || context.level === "manage"
@@ -191,6 +231,13 @@ export function authorizeModuleOperation(
   operation: ModuleOperation,
   manifest: AccessManifest = ACCESS_MANIFEST,
 ): AccessDecision<ModuleDefinition> {
+  if (context.kind === "account") {
+    for (const child of context.contexts) {
+      const granted = authorizeModuleOperation(child, operation, manifest);
+      if (granted.ok) return granted;
+    }
+    return deny("module_forbidden");
+  }
   const definition = getModuleDefinition(operation.moduleId, manifest);
   if (!definition) return deny("unknown_module");
   if (!(definition.actions as readonly string[]).includes(operation.action))
@@ -245,6 +292,16 @@ export function authorizeModuleOperation(
   )
     return deny("module_forbidden");
   return allow(definition);
+}
+
+export function hasPlatformAccess(
+  context: ResolvedAccessContext | null | undefined,
+): boolean {
+  return (
+    context?.kind === "platform" ||
+    (context?.kind === "account" &&
+      context.contexts.some((child) => child.kind === "platform"))
+  );
 }
 
 /** Role transition only: assignment stores/modules must separately fit the organization's approved scope. */

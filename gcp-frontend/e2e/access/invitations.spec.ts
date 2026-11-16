@@ -166,7 +166,7 @@ test("resumed signup tries the entered password once and falls back when it is w
   ).toBe(false);
 });
 
-test("completed authoritative state clears pending state before inspection and opens the chooser [provider contract]", async ({
+test("completed authoritative state clears pending state before inspection and opens analytics [provider contract]", async ({
   page,
 }) => {
   await login(page, "viewer", "Preview Valley Restaurants");
@@ -201,19 +201,24 @@ test("completed authoritative state clears pending state before inspection and o
   );
   await page.goto(`/invite#token=${token}`);
   await expect(
-    page.getByRole("heading", { name: "Choose a workspace", exact: true }),
+    page.getByRole("heading", {
+      name: "Everything you measure, in one place.",
+      exact: true,
+    }),
   ).toBeVisible();
   expect(inspections).toBe(0);
-  expect(
-    await page.evaluate(
-      ({ pendingKey, enrollmentKey }) => ({
-        pending: sessionStorage.getItem(pendingKey),
-        enrollment: sessionStorage.getItem(enrollmentKey),
-        context: sessionStorage.getItem("dashboard-access-context-v2"),
-      }),
-      { pendingKey, enrollmentKey },
-    ),
-  ).toEqual({ pending: null, enrollment: null, context: null });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ pendingKey, enrollmentKey }) => ({
+          pending: sessionStorage.getItem(pendingKey),
+          enrollment: sessionStorage.getItem(enrollmentKey),
+          context: sessionStorage.getItem("dashboard-access-context-v2"),
+        }),
+        { pendingKey, enrollmentKey },
+      ),
+    )
+    .toEqual({ pending: null, enrollment: null, context: "account" });
 });
 
 test("existing Google reservation asks for administrator help and clears local state on return to sign in [provider contract]", async ({

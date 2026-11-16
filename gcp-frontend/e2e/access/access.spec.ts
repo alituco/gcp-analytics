@@ -4,34 +4,23 @@ const email = (name: string) => `${name}@access-preview.example.invalid`;
 const valley = "Preview Valley Restaurants";
 const lake = "Preview Lake Restaurants";
 
-test("mobile accountant can switch businesses from Account", async ({
+test("mobile accountant has direct account access with no business switcher", async ({
   page,
 }, info) => {
-  await login(page, "accountant", valley);
+  await login(page, "accountant");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page
-    .getByRole("navigation", { name: "Mobile app navigation" })
-    .getByRole("link", { name: /Account/ })
-    .click();
-  await page
-    .getByRole("link", { name: "Switch workspace", exact: true })
-    .click();
-  await page.getByRole("button", { name: new RegExp(lake) }).click();
-  await expect(
-    page.getByLabel("Business or workspace").locator("option:checked"),
-  ).toHaveText(lake);
   await page
     .getByRole("navigation", { name: "Mobile app navigation" })
     .getByRole("link", { name: /Account/ })
     .click();
   await expect(
     page.getByRole("link", { name: "Switch workspace", exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "Manage team", exact: true }),
   ).toHaveCount(0);
   await page.screenshot({
-    path: info.outputPath("mobile-accountant-workspace.png"),
+    path: info.outputPath("mobile-accountant-account.png"),
     fullPage: true,
   });
 });
@@ -81,29 +70,29 @@ for (const fixture of [
     name: "viewer",
     workspace: valley,
     page: "/app/access",
-    denied: "Platform administration is not available in this context.",
+    denied: "Platform administration is not available for this account.",
   },
   {
     name: "accountant",
     workspace: valley,
     page: "/app/team",
     denied:
-      "Choose a business where you are an owner or admin to manage its team.",
+      "Team management is available only for businesses where you are an owner or admin.",
   },
   {
     name: "corporate",
     workspace: "Corporate reporting",
     page: "/app/access",
-    denied: "Platform administration is not available in this context.",
+    denied: "Platform administration is not available for this account.",
   },
   {
     name: "elizabeth",
     workspace: "Corporate reporting",
     page: "/app/access",
-    denied: "Platform administration is not available in this context.",
+    denied: "Platform administration is not available for this account.",
   },
 ]) {
-  test(`${fixture.name}: explicit context and direct-page authorization`, async ({
+  test(`${fixture.name}: direct account entry and direct-page authorization`, async ({
     page,
   }, info) => {
     const errors: string[] = [];
@@ -141,20 +130,15 @@ for (const fixture of [
       ).toHaveText(fixture.name === "owner" ? ["Admin", "Viewer"] : ["Viewer"]);
     }
     if (["corporate", "elizabeth"].includes(fixture.name)) {
-      await expect(
-        page.getByLabel("Business or workspace").locator("option"),
-      ).toContainText(["Corporate reporting", "DBAC"]);
-      await page.getByLabel("Business or workspace").selectOption("dbac");
-      await expect(page.getByLabel("Business or workspace")).toHaveValue(
-        "dbac",
+      const user = await page.evaluate(
+        async () => (await (await fetch("/api/auth/me")).json()).user,
       );
-      await page.goto("/app/access");
-      await expect(
-        page.getByText(
-          "Platform administration is not available in this context.",
-          { exact: true },
-        ),
-      ).toBeVisible();
+      expect(user.access.selectedContext).toBe("account");
+      expect(user.capabilities).toContain("dbac.sales.read");
+      expect(user.access.effectiveModulesByBrand.dunn_brothers).toContain(
+        "daily-sales",
+      );
+      await expect(page.getByLabel("Business or workspace")).toHaveCount(0);
     }
     await page.screenshot({
       path: info.outputPath(`${fixture.name}.png`),
@@ -323,51 +307,51 @@ test("access administration remains readable at compact desktop and mobile width
   });
 });
 
-test("accountant switches businesses without retaining the prior context or weekly permission", async ({
+test("accountant combines permitted businesses while each module keeps its own stores", async ({
   page,
 }, info) => {
-  await login(page, "accountant", valley);
-  const selector = page.getByLabel("Business or workspace");
-  const valleyId = await selector.inputValue();
-  const lakeId = await selector
-    .locator("option")
-    .filter({ hasText: lake })
-    .getAttribute("value");
-  expect(lakeId).toBeTruthy();
-  const reads: { context: string | undefined; modules: string[] }[] = [];
-  page.on("response", async (response) => {
-    if (new URL(response.url()).pathname !== "/api/auth/me" || !response.ok())
-      return;
-    const data = await response.json().catch(() => null);
-    if (data?.user?.access)
-      reads.push({
-        context: response.request().headers()["x-access-context"],
-        modules: data.user.access.effectiveModulesByBrand.rusty_taco ?? [],
-      });
+  await page.addInitScript(() => {
+    sessionStorage.setItem("dashboard-access-context-v2", "staff");
+    sessionStorage.setItem("dashboard-access-brand:staff", "dunn_brothers");
   });
-  await selector.selectOption(lakeId!);
-  await expect(selector).toHaveValue(lakeId!);
-  await expect
-    .poll(() =>
-      reads.some(
-        (r) => r.context === lakeId && r.modules.includes("weekly-sales"),
-      ),
-    )
-    .toBe(true);
-  await selector.selectOption(valleyId);
-  await expect(selector).toHaveValue(valleyId);
-  await expect
-    .poll(() =>
-      reads.some(
-        (r) => r.context === valleyId && r.modules.join(",") === "daily-sales",
-      ),
-    )
-    .toBe(true);
+  const contextHeaders: string[] = [];
+  page.on("request", (request) => {
+    const value = request.headers()["x-access-context"];
+    if (value) contextHeaders.push(value);
+  });
+  await login(page, "accountant");
+  const data = await page.evaluate(async () => {
+    const user = (await (await fetch("/api/auth/me")).json()).user;
+    const stores = async (module: string) =>
+      (
+        await (
+          await fetch(`/api/stores?brand=rusty_taco&accessModule=${module}`)
+        ).json()
+      ).stores
+        .map((store: { store_key: string }) => store.store_key)
+        .sort();
+    return {
+      user,
+      daily: await stores("daily-sales"),
+      weekly: await stores("weekly-sales"),
+      context: sessionStorage.getItem("dashboard-access-context-v2"),
+    };
+  });
+  expect(data.context).toBe("account");
+  expect(data.user.access.selectedContext).toBe("account");
+  expect(data.daily).toEqual(["9001", "9003"]);
+  expect(data.weekly).toEqual(["9003"]);
+  expect(data.user.access.effectiveModulesByBrand.rusty_taco).toEqual(
+    expect.arrayContaining(["daily-sales", "weekly-sales"]),
+  );
+  expect(contextHeaders).toEqual([]);
+  await page.goto("/app/choose-context");
+  await expect(page).toHaveURL(/\/app\/analytics$/);
   await expect(
-    page.getByRole("link", { name: "Weekly Sales", exact: true }),
+    page.getByRole("heading", { name: "Choose a workspace" }),
   ).toHaveCount(0);
   await page.screenshot({
-    path: info.outputPath("accountant-valley-context.png"),
+    path: info.outputPath("accountant-combined-stores.png"),
     fullPage: true,
   });
 });
@@ -410,7 +394,7 @@ test("owner creates a scoped invitation, keeps the one-time link after refresh, 
     ),
   ).toBeVisible();
   const link = new URL(await linkField.inputValue());
-  expect(link.origin).toBe("http://localhost:3040");
+  expect(link.origin).toBe(new URL(page.url()).origin);
   expect(link.pathname).toBe("/invite");
   expect(link.search).toBe("");
   const token = new URLSearchParams(link.hash.slice(1)).get("token")!;

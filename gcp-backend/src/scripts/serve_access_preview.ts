@@ -28,8 +28,13 @@ export async function serveAccessPreview(filename: string): Promise<void> {
   assert.equal(database.port, "55439");
   assert.equal(database.username, "access_test");
   assert.equal(database.search, "");
-  assert.equal(config.frontendOrigin, "http://localhost:3040");
-  assert.equal(config.port, 4041);
+  assert(
+    (config.frontendOrigin === "http://localhost:3040" &&
+      config.port === 4041) ||
+      (config.frontendOrigin === "http://localhost:3046" &&
+        config.port === 4046),
+    "Unsupported synthetic preview ports",
+  );
   assert.equal(config.cookieName, "gcp_access_preview");
   assert.equal(typeof config.jwtSecret, "string");
   assert.ok(config.jwtSecret.length >= 32);
@@ -54,7 +59,7 @@ export async function serveAccessPreview(filename: string): Promise<void> {
     APP_PRODUCTION: "false",
     AUTH_MODE: "legacy",
     DATABASE_URL: database.toString(),
-    PORT: "4041",
+    PORT: String(config.port),
     COOKIE_NAME: config.cookieName,
     COOKIE_SECURE: "false",
     JWT_SECRET: config.jwtSecret,
@@ -86,9 +91,9 @@ export async function serveAccessPreview(filename: string): Promise<void> {
   const server = createServer((req, res) => {
     res.setHeader("X-Access-Preview", "synthetic-local-preview");
     app(req, res);
-  }).listen(4041, "127.0.0.1", () => {
+  }).listen(config.port, "127.0.0.1", () => {
     process.stdout.write(
-      "Synthetic access preview listening at http://127.0.0.1:4041; no schedulers or email delivery started.\n",
+      `Synthetic access preview listening at http://127.0.0.1:${config.port}; no schedulers or email delivery started.\n`,
     );
   });
   const stop = () => {

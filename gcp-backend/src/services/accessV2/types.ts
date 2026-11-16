@@ -9,7 +9,7 @@ export type AccountAccess = Readonly<{
 }>;
 export type MembershipRole = "owner" | "admin" | "viewer";
 export type ContextSelection =
-  | Readonly<{ kind: "platform" | "staff" | "dbac" }>
+  | Readonly<{ kind: "account" | "platform" | "staff" | "dbac" }>
   | Readonly<{ kind: "organization"; id: string }>;
 export type ModuleGrant = Readonly<{ moduleId: string; action: string }>;
 export type OrganizationAccess = Readonly<{
@@ -82,7 +82,7 @@ type ContextBase = Readonly<{
   contextKey: string;
   revision: string;
 }>;
-export type ResolvedAccessContext = ContextBase &
+export type ScopedAccessContext = ContextBase &
   (
     | Readonly<{ kind: "platform" }>
     | Readonly<{
@@ -94,6 +94,11 @@ export type ResolvedAccessContext = ContextBase &
     | Readonly<{ kind: "staff"; profile: StaffAccessProfile }>
     | Readonly<{ kind: "dbac"; level: "read" | "manage" }>
   );
+/** Reporting combines independently resolved grants, never flattened roles. */
+export type ResolvedAccessContext =
+  | ScopedAccessContext
+  | (ContextBase &
+      Readonly<{ kind: "account"; contexts: readonly ScopedAccessContext[] }>);
 export type ModuleOperation = Readonly<{
   moduleId: string;
   action: string;

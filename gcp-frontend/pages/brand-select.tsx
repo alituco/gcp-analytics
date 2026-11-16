@@ -1,4 +1,13 @@
-import { accessFetch, storeSelectedBrand } from "@/src/lib/access/client";
+import {
+  accessFetch,
+  storeSelectedBrand,
+  parseAccessView,
+  enterAccountAccess,
+} from "@/src/lib/access/client";
+import {
+  getAuthLandingPath,
+  type AuthLandingUser,
+} from "@/src/lib/auth/authLanding";
 import Seo from "@/shared/layouts-components/seo/seo";
 import Link from "next/link";
 import { useRouter } from "next/router";
@@ -31,6 +40,7 @@ const formatBrandName = (brandKey: string) =>
 
 const BrandSelectPage = () => {
   const router = useRouter();
+  const [landingUser, setLandingUser] = useState<AuthLandingUser>({});
   const [brands, setBrands] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -48,6 +58,14 @@ const BrandSelectPage = () => {
           return;
         }
 
+        const me = await meRes.json();
+        const user: AuthLandingUser = {
+          ...me.user,
+          access: parseAccessView(me.user?.access),
+        };
+        if (user.access?.selectedContext === "account") enterAccountAccess();
+        setLandingUser(user);
+
         // Fetch accessible brands
         const brandsRes = await accessFetch(withBase("/api/auth/brands"), {
           credentials: "include",
@@ -61,8 +79,6 @@ const BrandSelectPage = () => {
         const data = await brandsRes.json();
         const accessibleBrands = data.brands || [];
 
-        console.log("🔍 Accessible brands from backend:", accessibleBrands);
-
         if (accessibleBrands.length === 0) {
           setError("No brands available. Contact your administrator.");
           return;
@@ -74,9 +90,8 @@ const BrandSelectPage = () => {
 
         // If only one enabled brand, auto-select and redirect
         if (enabledBrands.length === 1 && accessibleBrands.length === 1) {
-          console.log("✅ Auto-selecting single brand:", enabledBrands[0]);
           storeSelectedBrand(enabledBrands[0]);
-          router.replace("/app/analytics/daily-sales");
+          router.replace(getAuthLandingPath(user));
           return;
         }
 
@@ -85,8 +100,6 @@ const BrandSelectPage = () => {
             "Your available brands are not enabled yet. Check back soon.",
           );
         }
-
-        console.log("✅ Showing brand selection UI for:", accessibleBrands);
 
         setBrands(accessibleBrands);
       } catch (err: any) {
@@ -99,7 +112,7 @@ const BrandSelectPage = () => {
 
   const selectBrand = (brandKey: string) => {
     storeSelectedBrand(brandKey);
-    router.push("/app/analytics/daily-sales");
+    router.push(getAuthLandingPath(landingUser));
   };
 
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { getModuleDefinition, type ModuleId } from "./manifest";
-import { authorizeModuleOperation } from "./policy";
+import { authorizeModuleOperation, hasPlatformAccess } from "./policy";
 import { getAccessExecution } from "./runtime";
 
 /** Narrow alternative to an administrative capability for already-classified
@@ -51,6 +51,6 @@ export function canReadAccessModule(
 export function isAccessReportingContext(): boolean {
   const context = getAccessExecution()?.context;
   return (
-    context !== undefined && context !== null && context.kind !== "platform"
+    context !== undefined && context !== null && !hasPlatformAccess(context)
   );
 }

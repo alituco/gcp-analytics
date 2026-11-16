@@ -184,13 +184,29 @@ export function getAnalyticsModuleAccess(
   const preferredHref = getAnalyticsModuleHref(entry, preferredBrand);
 
   if (context.access?.version === 2) {
-    const availableBrands = Object.entries(context.access.effectiveModulesByBrand)
-      .filter(([brand, modules]) => isAnalyticsBrand(brand) && modules.includes(entry.id))
+    const availableBrands = Object.entries(
+      context.access.effectiveModulesByBrand,
+    )
+      .filter(
+        ([brand, modules]) =>
+          isAnalyticsBrand(brand) && modules.includes(entry.id),
+      )
       .map(([brand]) => brand as AnalyticsBrand);
-    const productAllowed = entry.id === "dbac-sales" && Boolean(context.access.effectiveModulesByBrand.dbac?.includes(entry.id));
-    const activeBrand = context.brandOverride ?? (preferredBrand && availableBrands.includes(preferredBrand) ? preferredBrand : availableBrands[0] ?? null);
-    const allowed = productAllowed || (activeBrand !== null && availableBrands.includes(activeBrand));
-    return { allowed, activeBrand: productAllowed ? null : activeBrand, availableBrands, href: getAnalyticsModuleHref(entry, activeBrand), reason: allowed ? "allowed" : "capability_missing" };
+    const productAllowed =
+      entry.id === "dbac-sales" &&
+      Boolean(context.access.effectiveModulesByBrand.dbac?.includes(entry.id));
+    const activeBrand =
+      context.brandOverride ?? preferredBrand ?? availableBrands[0] ?? null;
+    const allowed =
+      productAllowed ||
+      (activeBrand !== null && availableBrands.includes(activeBrand));
+    return {
+      allowed,
+      activeBrand: productAllowed ? null : activeBrand,
+      availableBrands,
+      href: getAnalyticsModuleHref(entry, activeBrand),
+      reason: allowed ? "allowed" : "capability_missing",
+    };
   }
 
   if (

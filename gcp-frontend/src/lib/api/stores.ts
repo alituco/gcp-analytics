@@ -15,6 +15,8 @@ export type Store = {
 
 export type FetchStoresOptions = {
   rustyPlumChecklistOnly?: boolean;
+  /** The report whose permissions must determine this store picker. */
+  accessModule?: string;
 };
 
 function buildBrandQuery(
@@ -27,6 +29,7 @@ function buildBrandQuery(
     .filter(Boolean)
     .join(",");
   const params = new URLSearchParams({ brand: csv });
+  if (options.accessModule) params.set("accessModule", options.accessModule);
   if (options.rustyPlumChecklistOnly) {
     params.set("rustyPlumChecklistOnly", "true");
   }

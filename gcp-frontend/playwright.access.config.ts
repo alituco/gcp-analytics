@@ -1,3 +1,4 @@
+import { frontendOrigin } from "./e2e/access/ports";
 import { defineConfig } from "@playwright/test";
 
 if (process.env.ACCESS_BROWSER_ALLOW_RUN !== "synthetic-local-preview") {
@@ -24,7 +25,7 @@ export default defineConfig({
   outputDir: `/tmp/gcp-access-browser-results/run-${runId}`,
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:3040",
+    baseURL: frontendOrigin,
     browserName: "chromium",
     headless: true,
     viewport: { width: 1440, height: 1050 },

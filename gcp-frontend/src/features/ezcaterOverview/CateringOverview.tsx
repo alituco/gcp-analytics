@@ -1,3 +1,4 @@
+import { setSelectedBrand } from "@/src/lib/auth/brandSelection";
 import { accessFetch } from "@/src/lib/access/client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -104,8 +105,11 @@ export function CateringOverview() {
             <select
               value={brand ?? ""}
               onChange={(e) => {
+                const next = e.target.value as AnalyticsBrand;
+                if (!moduleAccess.availableBrands.includes(next)) return;
                 setStore("");
-                setChosenBrand(e.target.value as AnalyticsBrand);
+                setChosenBrand(next);
+                setSelectedBrand(next);
               }}
             >
               {moduleAccess.availableBrands.map((b) => (

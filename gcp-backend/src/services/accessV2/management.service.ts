@@ -87,6 +87,15 @@ async function lockActor(client: PoolClient, actor: ManagementActor) {
       "SELECT id FROM public.organization_memberships WHERE user_id=$1 AND organization_id=$2 FOR UPDATE",
       [userId, selection.value.id],
     );
+  } else if (selection.value.kind === "account") {
+    await client.query(
+      "SELECT id FROM public.organization_memberships WHERE user_id=$1 ORDER BY organization_id FOR UPDATE",
+      [userId],
+    );
+    await client.query(
+      "SELECT o.id FROM public.access_organizations o JOIN public.organization_memberships m ON m.organization_id=o.id WHERE m.user_id=$1 ORDER BY o.id FOR UPDATE OF o",
+      [userId],
+    );
   }
   return selection.value;
 }
@@ -232,6 +241,7 @@ export class AccessManagementService {
 
   private async transaction<T>(
     actor: ManagementActor,
+    target: ManagementTarget | undefined,
     work: (client: PoolClient, context: ResolvedAccessContext) => Promise<T>,
   ): Promise<T> {
     const client = await this.db.connect();
@@ -245,7 +255,31 @@ export class AccessManagementService {
       if (!loaded) return forbidden();
       const resolved = resolveAccessContext(loaded.snapshot, selected);
       if (!resolved.ok) return forbidden();
-      const result = await work(client, resolved.value);
+      let context = resolved.value;
+      if (context.kind === "account") {
+        let organizationId = target?.organizationId
+          ? uuid(target.organizationId)
+          : undefined;
+        if (!organizationId && target?.invitationId) {
+          const invitation = (
+            await client.query(
+              "SELECT organization_id FROM public.access_invitations WHERE id=$1 FOR UPDATE",
+              [uuid(target.invitationId)],
+            )
+          ).rows[0];
+          organizationId = invitation?.organization_id ?? undefined;
+        }
+        const authority =
+          context.contexts.find((child) => child.kind === "platform") ??
+          context.contexts.find(
+            (child) =>
+              child.kind === "organization" &&
+              child.organization.id === organizationId,
+          );
+        if (!authority) return forbidden();
+        context = authority;
+      }
+      const result = await work(client, context);
       await client.query("COMMIT");
       return result;
     } catch (error) {
@@ -263,7 +297,7 @@ export class AccessManagementService {
   }
 
   async overview(actor: ManagementActor): Promise<unknown> {
-    return this.transaction(actor, async (client, context) => {
+    return this.transaction(actor, undefined, async (client, context) => {
       platform(context);
       const users =
         await client.query(`SELECT u.id,u.email,u.is_active,u.authorization_version,u.access_revision,
@@ -306,37 +340,41 @@ export class AccessManagementService {
 
   async team(actor: ManagementActor, organizationId: string): Promise<unknown> {
     const id = uuid(organizationId);
-    return this.transaction(actor, async (client, context) => {
-      teamAccess(context, id);
-      const org = await organization(client, id, context.kind !== "platform");
-      const members = await client.query(
-        `SELECT m.*,u.email,u.is_active AS account_active,
+    return this.transaction(
+      actor,
+      { organizationId: id },
+      async (client, context) => {
+        teamAccess(context, id);
+        const org = await organization(client, id, context.kind !== "platform");
+        const members = await client.query(
+          `SELECT m.*,u.email,u.is_active AS account_active,
         COALESCE((SELECT jsonb_agg(s.store_id ORDER BY s.store_id) FROM public.membership_store_selections s WHERE s.membership_id=m.id),'[]') AS selected_store_ids,
         COALESCE((SELECT jsonb_agg(s.module_id ORDER BY s.module_id) FROM public.membership_module_selections s WHERE s.membership_id=m.id),'[]') AS selected_module_ids
         FROM public.organization_memberships m JOIN public.users u ON u.id=m.user_id WHERE m.organization_id=$1 ORDER BY u.email`,
-        [id],
-      );
-      const invitations = await client.query(
-        "SELECT id,email,target_role,store_mode,module_mode,status,expires_at,revision FROM public.access_invitations WHERE organization_id=$1 ORDER BY created_at DESC",
-        [id],
-      );
-      const modules = await client.query(
-        "SELECT brand_key,module_id,enabled,revision FROM public.organization_module_approvals WHERE organization_id=$1 ORDER BY brand_key,module_id",
-        [id],
-      );
-      const stores = await client.query(
-        `SELECT DISTINCT s.id,s.store_key,s.brand_key,s.display_name,s.is_active FROM public.store_ownership_periods p
+          [id],
+        );
+        const invitations = await client.query(
+          "SELECT id,email,target_role,store_mode,module_mode,status,expires_at,revision FROM public.access_invitations WHERE organization_id=$1 ORDER BY created_at DESC",
+          [id],
+        );
+        const modules = await client.query(
+          "SELECT brand_key,module_id,enabled,revision FROM public.organization_module_approvals WHERE organization_id=$1 ORDER BY brand_key,module_id",
+          [id],
+        );
+        const stores = await client.query(
+          `SELECT DISTINCT s.id,s.store_key,s.brand_key,s.display_name,s.is_active FROM public.store_ownership_periods p
         JOIN public.stores s ON s.id=p.store_id WHERE p.organization_id=$1 AND (p.is_current OR (p.start_business_date IS NOT NULL AND p.end_business_date IS NOT NULL)) ORDER BY s.brand_key,s.id`,
-        [id],
-      );
-      return {
-        organization: org,
-        members: members.rows,
-        invitations: invitations.rows,
-        modules: modules.rows,
-        stores: stores.rows,
-      };
-    });
+          [id],
+        );
+        return {
+          organization: org,
+          members: members.rows,
+          invitations: invitations.rows,
+          modules: modules.rows,
+          stores: stores.rows,
+        };
+      },
+    );
   }
 
   async mutate(
@@ -345,7 +383,7 @@ export class AccessManagementService {
     target: ManagementTarget,
     body: unknown,
   ): Promise<unknown> {
-    return this.transaction(actor, async (client, context) => {
+    return this.transaction(actor, target, async (client, context) => {
       let result: {
         type: string;
         id: string;

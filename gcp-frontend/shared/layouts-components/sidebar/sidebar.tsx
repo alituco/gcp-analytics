@@ -1,4 +1,9 @@
-import { accessFetch, readSelectedBrand, parseAccessView } from "@/src/lib/access/client";
+import {
+  accessFetch,
+  readSelectedBrand,
+  parseAccessView,
+  BRAND_CHANGE_EVENT,
+} from "@/src/lib/access/client";
 import Link from "next/link";
 import React, { Fragment, useEffect, useState } from "react";
 import SimpleBar from "simplebar-react";
@@ -65,6 +70,17 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
     };
   }, []);
 
+  const [brandRevision, setBrandRevision] = useState(0);
+  useEffect(() => {
+    const changed = () => {
+      setMenuitems(
+        filterMenuItemsForAccess(MENUITEMS, EMPTY_MODULE_ACCESS_CONTEXT),
+      );
+      setBrandRevision((value) => value + 1);
+    };
+    window.addEventListener(BRAND_CHANGE_EVENT, changed);
+    return () => window.removeEventListener(BRAND_CHANGE_EVENT, changed);
+  }, []);
   useEffect(() => {
     if (BYPASS_AUTH) return;
     let active = true;
@@ -108,7 +124,7 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [brandRevision]);
 
   const location = useRouter();
 
