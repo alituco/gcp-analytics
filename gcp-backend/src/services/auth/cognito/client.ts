@@ -10,6 +10,16 @@ import { AuthError } from "./errors";
 import { secureEqual } from "./crypto";
 
 export type Provider = "cognito" | "google";
+
+/** OIDC subjects are opaque, case-sensitive provider identifiers, not app UUIDs. */
+export function isProviderSubject(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 255 &&
+    /^[\x21-\x7e]+$/.test(value)
+  );
+}
 export type VerifiedTokens = {
   subject: string;
   email: string;
@@ -508,10 +518,7 @@ export class HttpCognitoClient implements CognitoClient {
     // accept automatic confirmation or USER_AUTH's optional passwordless grant.
     if (
       response.UserConfirmed !== false ||
-      typeof response.UserSub !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-        response.UserSub,
-      )
+      !isProviderSubject(response.UserSub)
     )
       throw new AuthError("AUTH_UNAVAILABLE", 503);
     const delivery = response.CodeDeliveryDetails

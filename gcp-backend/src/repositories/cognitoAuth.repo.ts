@@ -530,10 +530,16 @@ export class CognitoAuthRepository {
       email: string;
       is_active: boolean;
       auth_policy: string;
+      has_legacy_password: boolean;
+      migration_hash_supported: boolean;
+      native_exists: boolean;
     }>(
-      `SELECT id,email,is_active,auth_policy FROM public.users
-          WHERE lower(trim(email))=$1 ORDER BY id FOR UPDATE`,
-      [email],
+      `SELECT u.id,u.email,u.is_active,u.auth_policy,u.password_hash IS NOT NULL AS has_legacy_password,
+        (u.password_hash IS NULL OR u.password_hash ~ '^[$]2[aby][$](0[4-9]|1[0-2])[$][./A-Za-z0-9]{53}$') AS migration_hash_supported,
+        EXISTS (SELECT 1 FROM public.user_auth_identities i
+          WHERE i.user_id=u.id AND i.issuer=$2 AND i.provider='cognito') AS native_exists
+        FROM public.users u WHERE lower(trim(u.email))=$1 ORDER BY u.id FOR UPDATE OF u`,
+      [email, input.issuer],
     );
     const user = matches.rows[0];
     if (
@@ -543,15 +549,36 @@ export class CognitoAuthRepository {
     ) {
       throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
     }
-    if (user.auth_policy !== "cognito") {
-      if (!allowMigration) throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
-      const enrolled = await client.query(
-        `SELECT migration_id FROM public.cognito_migration_accounts
-          WHERE user_id=$1 AND issuer=$2 AND email=$3 FOR UPDATE`,
-        [user.id, input.issuer, email],
-      );
-      if (enrolled.rowCount !== 1)
+    if (user.auth_policy !== "cognito" && !allowMigration)
+      throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    if (allowMigration && !user.native_exists && user.has_legacy_password) {
+      if (!user.migration_hash_supported)
         throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+      // The fresh provider-proven mailbox belongs to this existing local account.
+      // Preserve its old-password migration before disabling legacy credentials.
+      // Never replace a provenance UUID or reopen completed/stale enrollment.
+      await client.query(
+        `INSERT INTO public.cognito_migration_accounts(user_id,issuer,email,password_hash_fingerprint)
+          SELECT id,$2,lower(btrim(email)),encode(sha256(convert_to(password_hash,'UTF8')),'hex')
+          FROM public.users WHERE id=$1 ON CONFLICT (user_id,issuer) DO NOTHING`,
+        [user.id, input.issuer],
+      );
+      const cohort = await client.query(
+        `SELECT c.email,c.native_completed_at,
+          c.password_hash_fingerprint IS NOT DISTINCT FROM encode(sha256(convert_to(u.password_hash,'UTF8')),'hex') AS credential_current
+          FROM public.cognito_migration_accounts c JOIN public.users u ON u.id=c.user_id
+          WHERE c.user_id=$1 AND c.issuer=$2 FOR UPDATE OF c`,
+        [user.id, input.issuer],
+      );
+      if (
+        cohort.rowCount !== 1 ||
+        cohort.rows[0].email !== email ||
+        cohort.rows[0].native_completed_at !== null ||
+        cohort.rows[0].credential_current !== true
+      )
+        throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    }
+    if (user.auth_policy !== "cognito") {
       await this.cutOverAccount(client, user.id);
     }
     await client.query(

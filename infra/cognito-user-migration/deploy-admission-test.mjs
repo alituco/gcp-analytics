@@ -89,6 +89,39 @@ export function requireLogsOnlyRole(role, documents) {
   );
 }
 
+export function requireAdmissionDatabasePrivileges(
+  privileges,
+  rolePrivileges,
+  target = ACCESS_TEST_TARGET,
+) {
+  invariant(
+    privileges?.database === target.database &&
+      privileges.role === target.databaseUser &&
+      privileges.read_only === "on" &&
+      [
+        privileges.migration_read,
+        privileges.native_read,
+        privileges.google_read,
+        privileges.registered_google_read,
+      ].every((value) => value === true) &&
+      privileges.other_reads === 0 &&
+      privileges.writes === 0,
+    "DATABASE_PRIVILEGES_NOT_RESTRICTED",
+  );
+  invariant(
+    rolePrivileges &&
+      [
+        rolePrivileges.rolsuper,
+        rolePrivileges.rolcreatedb,
+        rolePrivileges.rolcreaterole,
+        rolePrivileges.rolreplication,
+        rolePrivileges.rolbypassrls,
+      ].every((value) => value === false) &&
+      rolePrivileges.memberships === 0,
+    "DATABASE_ROLE_NOT_RESTRICTED",
+  );
+}
+
 export function requireInvokePolicy(policy, functionArn, poolArn) {
   const statements = [policy.Statement].flat();
   invariant(
@@ -359,8 +392,9 @@ export async function runAdmissionDeployment(argv = process.argv.slice(2)) {
           has_table_privilege(current_user,'public.cognito_migration_credentials','SELECT') AS migration_read,
           has_table_privilege(current_user,'public.access_signup_admissions','SELECT') AS native_read,
           has_table_privilege(current_user,'public.access_google_admissions','SELECT') AS google_read,
+          has_table_privilege(current_user,'public.access_registered_google_admissions','SELECT') AS registered_google_read,
           (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')
-            AND c.oid NOT IN ('public.cognito_migration_credentials'::regclass,'public.access_signup_admissions'::regclass,'public.access_google_admissions'::regclass)
+            AND c.oid NOT IN ('public.cognito_migration_credentials'::regclass,'public.access_signup_admissions'::regclass,'public.access_google_admissions'::regclass,'public.access_registered_google_admissions'::regclass)
             AND has_table_privilege(current_user,c.oid,'SELECT')) AS other_reads,
           (SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')
             AND has_table_privilege(current_user,c.oid,'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) AS writes`)
@@ -370,27 +404,7 @@ export async function runAdmissionDeployment(argv = process.argv.slice(2)) {
             (SELECT count(*)::int FROM pg_auth_members m WHERE m.member=r.oid) AS memberships
             FROM pg_roles r WHERE r.rolname=current_user`)
         ).rows[0];
-        invariant(
-          privileges.database === ACCESS_TEST_TARGET.database &&
-            privileges.role === ACCESS_TEST_TARGET.databaseUser &&
-            privileges.read_only === "on" &&
-            privileges.migration_read &&
-            privileges.native_read &&
-            privileges.google_read &&
-            privileges.other_reads === 0 &&
-            privileges.writes === 0,
-          "DATABASE_PRIVILEGES_NOT_RESTRICTED",
-        );
-        invariant(
-          rolePrivileges &&
-            !rolePrivileges.rolsuper &&
-            !rolePrivileges.rolcreatedb &&
-            !rolePrivileges.rolcreaterole &&
-            !rolePrivileges.rolreplication &&
-            !rolePrivileges.rolbypassrls &&
-            rolePrivileges.memberships === 0,
-          "DATABASE_ROLE_NOT_RESTRICTED",
-        );
+        requireAdmissionDatabasePrivileges(privileges, rolePrivileges);
         save("database-permissions-verified.json", privileges);
       } finally {
         await db.end();

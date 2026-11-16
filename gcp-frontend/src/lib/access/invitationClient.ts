@@ -24,6 +24,7 @@ export function invitationFromFragment(fragment: string): string | null {
 export async function invitationRequest<T>(
   path: string,
   body: Record<string, unknown>,
+  options: { signal?: AbortSignal } = {},
 ): Promise<T> {
   const response = await accessFetch(`/api/access/${path}`, {
     method: "POST",
@@ -31,6 +32,7 @@ export async function invitationRequest<T>(
     cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: options.signal,
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {

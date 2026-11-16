@@ -39,9 +39,10 @@ test("valid invitation fragment is scrubbed before the mocked enrollment flow [p
   const urls: string[] = [];
   page.on("request", (request) => urls.push(request.url()));
   await page.goto(`/invite#token=${token}`);
+  await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Continue with Google", exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect.poll(() => new URL(page.url()).hash === "").toBe(true);
   expect(urls.some((url) => url.includes(token))).toBe(false);
   expect(
@@ -206,25 +207,28 @@ test("completed authoritative state clears pending state before inspection and o
   ).toEqual({ pending: null, enrollment: null, context: null });
 });
 
-test("cancelled Google reservation resumes with only Continue with Google [provider contract]", async ({
+test("existing Google reservation asks for administrator help and clears local state on return to sign in [provider contract]", async ({
   page,
 }, info) => {
   const inspections = await inspectNewInvite(page);
-  await page.route("**/api/access/enrollment/start", (route) =>
-    route.fulfill({
-      json: {
-        status: "redirect",
-        enrollmentId,
-        expiresAt: expiresAt(),
-        redirectUrl: "http://localhost:3040/access-browser-mock-google",
-      },
-    }),
-  );
-  await page.route("**/access-browser-mock-google", (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: "<main>Cancelled synthetic provider screen</main>",
-    }),
+  let starts = 0;
+  await page.route("**/api/access/enrollment/start", (route) => {
+    starts++;
+    return route.fulfill({
+      status: 409,
+      json: { code: "ENROLLMENT_CONFLICT" },
+    });
+  });
+  await page.addInitScript(
+    ({ token, enrollmentKey, pendingKey, enrollmentId }) => {
+      if (window.location.pathname !== "/invite") return;
+      sessionStorage.setItem(pendingKey, token);
+      sessionStorage.setItem(
+        enrollmentKey,
+        JSON.stringify({ token, linking: false, enrollmentId }),
+      );
+    },
+    { token, enrollmentKey, pendingKey, enrollmentId },
   );
   await page.route("**/api/access/enrollment/state", (route) =>
     route.fulfill({
@@ -235,23 +239,39 @@ test("cancelled Google reservation resumes with only Continue with Google [provi
       },
     }),
   );
-  await page.goto(`/invite#token=${token}`);
-  await page
-    .getByRole("button", { name: "Continue with Google", exact: true })
-    .click();
-  await expect(
-    page.getByText("Cancelled synthetic provider screen", { exact: true }),
-  ).toBeVisible();
   await page.goto("/invite");
   await expect(
-    page.getByRole("button", { name: "Continue with Google", exact: true }),
+    page.getByText(
+      "This earlier account setup needs an administrator’s help. Please contact the person who invited you.",
+      { exact: true },
+    ),
   ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Go to sign in", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Continue with Google", exact: true }),
+  ).toHaveCount(0);
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
   await expect(
     page.getByLabel("Verification code", { exact: true }),
   ).toHaveCount(0);
-  expect(inspections()).toBe(1);
+  expect(inspections()).toBe(0);
+  expect(starts).toBe(0);
   await page.screenshot({
-    path: info.outputPath("cancelled-google-resume.png"),
+    path: info.outputPath("existing-google-administrator-help.png"),
   });
+  await page
+    .getByRole("button", { name: "Return to sign in", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(
+    await page.evaluate(
+      ({ pendingKey, enrollmentKey }) => ({
+        pending: sessionStorage.getItem(pendingKey),
+        enrollment: sessionStorage.getItem(enrollmentKey),
+      }),
+      { pendingKey, enrollmentKey },
+    ),
+  ).toEqual({ pending: null, enrollment: null });
 });

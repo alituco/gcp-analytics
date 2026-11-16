@@ -97,10 +97,12 @@ both the public Cognito SignUp API and the managed signup form rejected an
 uninvited synthetic identity without creating a provider profile. Email MFA
 remained enabled.
 
-The controlled positive test grants one new, user-provided Google identity a
-viewer membership for one fictional store and Daily Sales only. Opening or
-inspecting the invitation does not create membership. Google acceptance, then
-optional native password enrollment and email MFA, require the account owner's
+The controlled positive test grants one new, user-provided account a viewer
+membership for one fictional store and Daily Sales only. Opening or inspecting
+the invitation does not create membership. The invitation now offers password
+setup only; normal Google sign-in remains on the login page and automatically
+links an existing active account after verified mailbox-ownership proof. Native
+confirmation/MFA and subsequent Google login require the account owner's
 interaction; automated provider-contract tests do not replace these live checks.
 
 Invitation delivery currently means **copying a one-time link** from Access
@@ -117,3 +119,18 @@ self-registration before restoring its original trigger, client and Lambda
 settings, and restore/verify those settings before removing the temporary
 provider database. Do not delete preexisting test identities or restore an old
 database snapshot over current data.
+
+The live native test exposed a provider-subject validation defect: Cognito returned
+an opaque account identifier that did not satisfy our application UUID regex.
+Provider subjects now use bounded opaque-string validation, while application
+and migration UUID validation stays strict. Recovery of that one unconfirmed
+test profile preserves its password and still requires normal confirmation plus MFA;
+its private operator recovery wrapper is not a production endpoint. No grant or
+session is created by the recovery operation itself.
+
+For Google linking, migration `0076_registered_google_admission.sql` adds a fourth,
+nonsecret read-only projection for existing registered accounts. Apply it and
+its exact SELECT grant before updating the admission handler. Unknown, inactive,
+ambiguous and conflicting identities remain denied. The callback retains
+current Google mailbox-ownership verification; historical credentials and
+existing membership/module/store permissions are preserved.

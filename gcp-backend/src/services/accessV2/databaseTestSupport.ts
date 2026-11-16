@@ -100,6 +100,7 @@ export async function bootstrapAccessTestDatabase(
       "0073_cognito_historical_accounts.sql",
       "0074_access_authorization.sql",
       "0075_access_enrollment.sql",
+      "0076_registered_google_admission.sql",
     ]) {
       await db.query(
         await readFile(

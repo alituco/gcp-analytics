@@ -149,6 +149,29 @@ test("signup confirmation cannot take an alias or turn the confirmation grant in
   );
 });
 
+test("signup preserves opaque provider subjects including Cognito non-RFC UUID variants", async () => {
+  for (const subject of [
+    "aaaaaaaa-bbbb-7ccc-1ddd-eeeeeeeeeeee",
+    "Cognito:Native_Subject/CaseSensitive-123",
+  ]) {
+    const provider = new HttpCognitoClient(config, (async () =>
+      Response.json({
+        UserSub: subject,
+        UserConfirmed: false,
+        CodeDeliveryDetails: {
+          AttributeName: "email",
+          DeliveryMedium: "EMAIL",
+        },
+      })) as typeof fetch);
+    const result = await provider.signUp({
+      email: "invited@example.test",
+      password: "synthetic-password",
+      enrollmentProof: "signed-proof",
+    });
+    assert.equal(result.subject, subject);
+  }
+});
+
 test("signup rejects auto-confirmation, malformed subjects, SMS delivery and unexpected provider results", async () => {
   const base = {
     UserSub: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -158,7 +181,10 @@ test("signup rejects auto-confirmation, malformed subjects, SMS delivery and une
   for (const patch of [
     { UserConfirmed: true },
     { UserConfirmed: undefined },
-    { UserSub: "arbitrary-subject" },
+    { UserSub: "" },
+    { UserSub: " leading-space" },
+    { UserSub: "subject\nnewline" },
+    { UserSub: "x".repeat(256) },
     {
       CodeDeliveryDetails: {
         AttributeName: "phone_number",

@@ -107,7 +107,7 @@ async function seed(db: Pool) {
   const native = async (
     record: EnrollmentRecord,
     binding: string,
-    subject = randomUUID(),
+    subject: string = randomUUID(),
     failSession = false,
   ) => {
     if (record.status === "pending") {
@@ -152,7 +152,7 @@ async function seed(db: Pool) {
   const google = (
     record: EnrollmentRecord,
     binding: string,
-    subject = randomUUID(),
+    subject: string = randomUUID(),
     omitSession = false,
   ) =>
     auth.withEnrolledGoogleIdentity(
@@ -189,6 +189,102 @@ describe(
   "real PostgreSQL invitation enrollment",
   { skip: !accessDatabaseConfigured },
   () => {
+    test("completed native invitation uses ordinary Google linking without changing account or grants", () =>
+      fixture(async (f) => {
+        const started = await f.start();
+        const native = await f.native(
+          started.record,
+          started.binding,
+          "native:opaque-subject",
+        );
+        const id = native.identity.user_id;
+        const grants = async () =>
+          (
+            await f.db.query(
+              `SELECT jsonb_build_object(
+        'profile',(SELECT jsonb_agg(to_jsonb(p)) FROM public.staff_access_profiles p WHERE user_id=$1),
+        'brands',(SELECT jsonb_agg(to_jsonb(b)) FROM public.staff_brand_selections b JOIN public.staff_access_profiles p ON p.id=b.profile_id WHERE p.user_id=$1),
+        'modules',(SELECT jsonb_agg(to_jsonb(g)) FROM public.staff_module_grants g JOIN public.staff_access_profiles p ON p.id=g.profile_id WHERE p.user_id=$1),
+        'dbac',(SELECT jsonb_agg(to_jsonb(d)) FROM public.dbac_access_grants d WHERE user_id=$1)) AS value`,
+              [id],
+            )
+          ).rows[0].value;
+        const before = await grants();
+        const linked = await f.auth.withApprovedGoogleIdentity(
+          { issuer: f.issuer, subject: "google:opaque-subject", email },
+          async (identity, createSession) => {
+            await createSession(f.session(identity));
+            return identity;
+          },
+        );
+        assert.equal(linked.user_id, id);
+        assert.deepEqual(await grants(), before);
+        const identities = (
+          await f.db.query(
+            "SELECT provider,subject FROM public.user_auth_identities WHERE user_id=$1 ORDER BY provider",
+            [id],
+          )
+        ).rows;
+        assert.deepEqual(identities, [
+          { provider: "cognito", subject: native.identity.subject },
+          { provider: "google", subject: "google:opaque-subject" },
+        ]);
+        assert.equal(
+          (
+            await f.db.query(
+              "SELECT count(*)::int AS n FROM public.cognito_migration_accounts WHERE user_id=$1",
+              [id],
+            )
+          ).rows[0].n,
+          0,
+        );
+        assert.equal(
+          (
+            await f.db.query(
+              "SELECT count(*)::int AS n FROM public.access_invitations WHERE email=$1",
+              [email],
+            )
+          ).rows[0].n,
+          1,
+        );
+        await f.db.query(
+          "UPDATE public.users SET is_active=false WHERE id=$1",
+          [id],
+        );
+        await assert.rejects(
+          () =>
+            f.auth.withApprovedGoogleIdentity(
+              { issuer: f.issuer, subject: "google:opaque-subject", email },
+              async (identity, createSession) => {
+                await createSession(f.session(identity));
+              },
+            ),
+          { code: "ACCOUNT_NOT_APPROVED" },
+        );
+        assert.deepEqual(await grants(), before);
+      }));
+
+    for (const subject of [
+      "aaaaaaaa-bbbb-7ccc-1ddd-eeeeeeeeeeee",
+      "Cognito:Native_Subject/CaseSensitive-123",
+    ])
+      test(`native enrollment preserves opaque subject ${subject.includes(":") ? "with punctuation" : "with non-RFC UUID variant"} through MFA finalization`, () =>
+        fixture(async (f) => {
+          const started = await f.start();
+          const completed = await f.native(
+            started.record,
+            started.binding,
+            subject,
+          );
+          assert.equal(completed.identity.subject, subject);
+          const stored = await f.db.query(
+            "SELECT provider_subject,status FROM public.access_onboarding_transactions WHERE id=$1",
+            [started.record.id],
+          );
+          assert.equal(stored.rows[0].provider_subject, subject);
+          assert.equal(stored.rows[0].status, "consumed");
+        }));
+
     test("new native staff account activates only after verified MFA finalization in the session transaction", () =>
       fixture(async (f) => {
         const started = await f.start();

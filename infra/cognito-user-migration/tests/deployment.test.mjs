@@ -6,9 +6,66 @@ import {
   requireInvokePolicy,
   requireLogsOnlyRole,
   requireReviewedTarget,
+  requireAdmissionDatabasePrivileges,
 } from "../deploy-admission-test.mjs";
 import { TEST_TARGET, configuration } from "../src/migration.mjs";
 import { ACCESS_TEST_TARGET } from "../src/access-test-target.mjs";
+
+test("admission database role requires exactly four projection reads and no table, write or inherited authority", () => {
+  const target = { database: "synthetic", databaseUser: "synthetic_reader" };
+  const privileges = {
+    database: target.database,
+    role: target.databaseUser,
+    read_only: "on",
+    migration_read: true,
+    native_read: true,
+    google_read: true,
+    registered_google_read: true,
+    other_reads: 0,
+    writes: 0,
+  };
+  const role = {
+    rolsuper: false,
+    rolcreatedb: false,
+    rolcreaterole: false,
+    rolreplication: false,
+    rolbypassrls: false,
+    memberships: 0,
+  };
+  requireAdmissionDatabasePrivileges(privileges, role, target);
+  for (const change of [
+    { registered_google_read: false },
+    { registered_google_read: undefined },
+    { google_read: false },
+    { other_reads: 1 },
+    { writes: 1 },
+    { read_only: "off" },
+    { role: "owner" },
+  ])
+    assert.throws(
+      () =>
+        requireAdmissionDatabasePrivileges(
+          { ...privileges, ...change },
+          role,
+          target,
+        ),
+      /DATABASE_PRIVILEGES_NOT_RESTRICTED/,
+    );
+  for (const change of [
+    { rolsuper: true },
+    { rolbypassrls: true },
+    { memberships: 1 },
+  ])
+    assert.throws(
+      () =>
+        requireAdmissionDatabasePrivileges(
+          privileges,
+          { ...role, ...change },
+          target,
+        ),
+      /DATABASE_ROLE_NOT_RESTRICTED/,
+    );
+});
 
 test("configuration fingerprints ignore object-key ordering but preserve values and array order", () => {
   const original = {

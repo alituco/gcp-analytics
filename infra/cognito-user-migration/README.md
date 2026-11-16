@@ -82,12 +82,47 @@ encryption and remains on the application server. Lambda receives only
 key. No raw invitation token, password or session authority goes into metadata.
 
 The Google first-profile path requires the external Google trigger, a verified
-mapped email and a currently eligible row in `public.access_google_admissions`.
-It has no browser-authority shortcut: the application still checks OAuth state,
-PKCE/nonce, exact verified subject/email, current Google mailbox authority and
-the bound enrollment before acceptance. Historical accounts keep their existing
-password and migration cohort. A historical password/cohort reservation cannot
-use ordinary SignUp, including after Google-first login.
+mapped email and either issuer-bound invitation eligibility in
+`public.access_google_admissions` or an existing unique, active, auth-enabled
+local account in `public.access_registered_google_admissions`. The latter is an
+email-only nonsecret projection: the handler must validate its configured pool,
+region and app client before querying it. It is not a wildcard issuer or public
+signup allowlist. Unknown, inactive and ambiguous local emails remain denied.
+
+Normal Google login checks OAuth state, PKCE/nonce, exact verified subject/email
+and fresh authoritative Google mailbox ownership, then links to the existing
+local user without changing their authorization grants. It does not require a
+pre-linked Google identity or manual cohort enrollment. Historical accounts with
+no native identity acquire a missing cohort atomically before legacy credential
+cutover when a local password exists; the current email and supported bcrypt fingerprint remain bound to that
+same user/issuer. Existing provenance is never overwritten or reopened. Stale or
+completed conflicting provenance fails closed. Mapping/cohort/cutover roll back
+unless a matching application session commits. Old-password native migration
+therefore remains available after Google-first login. A registered account with
+a null local password needs no invented migration cohort or password. Native registration still
+requires an invitation, and historical reservations cannot use ordinary SignUp.
+Invitation acceptance separately requires its bound browser/enrollment proof;
+normal sign-in cannot activate a pending invitation.
+
+Migration `0076_registered_google_admission.sql` adds the email-only projection.
+The existing restricted trigger database role needs **SELECT on this fourth
+view only**, in addition to its existing migration/native/Google projections; it
+must retain no base-table reads or writes. No new IAM action, role, secret, AWS
+resource, schedule or retry policy is required. Its grouped lookup adds a small
+existing-account read to first Google profile creation; no polling or background
+job is introduced. The deployment helper checks the exact four-view privilege
+boundary and rejects any missing read or extra table/write permission.
+
+For a reviewed target, apply migration 0076, grant the existing restricted role
+`SELECT ON public.access_registered_google_admissions`, verify its four-view
+privileges, and only then deploy the reviewed handler code. Preserve the exact
+pool/client/region/host pins and current admission guard throughout. Refresh the
+code/environment-pinned denial receipts after rerunning unknown/disabled/
+ambiguous-email and wrong-pool/client negative gates; an older archive receipt
+does not validate the changed handler. A code rollback may keep the additive
+view and preserves all identities/cohorts. Never remove admission while signup
+is enabled or undo a successfully completed account cutover. Current work is
+local-only; any test or production installation remains separately reviewed.
 
 Migration `0075_access_enrollment.sql` adds nonsecret admission projections,
 immutable browser/provider/enrollment provenance, bounded confirmation attempts,
@@ -139,13 +174,13 @@ and [Google OIDC parameters](https://developers.google.com/identity/openid-conne
 
 1. Keep self-registration and `COGNITO_ENROLLMENT_ENABLED` disabled. Prepare a
    disposable database or an explicitly approved clone of the isolated test
-   branch; apply `0074` and `0075` before deploying code that writes onboarding
+   branch; apply `0074`, `0075` and `0076` before deploying code that writes onboarding
    references. Existing migration/session rows remain unchanged.
 2. Review the exact account/pool/client/database target. The current source pins
    the original test database host above. A fresh clone needs its exact host
    explicitly reviewed and pinned in the test-target configuration; a suffix or
    arbitrary environment hostname is not an equivalent guard.
-3. Grant the dedicated read-only trigger database role SELECT on the two final
+3. Grant the dedicated read-only trigger database role SELECT on the three final
    admission views in addition to the historical credentials view. Do not grant
    base-table access, write privileges or the intermediate invitation projection.
    These are SQL grants, not web-server Cognito administrator IAM permissions.
@@ -197,7 +232,7 @@ and `enrollment-public-keys.json` (key ID to base64 Ed25519 SPKI map). The priva
 signing key stays in the backend. The preparation phase makes read-only AWS and
 SQL calls, tests/builds the ZIP, backs up current code/configuration privately,
 and writes concrete update payloads and a safe plan. It verifies the credential
-can read only the three final trigger views and cannot read other public
+can read only the four final trigger views and cannot read other public
 relations or write data. It creates no roles, grants, secrets or invocation
 permissions. The existing role must remain Lambda-trusted and logs-only, and its
 existing resource policy must restrict invocation to the exact test pool/account.

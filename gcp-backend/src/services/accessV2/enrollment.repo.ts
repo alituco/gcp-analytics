@@ -2,7 +2,7 @@ import { pool } from "../../config/db";
 import type { Pool, PoolClient } from "pg";
 import type { IdentityRecord } from "../../repositories/cognitoAuth.repo";
 import { AuthError } from "../auth/cognito/errors";
-import type { Provider } from "../auth/cognito/client";
+import { isProviderSubject, type Provider } from "../auth/cognito/client";
 import { AccessRepository } from "./repository";
 import {
   lockAccessManagement,
@@ -677,7 +677,7 @@ export class EnrollmentRepository {
     bindingHash: string,
     subject: string,
   ): Promise<void> {
-    if (!UUID.test(subject)) invalid();
+    if (!isProviderSubject(subject)) invalid();
     await this.transaction(async (client) => {
       const row = await activeEnrollment(client, id, bindingHash);
       if (

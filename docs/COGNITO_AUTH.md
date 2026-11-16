@@ -178,9 +178,15 @@ account with a current nonempty `hd` claim. Workspace's hosted domain need not
 equal an email alias's domain. A stored mapped `hd` value is never trusted.
 
 Only then does a transaction lock exact normalized email matches and require one
-active user who is already Cognito-enabled or explicitly enrolled for historical
-migration. It inserts the Google identity, verifies ownership and creates the
-session together; historical cutover rolls back if session creation fails.
+active registered user whose authentication policy permits legacy or Cognito
+login. No existing Google mapping or manually prepared cohort is required.
+Before historical Google cutover, it atomically establishes a missing cohort for
+an existing supported password hash so subsequent old-password login still
+migrates. Null passwords remain null; existing stale/completed provenance is never
+overwritten. It inserts the Google identity and creates the session together;
+cohort creation and historical cutover roll back if session creation fails.
+Password-first historical users still need the reviewed cutover cohort because
+the native migration trigger has read-only database access.
 Duplicate emails and existing identity conflicts fail closed. Email normalization
 trims and lowercases; it does not merge aliases, dots, plus addresses or domains.
 The existing user ID, role and access grants are retained, and the ordinary login

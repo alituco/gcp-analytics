@@ -388,15 +388,11 @@ describe(
       });
     }
 
-    test("same email without enrollment cannot create native or Google mappings", async () => {
+    test("same email without enrollment cannot create an unproven native mapping", async () => {
       const account = await person();
       const baseline = await accountState(account);
       await assert.rejects(
         native({ ...account, migrationId: randomUUID() }),
-        authFailure("ACCOUNT_NOT_APPROVED"),
-      );
-      await assert.rejects(
-        google(account),
         authFailure("ACCOUNT_NOT_APPROVED"),
       );
       assert.deepEqual(await accountState(account), baseline);
