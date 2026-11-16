@@ -525,6 +525,18 @@ export class CognitoAuthRepository {
     // sharing a normalized email must never be resolved with an arbitrary LIMIT 1.
     // Lock the approved user so concurrent first sign-ins serialize, including
     // attempts to attach two different Google identities to the same account.
+    const locked = await client.query<{ id: string }>(
+      `SELECT u.id FROM public.users u
+        WHERE lower(trim(u.email))=$1 ORDER BY u.id FOR UPDATE OF u`,
+      [email],
+    );
+    if (locked.rowCount !== 1) throw new AuthError("ACCOUNT_NOT_APPROVED", 403);
+    // READ COMMITTED takes a statement snapshot before a row-lock wait. An
+    // identity EXISTS inside that same SELECT could therefore miss a native
+    // completion that commits while we wait, even though the locked user tuple
+    // is updated. Read eligibility in a new statement after owning the lock.
+    // Recheck every normalized-email match rather than weakening ambiguity or
+    // accepting a completed cohort without its authoritative native identity.
     const matches = await client.query<{
       id: string;
       email: string;
@@ -538,12 +550,13 @@ export class CognitoAuthRepository {
         (u.password_hash IS NULL OR u.password_hash ~ '^[$]2[aby][$](0[4-9]|1[0-2])[$][./A-Za-z0-9]{53}$') AS migration_hash_supported,
         EXISTS (SELECT 1 FROM public.user_auth_identities i
           WHERE i.user_id=u.id AND i.issuer=$2 AND i.provider='cognito') AS native_exists
-        FROM public.users u WHERE lower(trim(u.email))=$1 ORDER BY u.id FOR UPDATE OF u`,
+        FROM public.users u WHERE lower(trim(u.email))=$1 ORDER BY u.id`,
       [email, input.issuer],
     );
     const user = matches.rows[0];
     if (
       matches.rowCount !== 1 ||
+      user?.id !== locked.rows[0].id ||
       !user?.is_active ||
       !["legacy", "cognito"].includes(user.auth_policy)
     ) {

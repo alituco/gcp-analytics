@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import bcrypt from "bcrypt";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   CognitoAuthRepository,
   type IdentityRecord,
@@ -225,6 +226,7 @@ describe(
     async function native(
       account: Enrolled,
       options: {
+        repository?: CognitoAuthRepository;
         issuer?: string;
         email?: string;
         migrationId?: string;
@@ -237,7 +239,7 @@ describe(
       } = {},
     ) {
       const pending = options.attempt ?? (await attempt());
-      return repository.withLockedNativeTransaction(
+      return (options.repository ?? repository).withLockedNativeTransaction(
         pending.transactionHash,
         pending.bindingHash,
         async (record, writer) => {
@@ -256,12 +258,19 @@ describe(
       );
     }
 
-    async function google(account: Person) {
-      return repository.withApprovedGoogleIdentity(
+    async function google(
+      account: Person,
+      options: {
+        repository?: CognitoAuthRepository;
+        beforeCommit?: () => Promise<void>;
+      } = {},
+    ) {
+      return (options.repository ?? repository).withApprovedGoogleIdentity(
         { issuer, subject: `google-${randomUUID()}`, email: account.email },
         async (identity, createSession) => {
           const value = session(identity, false);
           await createSession(value);
+          await options.beforeCommit?.();
           return { identity, session: value };
         },
       );
@@ -589,24 +598,115 @@ describe(
       );
     });
 
-    test("concurrent native and Google completion serialize onto one unchanged local account", async () => {
-      const account = await enroll(await person());
-      const baseline = await preserved(account);
-      const pending = await attempt();
-      const [migrated, linked] = await Promise.all([
-        native(account, { attempt: pending }),
-        google(account),
-      ]);
-      assert.equal(migrated.identity.user_id, account.id);
-      assert.equal(linked.identity.user_id, account.id);
-      const final = await accountState(account);
-      assert.equal(final.identities, 2);
-      assert.equal(final.sessions, 2);
-      assert.equal(final.auth_policy, "cognito");
-      assert.ok(final.cohort.native_completed_at);
-      assert.deepEqual(await preserved(account), baseline);
-      assert.equal(await eligible(account), false);
-    });
+    function signal() {
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      return { promise, resolve };
+    }
+
+    // Keep each real repository transaction on a known PostgreSQL connection so
+    // the test can prove its competing query is blocked before allowing commit.
+    // Only connection ownership is adapted; all SQL and transactions are real.
+    function onConnection(client: PoolClient) {
+      return new CognitoAuthRepository({
+        connect: async () => ({
+          query: client.query.bind(client),
+          release: () => {},
+        }),
+      } as unknown as Pool);
+    }
+
+    for (const firstProvider of ["native", "google"] as const)
+      test(`concurrent completion with ${firstProvider} holding the user lock preserves one unchanged local account`, async () => {
+        const account = await enroll(await person());
+        const baseline = await preserved(account);
+        const pending = await attempt();
+        const nativeClient = await db.connect();
+        const googleClient = await db.connect();
+        const held = signal();
+        const release = signal();
+        const jobs: Promise<{ identity: IdentityRecord }>[] = [];
+        try {
+          const nativePid = (
+            await nativeClient.query("SELECT pg_backend_pid() AS pid")
+          ).rows[0].pid;
+          const googlePid = (
+            await googleClient.query("SELECT pg_backend_pid() AS pid")
+          ).rows[0].pid;
+          const blockCommit = async () => {
+            held.resolve();
+            await release.promise;
+          };
+          const startNative = () =>
+            native(account, {
+              repository: onConnection(nativeClient),
+              attempt: pending,
+              complete: async (writer, value) => {
+                await writer.finish(value);
+                if (firstProvider === "native") await blockCommit();
+              },
+            });
+          const startGoogle = () =>
+            google(account, {
+              repository: onConnection(googleClient),
+              beforeCommit:
+                firstProvider === "google" ? blockCommit : undefined,
+            });
+          const first =
+            firstProvider === "native" ? startNative() : startGoogle();
+          jobs.push(first);
+          await Promise.race([
+            held.promise,
+            first.then(() =>
+              assert.fail("First completion must hold its lock"),
+            ),
+          ]);
+          const second =
+            firstProvider === "native" ? startGoogle() : startNative();
+          jobs.push(second);
+          // Observe rejection immediately while retaining it for the assertions.
+          void second.catch(() => {});
+          const blockerPid = firstProvider === "native" ? nativePid : googlePid;
+          const waiterPid = firstProvider === "native" ? googlePid : nativePid;
+          const deadline = Date.now() + 5_000;
+          let blocked = false;
+          while (Date.now() < deadline) {
+            const observed = await db.query(
+              "SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS blocked",
+              [blockerPid, waiterPid],
+            );
+            if (observed.rows[0].blocked) {
+              blocked = true;
+              break;
+            }
+            await delay(10);
+          }
+          assert.equal(
+            blocked,
+            true,
+            "Second completion must actually wait for the first user's row lock",
+          );
+          release.resolve();
+          const completed = await Promise.all(jobs);
+          for (const value of completed)
+            assert.equal(value.identity.user_id, account.id);
+        } finally {
+          release.resolve();
+          await Promise.allSettled(jobs);
+          nativeClient.release();
+          googleClient.release();
+        }
+        const final = await accountState(account);
+        assert.equal(final.identities, 2);
+        assert.equal(final.sessions, 2);
+        assert.equal(final.auth_policy, "cognito");
+        assert.ok(final.cohort.native_completed_at);
+        assert.equal(final.cohort.migration_id, account.migrationId);
+        assert.deepEqual(await preserved(account), baseline);
+        assert.equal(await eligible(account), false);
+      });
 
     test("a Google-only historical account does not acquire password migration credentials", async () => {
       const account = await enroll(await person({ passwordHash: null }));
