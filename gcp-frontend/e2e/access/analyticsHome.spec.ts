@@ -153,7 +153,7 @@ test("brand tabs combine authorized reports and filter in place without reloadin
   await expect(
     page.getByRole("heading", { name: "Weekly Sales Tracker", exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel("Reporting brand")).toHaveValue("dunn_brothers");
+  await expect(page.getByLabel("Reporting brand")).toHaveCount(0);
   expect(
     await page.evaluate(() =>
       sessionStorage.getItem("dashboard-access-brand:account"),
@@ -208,7 +208,10 @@ test("platform home separates reports and administration in the scoped design", 
   await expect(page).toHaveURL(/\/app\/analytics$/);
   await home.getByRole("link", { name: /Daily Sales Dashboard/ }).click();
   await expect(page).toHaveURL(/\/app\/analytics\/daily-sales$/);
-  await expect(page.getByLabel("Reporting brand")).toHaveValue("dunn_brothers");
+  await expect(page.getByLabel("Reporting brand")).toHaveCount(0);
+  await expect(page.locator(".daily-sales-header__brand-select")).toHaveValue(
+    "dunn_brothers",
+  );
   expect(
     await page.evaluate(() =>
       sessionStorage.getItem("dashboard-access-brand:account"),

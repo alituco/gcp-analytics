@@ -189,6 +189,17 @@ test("corporate reporting changes authorized brands while DBAC stays independent
       fullPage: false,
     });
   }
+  await home.getByRole("link", { name: /Shopify Sales/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Shopify Sales", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Reporting brand")).toHaveCount(0);
+  const productBrand = page.getByRole("combobox", {
+    name: "Brand",
+    exact: true,
+  });
+  await expect(productBrand).toHaveValue("dunn_brothers");
+  await expect(productBrand).toBeDisabled();
 });
 
 test("mixed report grants keep Daily on Rusty and Weekly on Dunn without forbidden brand requests", async ({
@@ -207,13 +218,9 @@ test("mixed report grants keep Daily on Rusty and Weekly on Dunn without forbidd
       await expect(page).toHaveURL(new RegExp(`[?&]brand=${value}(?:&|$)`));
       return;
     }
-    // Report pages retain their existing shared brand selector and navigation.
-    const navigation = page.waitForEvent(
-      "framenavigated",
-      (frame) => frame === page.mainFrame(),
-    );
-    await page.getByLabel("Reporting brand").selectOption(value);
-    await navigation;
+    // Switch modules through Analytics Home; module filters remain local.
+    await expect(page.getByLabel("Reporting brand")).toHaveCount(0);
+    await page.goto("/app/analytics");
     const tab = page
       .getByRole("tablist", { name: "Filter by brand" })
       .getByRole("tab", {
@@ -296,7 +303,7 @@ test("mixed report grants keep Daily on Rusty and Weekly on Dunn without forbidd
   await expect(
     page.getByRole("combobox", { name: "Brand", exact: true }),
   ).toHaveCount(0);
-  await expect(page.getByLabel("Reporting brand")).toHaveValue("dunn_brothers");
+  await expect(page.getByLabel("Reporting brand")).toHaveCount(0);
   const scoped = await page.evaluate(
     async () =>
       (

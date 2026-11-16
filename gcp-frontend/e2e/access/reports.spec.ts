@@ -77,12 +77,10 @@ test("corporate item groups are viewable and exportable without group editing [r
     }),
   );
   await login(page, "corporate", "Corporate reporting");
-  const navigation = page.waitForEvent(
-    "framenavigated",
-    (frame) => frame === page.mainFrame(),
-  );
-  await page.getByLabel("Reporting brand").selectOption("dunn_brothers");
-  await navigation;
+  await page
+    .getByRole("tablist", { name: "Filter by brand" })
+    .getByRole("tab", { name: /^Dunn Brothers\b/ })
+    .click();
   await page.goto("/app/analytics/item-sales");
   await expect(
     page.getByRole("heading", { name: "Item Sales", exact: true }),

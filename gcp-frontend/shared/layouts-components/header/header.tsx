@@ -897,6 +897,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
               <SwitchAccountControl />
             </li>
             {pathname !== "/app/analytics" &&
+              !pathname.startsWith("/app/analytics/") &&
               accessView &&
               brandOptions.length > 0 && (
                 <li className="header-element d-none d-lg-flex align-items-center px-2">
