@@ -4,6 +4,8 @@ import test from "node:test";
 import type { PoolClient, QueryConfig } from "pg";
 
 import { pool } from "../config/db";
+import { adapterExecution } from "../services/accessV2/adapterTestSupport";
+import { runWithAccessExecution } from "../services/accessV2/runtime";
 import {
   getDunnHotColdAnalysisData,
   listDunnHotColdAvailableWeeks,
@@ -377,6 +379,41 @@ test("week navigation returns legacy full coverage and explicit WTD cutoffs", as
   assert.equal(weeks[0].dataThrough, "2026-09-23");
   assert.equal(weeks[0].isPartial, true);
   assert.equal(weeks[1].isPartial, false);
+});
+
+test("week navigation binds only this operation's scoped numeric stores before the date predicate", async (t) => {
+  const execution = adapterExecution("dunn_brothers", [
+    { storeId: 21, startDate: null, endDateExclusive: "2026-11-02" },
+    { storeId: 21, startDate: "2026-11-16", endDateExclusive: null },
+  ]);
+  let sql = "";
+  let parameters: unknown[] = [];
+  t.mock.method(pool, "query", async (query: string, values: unknown[]) => {
+    sql = query;
+    parameters = values;
+    return { rows: [], rowCount: 0 } as never;
+  });
+  await runWithAccessExecution(execution, listDunnHotColdAvailableWeeks);
+  // Store 2 is in the loaded directory but is not granted by this operation.
+  assert.deepEqual(parameters[0], [1]);
+  assert.match(sql, /f\.store_id_num = ANY\(\$1::int\[\]\)/);
+  assert.equal(JSON.parse(String(parameters[1])).length, 2);
+  assert.match(sql, /p\.week_start >= access_window\.start_date/);
+  assert.match(sql, /\(p\.week_start \+ 7\) <= access_window\.end_date/);
+});
+
+test("week navigation fails closed when a V2 request has no Dunn scope", async (t) => {
+  const query = t.mock.method(pool, "query", async () => {
+    throw new Error("Query must not execute");
+  });
+  await assert.rejects(
+    runWithAccessExecution(
+      adapterExecution("rusty_taco"),
+      listDunnHotColdAvailableWeeks,
+    ),
+    /No authorized data scope/,
+  );
+  assert.equal(query.mock.callCount(), 0);
 });
 
 test("period completeness requires every interior week to have full coverage", async (t) => {

@@ -130,15 +130,25 @@ export async function buildRequestAuthContext(
   request?: Pick<Request, "method" | "baseUrl" | "path" | "query" | "headers">,
   db?: Pick<PoolClient, "query">,
 ): Promise<RequestAuthContext | null> {
-  const rawUser = await findUserById(userId, db);
+  const requireV2 = process.env.ACCESS_REQUIRE_V2 !== "false";
+  const repository = new AccessRepository(pool);
+  // The enforced path reads the account and permissions in one atomic snapshot.
+  // Explicit legacy compatibility retains its separate legacy repositories.
+  const authorization = requireV2
+    ? await repository.loadForAuthorization(userId, db)
+    : null;
+  const rawUser = requireV2
+    ? authorization?.user
+    : await findUserById(userId, db);
   if (!rawUser || !rawUser.is_active) return null;
 
   if (rawUser.authorization_version === 2) {
     if (!request) throw new AccessHttpError("CONTEXT_REQUIRED");
-    const repository = new AccessRepository(pool);
-    const loaded = db
-      ? await repository.loadWithClient(db, userId)
-      : await repository.load(userId);
+    const loaded = requireV2
+      ? authorization?.access
+      : db
+        ? await repository.loadWithClient(db, userId)
+        : await repository.load(userId);
     if (!loaded) return null;
     return buildV2RequestAuthContext(loaded, request);
   }
@@ -147,8 +157,7 @@ export async function buildRequestAuthContext(
 
   // This rollout must never reconstruct broad legacy permissions for an
   // unmigrated account. Legacy compatibility requires an explicit opt-out.
-  if (process.env.ACCESS_REQUIRE_V2 !== "false")
-    throw new AccessHttpError("ACCESS_MIGRATION_REQUIRED", 403);
+  if (requireV2) throw new AccessHttpError("ACCESS_MIGRATION_REQUIRED", 403);
 
   const normalizedUserId = toPositiveInt(rawUser.id);
   if (!normalizedUserId) return null;

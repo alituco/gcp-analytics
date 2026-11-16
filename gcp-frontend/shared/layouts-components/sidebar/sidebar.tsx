@@ -3,9 +3,10 @@ import {
   readSelectedBrand,
   parseAccessView,
   BRAND_CHANGE_EVENT,
+  AUTH_ME_EVENT,
 } from "@/src/lib/access/client";
 import Link from "next/link";
-import React, { Fragment, useEffect, useState } from "react";
+import React, { Fragment, useEffect, useState, useRef } from "react";
 import SimpleBar from "simplebar-react";
 import { MENUITEMS } from "./nav";
 import Menuloop from "./menuloop";
@@ -19,6 +20,7 @@ import { withBase } from "@/src/lib/api/client";
 import { filterMenuItemsForAccess } from "./navAccess";
 import {
   EMPTY_MODULE_ACCESS_CONTEXT,
+  type ModuleAccessContext,
   LOCAL_PREVIEW_ACCESS_CONTEXT,
 } from "@/src/lib/auth/moduleAccess";
 
@@ -70,13 +72,17 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
     };
   }, []);
 
-  const [brandRevision, setBrandRevision] = useState(0);
+  const navigationAccess = useRef<ModuleAccessContext>(
+    EMPTY_MODULE_ACCESS_CONTEXT,
+  );
   useEffect(() => {
     const changed = () => {
       setMenuitems(
-        filterMenuItemsForAccess(MENUITEMS, EMPTY_MODULE_ACCESS_CONTEXT),
+        filterMenuItemsForAccess(MENUITEMS, {
+          ...navigationAccess.current,
+          selectedBrand: readSelectedBrand(),
+        }),
       );
-      setBrandRevision((value) => value + 1);
     };
     window.addEventListener(BRAND_CHANGE_EVENT, changed);
     return () => window.removeEventListener(BRAND_CHANGE_EVENT, changed);
@@ -84,47 +90,48 @@ const Sidebar = ({ local_varaiable, ThemeChanger }: any) => {
   useEffect(() => {
     if (BYPASS_AUTH) return;
     let active = true;
-    void accessFetch(withBase("/api/auth/me"), { credentials: "include" })
-      .then(async (response) => {
-        if (!response.ok) return EMPTY_MODULE_ACCESS_CONTEXT;
-        const payload = (await response.json()) as {
-          user?: {
-            role?: string;
-            accessProfile?: string;
-            access?: unknown;
-            accessibleBrands?: unknown;
-            capabilities?: unknown;
-          };
-        };
-        return {
+    const apply = (payload: {
+      user?: {
+        role?: string;
+        accessProfile?: string;
+        access?: unknown;
+        accessibleBrands?: unknown;
+        capabilities?: unknown;
+      };
+    }) => {
+      if (!active) return;
+      try {
+        navigationAccess.current = {
           role: payload.user?.role,
           accessProfile: payload.user?.accessProfile,
           access: parseAccessView(payload.user?.access),
           accessibleBrands: Array.isArray(payload.user?.accessibleBrands)
-            ? payload.user.accessibleBrands.map((value) => String(value))
+            ? payload.user.accessibleBrands.map(String)
             : [],
           capabilities: Array.isArray(payload.user?.capabilities)
-            ? payload.user.capabilities.map((value) => String(value))
+            ? payload.user.capabilities.map(String)
             : [],
           selectedBrand: readSelectedBrand(),
         };
-      })
-      .then((access) => {
-        if (active) {
-          setMenuitems(filterMenuItemsForAccess(MENUITEMS, access));
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setMenuitems(
-            filterMenuItemsForAccess(MENUITEMS, EMPTY_MODULE_ACCESS_CONTEXT),
-          );
-        }
-      });
+      } catch {
+        navigationAccess.current = EMPTY_MODULE_ACCESS_CONTEXT;
+      }
+      setMenuitems(
+        filterMenuItemsForAccess(MENUITEMS, navigationAccess.current),
+      );
+    };
+    const received = (event: Event) => apply((event as CustomEvent).detail);
+    window.addEventListener(AUTH_ME_EVENT, received);
+    // The validated response/failure event is the sole writer. Re-parsing an
+    // older response here could restore menus after a newer auth check fails.
+    void accessFetch(withBase("/api/auth/me"), {
+      credentials: "include",
+    }).catch(() => {});
     return () => {
       active = false;
+      window.removeEventListener(AUTH_ME_EVENT, received);
     };
-  }, [brandRevision]);
+  }, []);
 
   const location = useRouter();
 

@@ -1,3 +1,4 @@
+import { AuthenticatedUserContext } from "@/src/lib/auth/AuthenticatedUserContext";
 import type { ComponentType } from "react";
 
 import type { UseRequireAuthOptions } from "@/src/lib/auth/useRequireAuth";
@@ -32,13 +33,17 @@ export function createAuthenticatedPage(
   } = options;
 
   const Page: AppPageComponent = () => {
-    const { checking } = useRequireAnalyticsModule(moduleId, {
+    const { checking, user } = useRequireAnalyticsModule(moduleId, {
       ...auth,
       brandOverride: moduleBrand,
     });
     if (checking) return null;
 
-    return <Dashboard />;
+    return (
+      <AuthenticatedUserContext.Provider value={user}>
+        <Dashboard />
+      </AuthenticatedUserContext.Provider>
+    );
   };
 
   const dashboardName =

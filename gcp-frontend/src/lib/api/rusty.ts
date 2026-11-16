@@ -136,8 +136,11 @@ function qs(params: Record<string, string | number | undefined>): string {
   );
 }
 
-async function get<T>(url: string): Promise<T> {
-  const res = await accessFetch(withBase(url), { credentials: "include" });
+async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await accessFetch(withBase(url), {
+    credentials: "include",
+    signal,
+  });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`GET ${url} → ${res.status}: ${text || res.statusText}`);
@@ -177,6 +180,7 @@ export async function fetchRustyDashboard(opts: {
  * Fetch only KPIs (for time-range toggle without reloading everything).
  */
 export async function fetchRustyKpis(opts: {
+  signal?: AbortSignal;
   asOf: string;
   range?: string;
   storeIds?: number[];
@@ -185,6 +189,7 @@ export async function fetchRustyKpis(opts: {
 }): Promise<RustyKpisResponse> {
   return get<RustyKpisResponse>(
     `/api/rusty/kpis${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(","), systemScope: opts.systemScope, showMomosRating: opts.showMomosRating ? "true" : undefined })}`,
+    opts.signal,
   );
 }
 
@@ -192,6 +197,7 @@ export async function fetchRustyKpis(opts: {
  * Fetch daily trend data (for chart time-range toggle).
  */
 export async function fetchRustyDailyTrend(opts: {
+  signal?: AbortSignal;
   asOf: string;
   range?: string;
   storeIds?: number[];
@@ -199,6 +205,7 @@ export async function fetchRustyDailyTrend(opts: {
 }): Promise<RustyDailyTrendResponse> {
   return get<RustyDailyTrendResponse>(
     `/api/rusty/daily-trend${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(","), systemScope: opts.systemScope })}`,
+    opts.signal,
   );
 }
 
@@ -206,12 +213,14 @@ export async function fetchRustyDailyTrend(opts: {
  * Fetch PTD / QTD / YTD time horizons.
  */
 export async function fetchRustyTimeHorizons(opts: {
+  signal?: AbortSignal;
   asOf: string;
   storeIds?: number[];
   systemScope?: RustySystemScope;
 }): Promise<RustyTimeHorizonsResponse> {
   return get<RustyTimeHorizonsResponse>(
     `/api/rusty/time-horizons${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(","), systemScope: opts.systemScope })}`,
+    opts.signal,
   );
 }
 
@@ -219,12 +228,14 @@ export async function fetchRustyTimeHorizons(opts: {
  * Fetch leaderboard (top/bottom performers).
  */
 export async function fetchRustyLeaderboard(opts: {
+  signal?: AbortSignal;
   asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<RustyLeaderboardResponse> {
   return get<RustyLeaderboardResponse>(
     `/api/rusty/leaderboard${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 
@@ -232,11 +243,13 @@ export async function fetchRustyLeaderboard(opts: {
  * Fetch sales channel breakdown.
  */
 export async function fetchRustySalesChannels(opts: {
+  signal?: AbortSignal;
   asOf: string;
   storeIds?: number[];
 }): Promise<RustySalesChannelsResponse> {
   return get<RustySalesChannelsResponse>(
     `/api/rusty/sales-channels${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 
@@ -269,12 +282,14 @@ export async function fetchRustyQuartiles(opts: {
  * Fetch segment breakdown (by order type / channel).
  */
 export async function fetchRustySegments(opts: {
+  signal?: AbortSignal;
   asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<RustySegmentsResponse> {
   return get<RustySegmentsResponse>(
     `/api/rusty/segments${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 
@@ -282,12 +297,14 @@ export async function fetchRustySegments(opts: {
  * Fetch daypart sales breakdown.
  */
 export async function fetchRustyDaypartSales(opts: {
+  signal?: AbortSignal;
   asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<RustyDaypartSalesResponse> {
   return get<RustyDaypartSalesResponse>(
     `/api/rusty/daypart-sales${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 

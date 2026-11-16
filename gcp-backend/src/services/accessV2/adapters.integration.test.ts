@@ -453,3 +453,84 @@ test(
     assert.deepEqual(await read(), before);
   },
 );
+
+test(
+  "Hot/Cold publication prefilter preserves multi-store ownership windows and fails closed",
+  { skip: !accessDatabaseConfigured },
+  async (t) => {
+    const db = createAccessTestPool();
+    const client = await db.connect();
+    t.after(async () => {
+      client.release();
+      await db.end();
+    });
+    await client.query(`
+      CREATE TEMP TABLE dunn_hot_cold_weekly_item_v1(refresh_run_id bigint, store_id_num int);
+      CREATE TEMP TABLE dunn_hot_cold_week_publications(week_start date, refresh_run_id bigint, published_at timestamptz);
+      CREATE TEMP TABLE dunn_hot_cold_refresh_runs(id bigint, metadata jsonb);
+      INSERT INTO dunn_hot_cold_week_publications VALUES
+        ('2026-10-26', 1, '2026-11-02'), ('2026-11-02', 2, '2026-11-09'),
+        ('2026-11-09', 3, '2026-11-16'), ('2026-11-16', 4, '2026-11-23'),
+        ('2026-11-23', 5, '2026-11-30');
+      INSERT INTO dunn_hot_cold_refresh_runs SELECT n, '{}'::jsonb FROM generate_series(1, 5) n;
+      INSERT INTO dunn_hot_cold_weekly_item_v1 VALUES
+        (1, 1), (2, 1), (2, 2), (3, 1), (3, 2), (4, 1), (5, 3);
+    `);
+    const query = t.mock.method(
+      applicationPool,
+      "query",
+      async (sql: unknown, values?: unknown[]) =>
+        client.query(
+          String(sql).replace(
+            /\b(?:public|serving)\.(dunn_hot_cold_\w+)/g,
+            "pg_temp.$1",
+          ),
+          values,
+        ),
+    );
+    const execution = adapterExecution("dunn_brothers", [
+      { storeId: 21, startDate: "2026-10-26", endDateExclusive: "2026-11-02" },
+      { storeId: 21, startDate: "2026-11-16", endDateExclusive: "2026-11-23" },
+      { storeId: 22, startDate: "2026-11-03", endDateExclusive: "2026-11-16" },
+    ]);
+    execution.loaded.stores.find(
+      (store) => store.storeId === 22,
+    )!.ownerFranchiseeId = 2;
+    execution.loaded.stores.push({
+      ...execution.loaded.stores[2],
+      storeId: 23,
+      storeKey: "3",
+    });
+    const weeks = await runWithAccessExecution(
+      execution,
+      listDunnHotColdAvailableWeeks,
+    );
+    // The second franchisee's complete Nov 9 week is visible, but its partial
+    // Nov 2 week, store 1's ownership gap, and ungranted store 3 are excluded.
+    assert.deepEqual(
+      weeks.map((week) => week.weekStart),
+      ["2026-11-16", "2026-11-09", "2026-10-26"],
+    );
+
+    const empty = await runWithAccessExecution(
+      adapterExecution("dunn_brothers", []),
+      listDunnHotColdAvailableWeeks,
+    );
+    assert.deepEqual(empty, []);
+
+    // An authorized numeric store cannot absorb another stable store's facts,
+    // even when the collision is outside the current operation's windows.
+    execution.loaded.stores.push({
+      ...execution.loaded.stores[2],
+      storeId: 24,
+      storeKey: "001",
+      ownerFranchiseeId: 3,
+    });
+    const previousCalls = query.mock.callCount();
+    await assert.rejects(
+      runWithAccessExecution(execution, listDunnHotColdAvailableWeeks),
+      /Ambiguous numeric store identity/,
+    );
+    assert.equal(query.mock.callCount(), previousCalls);
+  },
+);

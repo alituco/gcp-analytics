@@ -86,8 +86,11 @@ function qs(params: Record<string, string | number | undefined>): string {
   );
 }
 
-async function get<T>(url: string): Promise<T> {
-  const res = await accessFetch(withBase(url), { credentials: "include" });
+async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await accessFetch(withBase(url), {
+    credentials: "include",
+    signal,
+  });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`GET ${url} → ${res.status}: ${text || res.statusText}`);
@@ -96,50 +99,60 @@ async function get<T>(url: string): Promise<T> {
 }
 
 export async function fetchDunnKpis(opts: {
+  signal?: AbortSignal;
   asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<DunnKpisResponse> {
   return get<DunnKpisResponse>(
     `/api/dunn/kpis${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 
 export async function fetchDunnDailyTrend(opts: {
+  signal?: AbortSignal;
   asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<DunnDailyTrendResponse> {
   return get<DunnDailyTrendResponse>(
     `/api/dunn/daily-trend${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 
 export async function fetchDunnTimeHorizons(opts: {
+  signal?: AbortSignal;
   asOf: string;
   storeIds?: number[];
 }): Promise<DunnTimeHorizonsResponse> {
   return get<DunnTimeHorizonsResponse>(
     `/api/dunn/time-horizons${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 
 export async function fetchDunnLeaderboard(opts: {
+  signal?: AbortSignal;
   asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<DunnLeaderboardResponse> {
   return get<DunnLeaderboardResponse>(
     `/api/dunn/leaderboard${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 
 export async function fetchDunnSalesChannels(opts: {
+  signal?: AbortSignal;
   asOf: string;
   storeIds?: number[];
 }): Promise<DunnSalesChannelsResponse> {
   return get<DunnSalesChannelsResponse>(
     `/api/dunn/sales-channels${qs({ asOf: opts.asOf, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 
@@ -154,22 +167,26 @@ export async function fetchDunnQuartiles(opts: {
 }
 
 export async function fetchDunnSegments(opts: {
+  signal?: AbortSignal;
   asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<DunnSegmentsResponse> {
   return get<DunnSegmentsResponse>(
     `/api/dunn/segments${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 
 export async function fetchDunnDaypartSales(opts: {
+  signal?: AbortSignal;
   asOf: string;
   range?: string;
   storeIds?: number[];
 }): Promise<DunnDaypartSalesResponse> {
   return get<DunnDaypartSalesResponse>(
     `/api/dunn/daypart-sales${qs({ asOf: opts.asOf, range: opts.range, storeIds: opts.storeIds?.join(",") })}`,
+    opts.signal,
   );
 }
 

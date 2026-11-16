@@ -154,6 +154,24 @@ to complete a partial migration before releasing account access.
 The reporting snapshot contains sales through November 9, 2026; choose that
 date or earlier for data-backed review. Later dates can have empty daily totals.
 
+The November 16 reporting performance correction combines permission reads into
+one atomic SQL statement per account. Existing management/export transactions
+retain their locks and isolation; there is no permission TTL cache. Concurrent
+browser account checks share only their pending request. The page guard supplies
+its validated account to the report, and a later failed account check clears
+navigation authority. Account switching still invalidates older requests.
+
+Daily Sales starts with loading placeholders, Weekly Sales makes one initial
+scoped summary request, and these reports plus Hot/Cold cancel pending fetches
+on navigation or filter changes. Hot/Cold publication lookup uses the authorized
+numeric store list as an index filter while retaining full-week ownership checks.
+Read-only staging comparisons confirmed identical permission snapshots for all
+14 accounts. The ASU permission snapshot dropped from roughly 450 ms to 72 ms;
+its Hot/Cold service probe dropped from roughly 1.5 s to 0.32 s. These are bounded
+backend measurements, not guaranteed end-to-end page times. Browser regressions
+cover one account request per fresh direct/switched report load and one Weekly
+summary, cancellation on client navigation, and failed-auth navigation cleanup.
+
 Migration 0078 adds brand-wide franchisee report availability. Platform Admins
 use **Access → Brand modules** to enable a report once for a brand's current and
 future stores. **Franchisees** manages teams and their store/report selections;

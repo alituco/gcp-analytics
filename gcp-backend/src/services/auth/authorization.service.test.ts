@@ -62,6 +62,10 @@ function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
         ? query
         : String((query as { text?: unknown })?.text ?? "");
 
+    if (sql.includes(" AS brand_module_settings")) {
+      return { rows: [{ account: scenario.user }] };
+    }
+
     if (/FROM public\.dbac_access_grants/i.test(sql)) {
       queries.dbac++;
       if (scenario.dbacLookupError) throw scenario.dbacLookupError;

@@ -15,8 +15,14 @@ export class ApiError extends Error {
 // This avoids CORS entirely and works the same in dev and production.
 export const withBase = (path: string) => path;
 
-export async function apiGet<T>(path: string): Promise<T> {
-  const res = await accessFetch(withBase(path), { credentials: "include" });
+export async function apiGet<T>(
+  path: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<T> {
+  const res = await accessFetch(withBase(path), {
+    credentials: "include",
+    signal: options.signal,
+  });
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");

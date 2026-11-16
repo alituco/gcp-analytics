@@ -84,3 +84,78 @@ test("Rusty Daily Sales store endpoint retains date and exact report scope", asy
   assert.equal(request?.searchParams.get("asOf"), "2026-11-14");
   assert.equal(request?.searchParams.get("accessModule"), "daily-sales");
 });
+
+test("report transports propagate cancellation without adding signals to query parameters", async (t) => {
+  const dunn = await import("./dunn");
+  const rusty = await import("./rusty");
+  const weekly = await import("../../features/weeklySales/api/weeklySalesApi");
+  const hotCold = await import("../../features/dunnHotCold/api/dunnHotColdApi");
+  const catering =
+    await import("../../features/cateringDashboard/api/cateringApi");
+  const controller = new AbortController();
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", (input: string, init: RequestInit) => {
+    requests++;
+    assert.equal(init.signal, controller.signal);
+    assert.ok(!String(input).includes("signal="));
+    return new Promise<Response>((_resolve, reject) => {
+      init.signal!.addEventListener(
+        "abort",
+        () => reject(init.signal!.reason),
+        { once: true },
+      );
+    });
+  });
+  const opts = { asOf: "2026-11-15", signal: controller.signal };
+  const calls = [
+    dunn.fetchDunnKpis(opts),
+    dunn.fetchDunnDailyTrend(opts),
+    dunn.fetchDunnTimeHorizons(opts),
+    dunn.fetchDunnLeaderboard(opts),
+    dunn.fetchDunnSalesChannels(opts),
+    dunn.fetchDunnSegments(opts),
+    dunn.fetchDunnDaypartSales(opts),
+    rusty.fetchRustyKpis(opts),
+    rusty.fetchRustyDailyTrend(opts),
+    rusty.fetchRustyTimeHorizons(opts),
+    rusty.fetchRustyLeaderboard(opts),
+    rusty.fetchRustySalesChannels(opts),
+    rusty.fetchRustySegments(opts),
+    rusty.fetchRustyDaypartSales(opts),
+    weekly.fetchWeeklyStores(
+      "dunn_brothers",
+      undefined,
+      undefined,
+      controller.signal,
+    ),
+    weekly.fetchWeeklySummary(
+      "dunn_brothers",
+      12,
+      opts.asOf,
+      [1],
+      controller.signal,
+    ),
+    weekly.fetchWeeklyChannelMix(
+      "dunn_brothers",
+      12,
+      opts.asOf,
+      [1],
+      controller.signal,
+    ),
+    hotCold.fetchHotColdAnalysis({ signal: controller.signal }),
+    fetchStores("dunn_brothers", {
+      accessModule: "daily-sales",
+      signal: controller.signal,
+    }),
+    catering.fetchCateringFees(opts),
+  ];
+  const results = Promise.allSettled(calls);
+  controller.abort();
+  assert.equal(requests, 20);
+  assert.ok(
+    (await results).every(
+      (result) =>
+        result.status === "rejected" && result.reason.name === "AbortError",
+    ),
+  );
+});

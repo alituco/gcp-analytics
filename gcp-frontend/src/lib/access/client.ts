@@ -18,6 +18,9 @@ export type AccessView = {
   }>;
 };
 
+export const AUTH_ME_EVENT = "dashboard-authenticated-user";
+const pendingAuthReads = new Map<string, Promise<Response>>();
+
 export const BRAND_CHANGE_EVENT = "dashboard-brand-changed";
 const CONTEXT_KEY = "dashboard-access-context-v2";
 let accessGeneration = 0;
@@ -321,14 +324,75 @@ export async function accessFetch(
     throw new Error("The acting account changed");
   headers.delete("X-Act-As-User");
   if (target !== null) headers.set("X-Act-As-User", target);
-  const response = await fetch(input, { ...init, headers, cache: "no-store" });
-  if (accessGeneration !== generation)
-    throw new DOMException("Account access changed", "AbortError");
-  if (url.pathname === "/api/auth/me" && response.ok) {
-    const payload: unknown = await response.clone().json();
-    if (accessGeneration !== generation || readActAsUser() !== target)
-      throw new DOMException("Account access changed", "AbortError");
-    validateAccountResponse(payload, target);
+  const clearFailedAuth = () => {
+    if (
+      url.pathname !== "/api/auth/me" ||
+      accessGeneration !== generation ||
+      readActAsUser() !== target
+    )
+      return;
+    const hadAuthority = accountAuthority !== null;
+    accountAuthority = null;
+    window.dispatchEvent?.(new CustomEvent(AUTH_ME_EVENT, { detail: {} }));
+    if (hadAuthority) window.dispatchEvent?.(new Event(ACT_AS_EVENT));
+  };
+  const read = async () => {
+    try {
+      const response = await fetch(input, {
+        ...init,
+        headers,
+        cache: "no-store",
+      });
+      if (accessGeneration !== generation || readActAsUser() !== target)
+        throw new DOMException("Account access changed", "AbortError");
+      if (url.pathname === "/api/auth/me" && !response.ok) {
+        clearFailedAuth();
+      } else if (url.pathname === "/api/auth/me") {
+        const payload: unknown = await response.clone().json();
+        if (accessGeneration !== generation || readActAsUser() !== target)
+          throw new DOMException("Account access changed", "AbortError");
+        parseAccessView(
+          (payload as { user?: { access?: unknown } })?.user?.access,
+        );
+        validateAccountResponse(payload, target);
+        window.dispatchEvent?.(
+          new CustomEvent(AUTH_ME_EVENT, { detail: payload }),
+        );
+      }
+      return response;
+    } catch (error) {
+      // Cancellation is not an authentication result. In particular, an old
+      // account's aborted/failed request must not erase the new account's UI.
+      if ((error as { name?: string })?.name !== "AbortError")
+        clearFailedAuth();
+      throw error;
+    }
+  };
+  // Share only concurrent reads, never a cached permission response. Requests
+  // with caller-owned cancellation remain independent.
+  if (
+    url.pathname !== "/api/auth/me" ||
+    (init?.method ?? "GET").toUpperCase() !== "GET" ||
+    init?.signal ||
+    input instanceof Request
+  )
+    return read();
+  const key = JSON.stringify([
+    generation,
+    target,
+    url.href,
+    init?.credentials,
+    [...headers.entries()],
+  ]);
+  let pending = pendingAuthReads.get(key);
+  if (!pending) {
+    pending = read().finally(() => {
+      pendingAuthReads.delete(key);
+    });
+    pendingAuthReads.set(key, pending);
   }
-  return response;
+  const response = await pending;
+  if (accessGeneration !== generation || readActAsUser() !== target)
+    throw new DOMException("Account access changed", "AbortError");
+  return response.clone();
 }

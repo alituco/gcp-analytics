@@ -1,4 +1,8 @@
-import { accessFetch, parseAccessView } from "@/src/lib/access/client";
+import {
+  accessFetch,
+  parseAccessView,
+  type AccessView,
+} from "@/src/lib/access/client";
 import { withBase } from "./client";
 
 export type AnalyticsBrand = "rusty_taco" | "dunn_brothers";
@@ -16,12 +20,25 @@ export function analyticsBrandLabel(brand: AnalyticsBrand): string {
   return brand === "dunn_brothers" ? "Dunn Brothers" : "Rusty Taco";
 }
 
+export function accessibleBrandsForModule(
+  user: { accessibleBrands: readonly string[]; access?: AccessView },
+  moduleId: string,
+): string[] {
+  return user.access
+    ? user.accessibleBrands.filter((brand) =>
+        user.access!.effectiveModulesByBrand[brand]?.includes(moduleId),
+      )
+    : [...user.accessibleBrands];
+}
+
 /** A report's picker must reflect its own current grant, not another report's brands. */
 export async function fetchAccessibleBrandsForModule(
   moduleId: string,
+  signal?: AbortSignal,
 ): Promise<string[]> {
   const response = await accessFetch(withBase("/api/auth/me"), {
     credentials: "include",
+    signal,
   });
   if (!response.ok)
     throw new Error(`Failed to fetch brands: ${response.statusText}`);
@@ -33,22 +50,23 @@ export async function fetchAccessibleBrandsForModule(
       )
     : [];
   const access = parseAccessView(user?.access);
-  return access
-    ? brands.filter((brand) =>
-        access.effectiveModulesByBrand[brand]?.includes(moduleId),
-      )
-    : brands;
+  return accessibleBrandsForModule(
+    { accessibleBrands: brands, access },
+    moduleId,
+  );
 }
 
 export async function fetchAccessibleAnalyticsBrands(
   moduleId?: string,
+  signal?: AbortSignal,
 ): Promise<AnalyticsBrand[]> {
   if (moduleId)
-    return (await fetchAccessibleBrandsForModule(moduleId)).filter(
+    return (await fetchAccessibleBrandsForModule(moduleId, signal)).filter(
       isAnalyticsBrand,
     );
   const response = await accessFetch(withBase("/api/auth/brands"), {
     credentials: "include",
+    signal,
   });
   if (!response.ok)
     throw new Error(`Failed to fetch brands: ${response.statusText}`);

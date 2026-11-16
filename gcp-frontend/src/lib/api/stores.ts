@@ -17,6 +17,7 @@ export type FetchStoresOptions = {
   rustyPlumChecklistOnly?: boolean;
   /** The report whose permissions must determine this store picker. */
   accessModule?: string;
+  signal?: AbortSignal;
 };
 
 function buildBrandQuery(
@@ -47,6 +48,7 @@ export async function fetchStores(
 
   const res = await accessFetch(url, {
     credentials: "include",
+    signal: options.signal,
   });
 
   if (!res.ok) {

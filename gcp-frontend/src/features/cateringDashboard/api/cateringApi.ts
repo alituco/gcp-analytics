@@ -116,6 +116,7 @@ export async function fetchCateringKpis(
 }
 
 export async function fetchCateringFees(input?: {
+  signal?: AbortSignal;
   storeIds?: Array<number | string>;
   asOf?: string;
   timeRange?: string;
@@ -138,6 +139,7 @@ export async function fetchCateringFees(input?: {
   const qs = params.toString();
   const data = await apiGet<{ fees: BackendFeeRow[] }>(
     `/api/rusty/catering/fees${qs ? `?${qs}` : ""}`,
+    { signal: input?.signal },
   );
   return data.fees;
 }

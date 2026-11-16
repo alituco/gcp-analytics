@@ -5,6 +5,7 @@ import {
 import {
   accessFetch,
   BRAND_CHANGE_EVENT,
+  AUTH_ME_EVENT,
   enterAccountAccess,
   storeSelectedBrand,
   accessRoleLabel,
@@ -37,6 +38,7 @@ import { isAnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 import { logoutRedirect } from "@/src/lib/auth/authClient";
 import {
   EMPTY_MODULE_ACCESS_CONTEXT,
+  type ModuleAccessContext,
   LOCAL_PREVIEW_ACCESS_CONTEXT,
 } from "@/src/lib/auth/moduleAccess";
 import * as switcherdata from "../../data/switcherdata/switcherdata";
@@ -71,7 +73,9 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
   const [accessView, setAccessView] = useState<AccessView>();
   const [brandOptions, setBrandOptions] = useState<string[]>([]);
   const [headerBrand, setHeaderBrand] = useState("");
-  const [brandRevision, setBrandRevision] = useState(0);
+  const navigationAccess = useRef<ModuleAccessContext>(
+    EMPTY_MODULE_ACCESS_CONTEXT,
+  );
   const [loggingOut, setLoggingOut] = useState(false);
   const [organizationName, setOrganizationName] = useState<string | null>(null);
   const [userDisplayName, setUserDisplayName] = useState<string>("User");
@@ -87,9 +91,11 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     const changed = () => {
       setHeaderBrand(readSelectedBrand() ?? "");
       setSearchMenuItems(
-        filterMenuItemsForAccess(MENUITEMS, EMPTY_MODULE_ACCESS_CONTEXT),
+        filterMenuItemsForAccess(MENUITEMS, {
+          ...navigationAccess.current,
+          selectedBrand: readSelectedBrand(),
+        }),
       );
-      setBrandRevision((value) => value + 1);
     };
     window.addEventListener(BRAND_CHANGE_EVENT, changed);
     return () => window.removeEventListener(BRAND_CHANGE_EVENT, changed);
@@ -105,13 +111,8 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     }
 
     let cancelled = false;
-    (async () => {
+    const apply = (data: AuthMeHeaderResponse) => {
       try {
-        const res = await accessFetch(withBase("/api/auth/me"), {
-          credentials: "include",
-        });
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as AuthMeHeaderResponse;
         const access = parseAccessView(data.user?.access);
         const rawDisplayName = data?.user?.display_name;
         const rawEmail = data?.user?.email;
@@ -157,19 +158,21 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
           setUserDisplayName(normalizedDisplayName);
           setUserRole(normalizedRole);
           setOrganizationName(normalizedOrg);
+          navigationAccess.current = {
+            role: normalizedRole,
+            accessProfile: data.user?.accessProfile,
+            access,
+            accessibleBrands,
+            capabilities,
+            selectedBrand: readSelectedBrand(),
+          };
           setSearchMenuItems(
-            filterMenuItemsForAccess(MENUITEMS, {
-              role: normalizedRole,
-              accessProfile: data.user?.accessProfile,
-              access,
-              accessibleBrands,
-              capabilities,
-              selectedBrand: readSelectedBrand(),
-            }),
+            filterMenuItemsForAccess(MENUITEMS, navigationAccess.current),
           );
         }
       } catch (_err) {
         if (!cancelled) {
+          navigationAccess.current = EMPTY_MODULE_ACCESS_CONTEXT;
           setUserDisplayName("User");
           setUserRole("member");
           setOrganizationName(null);
@@ -178,12 +181,21 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
           );
         }
       }
-    })();
+    };
 
+    const received = (event: Event) =>
+      apply((event as CustomEvent<AuthMeHeaderResponse>).detail);
+    window.addEventListener(AUTH_ME_EVENT, received);
+    // The validated response/failure event is the sole writer. Re-parsing an
+    // older response here could restore menus after a newer auth check fails.
+    void accessFetch(withBase("/api/auth/me"), {
+      credentials: "include",
+    }).catch(() => {});
     return () => {
       cancelled = true;
+      window.removeEventListener(AUTH_ME_EVENT, received);
     };
-  }, [brandRevision]);
+  }, []);
 
   // The top-level navigation also clears Cognito's managed-login session.
   const handleLogout = async () => {

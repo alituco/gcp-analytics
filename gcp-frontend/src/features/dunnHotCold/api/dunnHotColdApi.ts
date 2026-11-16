@@ -299,7 +299,15 @@ export function normalizeHotColdResponse(
   const priorPeriodSource = root.priorPeriod ?? root.prior_period;
 
   return {
-    ...(object(root.accessCoverage).policy === "complete_store_weeks" ? { accessCoverage: { policy: "complete_store_weeks" as const, partialWeeksWithheld: object(root.accessCoverage).partialWeeksWithheld === true } } : {}),
+    ...(object(root.accessCoverage).policy === "complete_store_weeks"
+      ? {
+          accessCoverage: {
+            policy: "complete_store_weeks" as const,
+            partialWeeksWithheld:
+              object(root.accessCoverage).partialWeeksWithheld === true,
+          },
+        }
+      : {}),
     generatedAt: text(root.generatedAt, root.generated_at) || null,
     sourceThrough: text(root.sourceThrough, root.source_through) || null,
     latestCompletedWeek:
@@ -324,6 +332,7 @@ export function normalizeHotColdResponse(
 }
 
 export async function fetchHotColdAnalysis(params: {
+  signal?: AbortSignal;
   weeks?: number;
   view?: "week" | "period";
   weekStart?: string | null;
@@ -336,13 +345,23 @@ export async function fetchHotColdAnalysis(params: {
   if (params.periodStart) query.set("periodStart", params.periodStart);
   if (params.storeId) query.set("storeId", params.storeId);
   try {
-    const response = await apiGet<unknown>(`/api/dunn/hot-cold-analysis?${query.toString()}`);
+    const response = await apiGet<unknown>(
+      `/api/dunn/hot-cold-analysis?${query.toString()}`,
+      { signal: params.signal },
+    );
     return normalizeHotColdResponse(response);
   } catch (error) {
     if (error instanceof ApiError && error.status === 403 && error.bodyText) {
       let details: RecordValue = {};
-      try { details = object(JSON.parse(error.bodyText)); } catch { /* Do not display raw server content. */ }
-      if (details.error === "scope_unavailable") throw new Error("This selection includes weeks outside your ownership period. Hot/Cold is available only for complete weeks you can access. Choose an earlier week or a different store.");
+      try {
+        details = object(JSON.parse(error.bodyText));
+      } catch {
+        /* Do not display raw server content. */
+      }
+      if (details.error === "scope_unavailable")
+        throw new Error(
+          "This selection includes weeks outside your ownership period. Hot/Cold is available only for complete weeks you can access. Choose an earlier week or a different store.",
+        );
     }
     throw error;
   }

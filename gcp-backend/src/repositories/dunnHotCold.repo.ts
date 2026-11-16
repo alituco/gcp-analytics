@@ -2,7 +2,10 @@ import {
   postgresAccessPredicate,
   queryWithAccessScope,
 } from "../services/accessV2/sqlScope";
-import { getAccessExecution } from "../services/accessV2/runtime";
+import {
+  getAccessExecution,
+  getAccessScope,
+} from "../services/accessV2/runtime";
 import type { PoolClient } from "pg";
 
 import { pool } from "../config/db";
@@ -446,6 +449,31 @@ export async function listDunnHotColdAvailableWeeks(): Promise<
     isPartial: boolean;
   }>
 > {
+  const scope = getAccessScope("dunn_brothers");
+  // Make the publication lookup indexable using this operation's stores. The
+  // SQL predicate below still enforces each store's complete-week date bounds.
+  const scopedIds = new Set(scope?.windows.map((window) => window.storeId));
+  const storeNumbers = scope
+    ? [
+        ...new Set(
+          getAccessExecution()!
+            .loaded.stores.filter(
+              (store) =>
+                store.brandKey === "dunn_brothers" &&
+                scopedIds.has(store.storeId) &&
+                /^\d+$/.test(store.storeKey),
+            )
+            .map((store) => Number(store.storeKey))
+            // The serving source uses PostgreSQL integer store identities.
+            .filter(
+              (number) =>
+                Number.isSafeInteger(number) &&
+                number > 0 &&
+                number <= 2147483647,
+            ),
+        ),
+      ]
+    : undefined;
   const { rows } = await queryWithAccessScope<{
     week_start: string;
     refresh_run_id: string;
@@ -459,15 +487,17 @@ export async function listDunnHotColdAvailableWeeks(): Promise<
        FROM public.dunn_hot_cold_week_publications p
        JOIN public.dunn_hot_cold_refresh_runs r ON r.id = p.refresh_run_id
       WHERE ${
-        !getAccessExecution()
+        scope === undefined
           ? "TRUE"
           : `EXISTS (
         SELECT 1 FROM serving.dunn_hot_cold_weekly_item_v1 f
         WHERE f.refresh_run_id = p.refresh_run_id
+          AND f.store_id_num = ANY($1::int[])
           AND ${postgresAccessPredicate({ store: "f.store_id_num", identity: "number", date: "p.week_start", endDateExclusive: "p.week_start + 7" })}
       )`
       }
       ORDER BY p.week_start DESC`,
+    storeNumbers === undefined ? [] : [storeNumbers],
   );
   return rows.map((row) => ({
     weekStart: String(row.week_start).slice(0, 10),
