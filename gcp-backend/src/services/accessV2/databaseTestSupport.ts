@@ -148,7 +148,9 @@ export async function createIsolatedAccessTestDatabase(label: string): Promise<{
       try {
         // The name is generated above and this closure is returned only after
         // successful CREATE; never accept a caller-supplied cleanup database.
-        await connection.query(`DROP DATABASE "${name}" WITH (FORCE)`);
+        // Pool.end() can resolve while idle sockets are still closing. Let
+        // PostgreSQL wait for those clients and report any persistent leak.
+        await connection.query(`DROP DATABASE "${name}"`);
         cleaned = true;
       } finally {
         await connection.end();
