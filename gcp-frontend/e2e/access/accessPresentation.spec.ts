@@ -5,7 +5,8 @@ const email = (name: string) => `${name}@access-preview.example.invalid`;
 test("a successful invitation retains its one-time link when refreshing access fails", async ({
   page,
 }) => {
-  await login(page, "platform");
+  await login(page, "franchiseeplatform");
+  await page.goto("/app/access");
   await expect(page.getByLabel("Search people", { exact: true })).toBeVisible();
   const token = "T".repeat(43);
   let invitationPosts = 0;
@@ -71,7 +72,8 @@ test("a successful invitation retains its one-time link when refreshing access f
 test("people filters preserve separate corporate, DBAC and franchisee assignments", async ({
   page,
 }) => {
-  await login(page, "platform");
+  await login(page, "franchiseeplatform");
+  await page.goto("/app/access");
   const search = page.getByLabel("Search people", { exact: true });
   await search.fill(email("elizabeth"));
   const elizabeth = page.getByRole("button", {
@@ -108,7 +110,8 @@ test("people filters preserve separate corporate, DBAC and franchisee assignment
 test("Access tabs support arrow, Home and End keys with a labelled active panel", async ({
   page,
 }) => {
-  await login(page, "platform");
+  await login(page, "franchiseeplatform");
+  await page.goto("/app/access");
   const people = page.getByRole("tab", { name: "People", exact: true });
   const franchisees = page.getByRole("tab", {
     name: "Franchisees",

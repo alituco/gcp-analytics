@@ -3,7 +3,8 @@ import { test, expect, login } from "./fixtures";
 test("one brand module setting controls franchisee reporting while access screens stay task-focused", async ({
   page,
 }, info) => {
-  await login(page, "platform");
+  await login(page, "franchiseeplatform");
+  await page.goto("/app/access");
   await expect(
     page.getByRole("tab", { name: "People", exact: true }),
   ).toHaveAttribute("aria-selected", "true");

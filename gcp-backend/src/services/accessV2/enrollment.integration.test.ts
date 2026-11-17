@@ -8,6 +8,7 @@ import {
   type NewSession,
 } from "../../repositories/cognitoAuth.repo";
 import { hashToken, randomToken } from "../auth/cognito/crypto";
+import { AuthError } from "../auth/cognito/errors";
 import { EnrollmentRepository, type EnrollmentRecord } from "./enrollment.repo";
 import { AccessManagementService } from "./management.service";
 import {
@@ -847,7 +848,6 @@ describe(
           hashToken(started.binding),
           randomUUID(),
         );
-        const { AuthError } = await import("../auth/cognito/errors");
         for (let i = 0; i < 5; i++)
           await assert.rejects(
             () =>

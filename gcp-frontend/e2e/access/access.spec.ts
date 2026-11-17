@@ -222,7 +222,8 @@ for (const fixture of [
 test("platform edits stay explicit until Save and preserve the selected tab", async ({
   page,
 }, info) => {
-  await login(page, "platform", "Platform administration");
+  await login(page, "franchiseeplatform");
+  await page.goto("/app/access");
   const mutations: string[] = [];
   page.on("request", (request) => {
     if (

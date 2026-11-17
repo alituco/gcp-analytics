@@ -25,7 +25,7 @@ test("corporate viewers cannot discover or open SiteZeus or retrieve its API dat
 test("platform administrators retain SiteZeus navigation and API access", async ({
   page,
 }) => {
-  await login(page, "platform");
+  await login(page, "franchiseeplatform");
   await page.goto("/app/analytics?brand=rusty_taco");
   await expect(
     page.getByRole("link", { name: /SiteZeus Site Analytics/ }),
