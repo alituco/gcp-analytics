@@ -39,7 +39,12 @@ const routerPath = require.resolve("next/router");
 const router = require(routerPath);
 require.cache[routerPath]!.exports = {
   ...router,
-  useRouter: () => ({ replace: () => Promise.resolve(true) }),
+  useRouter: () => ({
+    isReady: true,
+    pathname: "/app/analytics",
+    query: {},
+    replace: () => Promise.resolve(true),
+  }),
 };
 const { default: AnalyticsHome } = require("../../../pages/app/analytics");
 const {
@@ -50,12 +55,20 @@ const { MENUITEMS } = require("../../../shared/layouts-components/sidebar/nav");
 const itemSalesLinks = (html: string) =>
   [...html.matchAll(/href="\/app\/analytics\/item-sales"/g)].length;
 
-test("Dunn viewers see Item Sales once under Beta on the real home and sidebar", () => {
+test("Dunn viewers see Item Sales once as a beta report on home and under Beta in the sidebar", () => {
   const html = renderToStaticMarkup(React.createElement(AnalyticsHome));
   const sections = html.match(/<section\b[\s\S]*?<\/section>/g) ?? [];
-  const beta = sections.find((section) => section.includes("Beta Features"));
-  assert.ok(beta);
-  assert.equal(itemSalesLinks(beta), 1);
+  const reports = sections.find((section) =>
+    section.includes('aria-label="Reports"'),
+  );
+  assert.ok(reports);
+  assert.equal(itemSalesLinks(reports), 1);
+  const itemSalesCard = reports.match(
+    /<a\b[^>]*href="\/app\/analytics\/item-sales"[\s\S]*?<\/a>/,
+  )?.[0];
+  assert.ok(itemSalesCard);
+  assert.match(itemSalesCard, />Beta<\/span>/);
+  assert.doesNotMatch(itemSalesCard, />Admin<\/span>/);
   assert.equal(itemSalesLinks(html), 1);
   assert.doesNotMatch(html, /Admin preview\./);
   for (const adminHref of ["ezcater-overview", "cogs-items"])
@@ -129,6 +142,19 @@ test("admins retain existing beta tools and development tools stay separate", ()
     ["item-sales", "ezcater-overview", "cogs-items"],
   );
   const html = renderToStaticMarkup(React.createElement(AnalyticsHome));
+  const sections = html.match(/<section\b[\s\S]*?<\/section>/g) ?? [];
+  const reports = sections.find((section) =>
+    section.includes('aria-label="Reports"'),
+  );
+  const adminTools = sections.find((section) =>
+    section.includes('aria-label="Admin tools"'),
+  );
+  assert.ok(reports);
+  assert.ok(adminTools);
+  assert.equal(itemSalesLinks(reports), 1);
+  assert.equal(itemSalesLinks(adminTools), 0);
+  for (const slug of ["ezcater-overview", "cogs-items"])
+    assert.ok(adminTools.includes(`href="/app/analytics/${slug}"`));
   for (const slug of ["item-sales", "ezcater-overview", "cogs-items"])
     assert.equal(
       [...html.matchAll(new RegExp(`href="/app/analytics/${slug}"`, "g"))]

@@ -10,6 +10,15 @@ const nextConfig = {
   // Option A: do NOT use static export. This allows runtime/authenticated pages.
   // output: "export",
   reactStrictMode: false,
+  // Authorization codes and OAuth state must not appear in development logs.
+  logging: {
+    incomingRequests: {
+      ignore: [
+        /^\/api\/auth\/cognito\/callback(?:[/?]|$)/,
+        /^\/api\/access\/(?:enrollment|invitations)(?:[/?]|$)/,
+      ],
+    },
+  },
   experimental: {
     // Match the backend's bounded Athena timeout so CSV exports are not
     // interrupted by Next's default 30-second rewrite proxy timeout.
@@ -32,6 +41,17 @@ const nextConfig = {
     quietDeps: true,
   },
 
+  async headers() {
+    return [
+      {
+        source: "/api/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "Vary", value: "Cookie, X-Access-Context, X-Act-As-User" },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

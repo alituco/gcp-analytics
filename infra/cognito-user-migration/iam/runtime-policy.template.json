@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadOnlyMigrationDatabaseSecret",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "__MIGRATION_DATABASE_SECRET_ARN__"
+    },
+    {
+      "Sid": "FunctionLogStreamsOnly",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:us-west-2:377790490017:log-group:/aws/lambda/dashboard360-test-user-migration:log-stream:*"
+    }
+  ]
+}

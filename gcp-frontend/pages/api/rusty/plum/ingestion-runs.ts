@@ -1,4 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import {
+  proxyAuthHeaders,
+  privateProxyResponse,
+} from "@/src/lib/api/proxyAuthHeaders";
 
 const BACKEND_ORIGIN =
   process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://backend:4001";
@@ -7,6 +11,7 @@ export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
+  privateProxyResponse(res);
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
     return res.status(405).json({ error: "method_not_allowed" });
@@ -26,14 +31,12 @@ export default async function handler(
   if (brandKey) params.set("brandKey", brandKey);
   const query = params.toString() ? `?${params.toString()}` : "";
   const url = `${BACKEND_ORIGIN}/api/rusty/plum/ingestion-runs${query}`;
-  const cookieHeader =
-    typeof req.headers.cookie === "string" ? req.headers.cookie : "";
 
   try {
     const upstream = await fetch(url, {
       method: "GET",
       headers: {
-        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+        ...proxyAuthHeaders(req.headers),
       },
       signal: AbortSignal.timeout(30_000),
     });

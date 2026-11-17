@@ -33,6 +33,13 @@ export function canAccessProfileRoute(
     .toLowerCase();
   // DBAC routes separately enforce read vs. manage, with no admin override.
   if (path.startsWith("/dbac/")) return true;
+  // These exact lifecycle endpoints manage only the caller's own identity.
+  // Their handlers still enforce Origin, fresh authentication and account binding.
+  if (
+    req.method === "POST" &&
+    (path === "/auth/google/link" || path === "/auth/logout")
+  )
+    return true;
   if (req.method !== "GET" && req.method !== "HEAD") return false;
   if (!REPORTING_READ_PATHS.has(path)) return false;
 

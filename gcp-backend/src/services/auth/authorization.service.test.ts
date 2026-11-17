@@ -13,6 +13,9 @@ type AuthScenario = {
   dbacLookupError?: Error;
 };
 
+const priorRequireV2 = process.env.ACCESS_REQUIRE_V2;
+process.env.ACCESS_REQUIRE_V2 = "false"; // Explicit legacy-policy compatibility coverage.
+
 const priorAdminRoles = process.env.AUTH_ADMIN_ROLES;
 const priorPreviewEmails = process.env.AUTH_FEATURE_PREVIEW_EMAILS;
 
@@ -28,6 +31,8 @@ test.before(async () => {
 });
 
 test.after(() => {
+  if (priorRequireV2 === undefined) delete process.env.ACCESS_REQUIRE_V2;
+  else process.env.ACCESS_REQUIRE_V2 = priorRequireV2;
   if (priorAdminRoles === undefined) delete process.env.AUTH_ADMIN_ROLES;
   else process.env.AUTH_ADMIN_ROLES = priorAdminRoles;
 
@@ -44,17 +49,22 @@ function dbUser(overrides: Partial<DbUser>): DbUser {
     role: "viewer",
     franchisee_id: 200,
     is_active: true,
+    authorization_version: 1,
     ...overrides,
   };
 }
 
 function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
-  const queries = { dbac: 0 };
+  const queries = { dbac: 0, brands: 0, stores: 0 };
   t.mock.method(pool, "query", async (query: unknown, values?: unknown[]) => {
     const sql =
       typeof query === "string"
         ? query
         : String((query as { text?: unknown })?.text ?? "");
+
+    if (sql.includes(" AS brand_module_settings")) {
+      return { rows: [{ account: scenario.user }] };
+    }
 
     if (/FROM public\.dbac_access_grants/i.test(sql)) {
       queries.dbac++;
@@ -71,6 +81,7 @@ function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
     }
 
     if (/ORDER\s+BY\s+brand_key/i.test(sql)) {
+      queries.brands++;
       return {
         rows: scenario.accessibleBrands.map((brandKey) => ({
           brand_key: brandKey,
@@ -79,6 +90,7 @@ function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
     }
 
     if (/\)\s+base\s+LEFT\s+JOIN\s+public\.store_site_profile/i.test(sql)) {
+      queries.stores++;
       const brandKey = String(values?.[1] ?? "");
       assert.ok(
         scenario.accessibleBrands.includes(brandKey),
@@ -105,6 +117,40 @@ function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
   });
   return queries;
 }
+
+test("V2 is required by default and unknown legacy accounts never reach legacy grant queries", async (t) => {
+  const lookups = mockAuthorizationQueries(t, {
+    user: dbUser({ role: "admin" }),
+    accessibleBrands: ["rusty_taco"],
+    dbacAccess: "manage",
+  });
+  try {
+    for (const value of [undefined, "true", "FALSE", "0", ""]) {
+      if (value === undefined) delete process.env.ACCESS_REQUIRE_V2;
+      else process.env.ACCESS_REQUIRE_V2 = value;
+      await assert.rejects(buildRequestAuthContext(100), {
+        code: "ACCESS_MIGRATION_REQUIRED",
+        status: 403,
+      });
+    }
+    assert.deepEqual(lookups, { dbac: 0, brands: 0, stores: 0 });
+    process.env.ACCESS_REQUIRE_V2 = "false";
+    assert.equal((await buildRequestAuthContext(100))?.role, "admin");
+  } finally {
+    process.env.ACCESS_REQUIRE_V2 = "false";
+  }
+});
+
+test("missing authorization sentinel cannot fall back to legacy administrator access", async (t) => {
+  mockAuthorizationQueries(t, {
+    user: dbUser({ role: "admin", authorization_version: undefined }),
+    accessibleBrands: ["rusty_taco"],
+  });
+  await assert.rejects(buildRequestAuthContext(100), {
+    code: "INVALID_AUTHORIZATION_VERSION",
+    status: 503,
+  });
+});
 
 test("admin without Dunn brand access cannot export or manage LTO campaigns", async (t) => {
   mockAuthorizationQueries(t, {

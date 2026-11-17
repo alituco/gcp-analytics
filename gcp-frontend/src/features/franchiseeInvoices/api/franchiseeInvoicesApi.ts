@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 
 import type {
@@ -65,7 +66,7 @@ async function parseJsonResponse<T>(res: Response, label: string): Promise<T> {
 
 export async function getInvoiceAdmin(): Promise<InvoiceAdminResponse> {
   const path = "/api/rusty/franchisee-invoices/admin";
-  const res = await fetch(withBase(path), { credentials: "include" });
+  const res = await accessFetch(withBase(path), { credentials: "include" });
   return parseJsonResponse<InvoiceAdminResponse>(res, `GET ${path}`);
 }
 
@@ -75,7 +76,7 @@ export async function getInvoiceAdminStore(
   const path = `/api/rusty/franchisee-invoices/admin/stores/${encodeURIComponent(
     String(storeId),
   )}`;
-  const res = await fetch(withBase(path), { credentials: "include" });
+  const res = await accessFetch(withBase(path), { credentials: "include" });
   return parseJsonResponse<InvoiceAdminStoreResponse>(res, `GET ${path}`);
 }
 
@@ -83,7 +84,7 @@ export async function saveInvoiceRunSettings(
   body: SaveInvoiceRunSettingsBody,
 ): Promise<InvoiceRunSettingsResponse> {
   const path = "/api/rusty/franchisee-invoices/admin/settings";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -95,7 +96,7 @@ export async function saveInvoiceRunSettings(
 export async function getAccountingExportSettings(): Promise<AccountingExportSettingsResponse> {
   const path =
     "/api/rusty/franchisee-invoices/admin/accounting-export/settings";
-  const res = await fetch(withBase(path), { credentials: "include" });
+  const res = await accessFetch(withBase(path), { credentials: "include" });
   return parseJsonResponse<AccountingExportSettingsResponse>(
     res,
     `GET ${path}`,
@@ -107,7 +108,7 @@ export async function saveAccountingExportSettings(
 ): Promise<AccountingExportSettingsResponse> {
   const path =
     "/api/rusty/franchisee-invoices/admin/accounting-export/settings";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -128,7 +129,7 @@ export async function createAccountingExport(input: {
     fund: input.fund,
   });
   const path = `/api/rusty/franchisee-invoices/admin/accounting-export?${params.toString()}`;
-  const res = await fetch(withBase(path), { credentials: "include" });
+  const res = await accessFetch(withBase(path), { credentials: "include" });
   return parseJsonResponse<AccountingExportResponse>(res, `GET ${path}`);
 }
 
@@ -136,7 +137,7 @@ export async function generateInvoiceRun(
   body: GenerateInvoiceRunBody,
 ): Promise<GenerateInvoiceRunResponse> {
   const path = "/api/rusty/franchisee-invoices/admin/runs/generate";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -156,7 +157,7 @@ export async function sendInvoiceTestRun(
 
   while (Date.now() < initialDeadline && response === null) {
     try {
-      const res = await fetch(withBase(path), {
+      const res = await accessFetch(withBase(path), {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
@@ -185,7 +186,7 @@ export async function sendInvoiceTestRun(
   while (Date.now() < deadline) {
     await new Promise((resolve) => window.setTimeout(resolve, 2_000));
     try {
-      const statusResponse = await fetch(withBase(statusPath), {
+      const statusResponse = await accessFetch(withBase(statusPath), {
         method: "GET",
         credentials: "include",
       });
@@ -217,7 +218,7 @@ export async function generateStoreInvoiceRun(
   const path = `/api/rusty/franchisee-invoices/admin/stores/${encodeURIComponent(
     String(storeId),
   )}/invoices/send`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -232,7 +233,7 @@ export async function getInvoiceDetail(
   const path = `/api/rusty/franchisee-invoices/admin/invoices/${encodeURIComponent(
     String(invoiceId),
   )}`;
-  const res = await fetch(withBase(path), { credentials: "include" });
+  const res = await accessFetch(withBase(path), { credentials: "include" });
   return parseJsonResponse<InvoiceDetailResponse>(res, `GET ${path}`);
 }
 
@@ -243,7 +244,7 @@ export async function saveInvoiceAdminStoreConfig(
   const path = `/api/rusty/franchisee-invoices/admin/stores/${encodeURIComponent(
     String(storeId),
   )}/config`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -259,7 +260,7 @@ export async function saveInvoiceAdminStoreRate(
   const path = `/api/rusty/franchisee-invoices/admin/stores/${encodeURIComponent(
     String(storeId),
   )}/rates`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -277,7 +278,7 @@ export async function updateInvoiceAdminStoreRate(
   const path = `/api/rusty/franchisee-invoices/admin/stores/${encodeURIComponent(
     String(storeId),
   )}/rates/${encodeURIComponent(kind)}/${encodeURIComponent(String(rateId))}`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },

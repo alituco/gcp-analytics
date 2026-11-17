@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 import { ITEM_SALES_BRANDS, type ItemSalesBrand } from "../brands";
 
@@ -121,7 +122,7 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
       ? AbortSignal.any([pending.signal, init.signal])
       : pending.signal;
     signal.throwIfAborted();
-    const response = await fetch(withBase(`${config.apiRoot}${path}`), {
+    const response = await accessFetch(withBase(`${config.apiRoot}${path}`), {
       credentials: "include",
       ...init,
       signal,
@@ -205,7 +206,14 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
     return json(`/audit?${query}`);
   }
 
-  async function downloadItemSalesCsv(input: ItemSalesExportInput): Promise<{
+  async function downloadItemSalesCsv(
+    input:
+      | ItemSalesExportInput
+      | (Omit<ItemSalesExportInput, "items" | "groupId" | "groupVersion"> & {
+          groupId: number;
+          groupVersion: number;
+        }),
+  ): Promise<{
     filename: string;
     rowCount: number | null;
     availableThrough: string | null;

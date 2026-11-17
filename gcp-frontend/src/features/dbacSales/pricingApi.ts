@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import type { BusinessChannel, DbacFilters } from "./types";
 import { salesQuery } from "./utils";
 
@@ -138,7 +139,7 @@ export async function getOrderPricing(
   filters: DbacFilters,
   signal: AbortSignal,
 ): Promise<OrderPricingResponse> {
-  const response = await fetch(
+  const response = await accessFetch(
     `/api/dbac/channels/order-pricing?${salesQuery(filters)}`,
     { credentials: "include", signal },
   );
@@ -171,7 +172,7 @@ export async function getOrderPricingList(
     params.set("reviewChannel", initial.channel);
     if (initial.orderId) params.set("focusOrderId", initial.orderId);
   }
-  const response = await fetch(
+  const response = await accessFetch(
     `/api/dbac/channels/order-pricing-list?${params}`,
     { credentials: "include", signal },
   );
@@ -204,7 +205,7 @@ export async function getOrderPricingOrder(
 ): Promise<PricingOrder> {
   const params = salesQuery(filters);
   params.set("orderId", orderId);
-  const response = await fetch(
+  const response = await accessFetch(
     `/api/dbac/channels/order-pricing-order?${params}`,
     { credentials: "include", signal },
   );
@@ -230,7 +231,7 @@ export async function saveOrderPricing(
   amount: string,
   source: string,
 ) {
-  const response = await fetch("/api/dbac/channels/order-pricing", {
+  const response = await accessFetch("/api/dbac/channels/order-pricing", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },

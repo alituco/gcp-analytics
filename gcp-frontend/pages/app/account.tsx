@@ -1,4 +1,10 @@
+import {
+  SwitchAccountControl,
+  useAccountAuthority,
+} from "@/src/features/accountSwitching/AccountSwitching";
+import { accessFetch, accessRoleLabel } from "@/src/lib/access/client";
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Alert, Button, Card, Form, Spinner } from "react-bootstrap";
 import { useRouter } from "next/router";
 import { useDispatch, useSelector } from "react-redux";
@@ -6,6 +12,12 @@ import { useDispatch, useSelector } from "react-redux";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import {
+  authErrorMessage,
+  loadAuthConfiguration,
+  logoutRedirect,
+  safeAuthRedirect,
+} from "@/src/lib/auth/authClient";
 import {
   clearSelectedBrand,
   getBrandName,
@@ -72,14 +84,30 @@ function normalizeIdentity(payload: AuthMeResponse): AccountIdentity {
 }
 
 export default function AccountPage() {
+  const acting = useAccountAuthority();
   const router = useRouter();
   const dispatch = useDispatch();
   const themeMode = useSelector((state: any) => state.dataThemeMode);
-  const { checking } = useRequireAuth();
+  const { checking, user } = useRequireAuth();
 
   const [identity, setIdentity] = useState<AccountIdentity>(FALLBACK_IDENTITY);
   const [loadingIdentity, setLoadingIdentity] = useState(true);
   const [loadingLogout, setLoadingLogout] = useState(false);
+  const [loadingGoogleLink, setLoadingGoogleLink] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadAuthConfiguration()
+      .then((config) => {
+        if (!cancelled)
+          setGoogleEnabled(config.cognitoEnabled && config.googleEnabled);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [loadingSwitchBrand, setLoadingSwitchBrand] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,7 +120,7 @@ export default function AccountPage() {
         setLoadingIdentity(true);
         setError(null);
 
-        const res = await fetch(withBase("/api/auth/me"), {
+        const res = await accessFetch(withBase("/api/auth/me"), {
           credentials: "include",
         });
 
@@ -139,18 +167,49 @@ export default function AccountPage() {
   };
 
   const handleLogout = async () => {
+    setLoadingLogout(true);
+    setError(null);
     try {
-      setLoadingLogout(true);
-      await fetch(withBase("/api/auth/logout"), {
+      const destination = await logoutRedirect(window.location.origin);
+      clearSelectedBrand();
+      window.location.assign(destination);
+    } catch {
+      setError("Unable to sign out. Please try again.");
+    } finally {
+      setLoadingLogout(false);
+    }
+  };
+
+  const handleGoogleLink = async () => {
+    setLoadingGoogleLink(true);
+    setError(null);
+    try {
+      const response = await accessFetch(withBase("/api/auth/google/link"), {
         method: "POST",
         credentials: "include",
       });
-    } catch (_err) {
-      // Continue with local sign-out path even if the network call fails.
+      const payload = await response.json().catch(() => ({}));
+      if (response.ok && payload.redirectUrl) {
+        window.location.assign(
+          safeAuthRedirect(payload.redirectUrl, window.location.origin),
+        );
+      } else if (
+        (payload.error === "REAUTH_REQUIRED" ||
+          payload.code === "REAUTH_REQUIRED") &&
+        payload.reauthUrl
+      ) {
+        window.location.assign(
+          safeAuthRedirect(payload.reauthUrl, window.location.origin),
+        );
+      } else {
+        setError(
+          authErrorMessage(payload.code ?? payload.error ?? "link_failed"),
+        );
+      }
+    } catch {
+      setError("Unable to connect Google right now. Please try again.");
     } finally {
-      clearSelectedBrand();
-      await router.push("/");
-      setLoadingLogout(false);
+      setLoadingGoogleLink(false);
     }
   };
 
@@ -191,9 +250,9 @@ export default function AccountPage() {
               </div>
             </div>
 
-            {error ? (
+            {error || authErrorMessage(router.query.auth_error) ? (
               <Alert variant="warning" className="mt-3 mb-0">
-                {error}
+                {error || authErrorMessage(router.query.auth_error)}
               </Alert>
             ) : null}
 
@@ -223,6 +282,30 @@ export default function AccountPage() {
                   </Form.Select>
                 </Form.Group>
 
+                {user?.access && (
+                  <div
+                    className="d-flex flex-wrap gap-2 mb-3"
+                    aria-label="Access management"
+                  >
+                    {user.access.canManagePlatform && (
+                      <Link
+                        className="btn btn-outline-primary"
+                        href="/app/access"
+                      >
+                        Manage access
+                      </Link>
+                    )}
+                    {!user.access.canManagePlatform &&
+                      user.access.canManageTeam && (
+                        <Link
+                          className="btn btn-outline-primary"
+                          href="/app/team"
+                        >
+                          Manage team
+                        </Link>
+                      )}
+                  </div>
+                )}
                 <div className="mobile-account-page__details">
                   <div className="mobile-account-page__detail-row">
                     <span className="mobile-account-page__label">Name</span>
@@ -233,7 +316,7 @@ export default function AccountPage() {
                   <div className="mobile-account-page__detail-row">
                     <span className="mobile-account-page__label">Role</span>
                     <span className="mobile-account-page__value">
-                      {identity.role}
+                      {accessRoleLabel(user?.access) ?? identity.role}
                     </span>
                   </div>
                   <div className="mobile-account-page__detail-row">
@@ -260,6 +343,56 @@ export default function AccountPage() {
               </>
             )}
 
+            {user?.canCreatePassword && (
+              <div className="mt-3">
+                <Link
+                  href="/invite?mode=add-password"
+                  className="btn btn-outline-primary"
+                >
+                  Add a password
+                </Link>
+                <p className="small text-muted mt-2">
+                  Keep Google sign-in and also sign in with a password and
+                  emailed code.
+                </p>
+              </div>
+            )}
+
+            {!user?.impersonation &&
+              googleEnabled &&
+              user?.authProvider &&
+              user.authProvider !== "legacy" && (
+                <div className="mt-3">
+                  {user.googleLinked ? (
+                    <p className="text-success mb-0">
+                      <i
+                        className="ri-checkbox-circle-line me-1"
+                        aria-hidden="true"
+                      />
+                      Google account connected
+                    </p>
+                  ) : (
+                    <>
+                      <Button
+                        variant="outline-primary"
+                        onClick={() => void handleGoogleLink()}
+                        disabled={loadingGoogleLink || loadingLogout}
+                      >
+                        {loadingGoogleLink ? "Connecting..." : "Connect Google"}
+                      </Button>
+                      <p className="small text-muted mt-2 mb-0">
+                        Sign in with Google using your Dashboard360 email. If
+                        you&apos;re asked to verify ownership, use your password
+                        and emailed code, then connect Google here.
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
+
+            <div className="mb-3 d-lg-none">
+              <SwitchAccountControl />
+            </div>
             <div className="mobile-account-page__actions">
               <Button
                 className="mobile-account-page__action-btn"
@@ -269,14 +402,16 @@ export default function AccountPage() {
               >
                 {loadingSwitchBrand ? "Switching..." : "Switch Brand"}
               </Button>
-              <Button
-                className="mobile-account-page__action-btn"
-                variant="danger"
-                onClick={() => void handleLogout()}
-                disabled={loadingLogout || loadingSwitchBrand}
-              >
-                {loadingLogout ? "Logging out..." : "Log Out"}
-              </Button>
+              {acting.ready && acting.target === null && (
+                <Button
+                  className="mobile-account-page__action-btn"
+                  variant="danger"
+                  onClick={() => void handleLogout()}
+                  disabled={loadingLogout || loadingSwitchBrand}
+                >
+                  {loadingLogout ? "Logging out..." : "Log Out"}
+                </Button>
+              )}
             </div>
           </Card.Body>
         </Card>

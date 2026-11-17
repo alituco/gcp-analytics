@@ -16,11 +16,11 @@ export function useDunnHotColdAnalysis(params: {
 
   useEffect(() => {
     const controller = new AbortController();
-    setData(null);
     setLoading(true);
     setError(null);
     void fetchHotColdAnalysis({
       weeks: 12,
+      signal: controller.signal,
       view: params.view,
       weekStart: params.weekStart,
       periodStart: params.periodStart,

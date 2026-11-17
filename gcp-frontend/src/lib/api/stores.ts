@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "./client";
 
 export type Store = {
@@ -14,6 +15,9 @@ export type Store = {
 
 export type FetchStoresOptions = {
   rustyPlumChecklistOnly?: boolean;
+  /** The report whose permissions must determine this store picker. */
+  accessModule?: string;
+  signal?: AbortSignal;
 };
 
 function buildBrandQuery(
@@ -26,6 +30,7 @@ function buildBrandQuery(
     .filter(Boolean)
     .join(",");
   const params = new URLSearchParams({ brand: csv });
+  if (options.accessModule) params.set("accessModule", options.accessModule);
   if (options.rustyPlumChecklistOnly) {
     params.set("rustyPlumChecklistOnly", "true");
   }
@@ -41,8 +46,9 @@ export async function fetchStores(
 ): Promise<Store[]> {
   const url = withBase(`/api/stores?${buildBrandQuery(brandKeys, options)}`);
 
-  const res = await fetch(url, {
+  const res = await accessFetch(url, {
     credentials: "include",
+    signal: options.signal,
   });
 
   if (!res.ok) {

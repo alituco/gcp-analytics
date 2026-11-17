@@ -2353,7 +2353,7 @@ export async function getStoreItemCogsMetrics(input: {
           COALESCE(s.attributed_net_sales_cents, s.net_sales_cents) AS attributed_net_sales_cents
         FROM serving.fact_store_day_item_sales s
         JOIN public.stores st
-          ON st.id = s.store_id
+          ON st.id = s.store_id AND st.brand_key = s.brand_key
         WHERE s.brand_key = $1
           AND s.source_system = $3
           AND s.business_date BETWEEN $4::date AND $5::date
@@ -2575,7 +2575,7 @@ export async function getStoreItemCogsMetrics(input: {
           END AS gross_margin_pct
         FROM resolved_sales rs
         LEFT JOIN public.cogs_item ci
-          ON ci.id = rs.cogs_item_id
+          ON ci.id = rs.cogs_item_id AND ci.brand_key = $1
         GROUP BY
           rs.store_id,
           rs.store_key,

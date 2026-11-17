@@ -13,6 +13,13 @@ import { pool } from "../../config/db";
 import type { DbUser } from "../../repositories/users.repo";
 
 test("real authenticated APIs isolate DBAC grants and reporting profiles without changing restaurant scope", async (t) => {
+  const priorRequireV2 = process.env.ACCESS_REQUIRE_V2;
+  process.env.ACCESS_REQUIRE_V2 = "false"; // Exercise the explicit legacy-authorization compatibility mode.
+  t.after(() => {
+    if (priorRequireV2 === undefined) delete process.env.ACCESS_REQUIRE_V2;
+    else process.env.ACCESS_REQUIRE_V2 = priorRequireV2;
+  });
+
   const req = createRequire(__filename);
   const user: DbUser = {
     id: 72,
@@ -21,6 +28,7 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
     password_hash: "unused",
     franchisee_id: 200,
     is_active: true,
+    authorization_version: 1,
     access_profile: "standard",
   };
   let grant: "read" | "manage" | null = null;
@@ -481,7 +489,12 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
   const failedLookup = await fetch(legacyUrl, { headers: { Cookie: cookie } });
   assert.equal(failedLookup.status, 503);
   assert.deepEqual(await failedLookup.json(), {
-    error: "authorization_unavailable",
+    error: "Authentication temporarily unavailable",
+    code: "TEMPORARILY_UNAVAILABLE",
   });
-  assert.deepEqual(forwardedErrors, [userLookupError]);
+  assert.deepEqual(
+    forwardedErrors,
+    [],
+    "auth failures are sanitized before reaching generic error logging",
+  );
 });

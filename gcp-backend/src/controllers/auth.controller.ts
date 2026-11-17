@@ -7,6 +7,17 @@ import {
 } from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
+import type { ActingRequest } from "../services/auth/impersonation";
+import { canCreateNativePassword } from "../services/accessV2/enrollment.service";
+import {
+  authCookieOptions,
+  legacyCredentialsAllowed,
+} from "../services/auth/authHttp";
+import {
+  getAuthMode,
+  isOpaqueSession,
+  revokeSession,
+} from "../services/auth/cognito";
 
 type AuthedRequest = Request & {
   auth?: {
@@ -14,6 +25,7 @@ type AuthedRequest = Request & {
     email?: string;
     role?: string;
   };
+  authSession?: { provider: "cognito" | "google"; googleLinked: boolean };
 };
 
 function toTitleCaseWord(value: string): string {
@@ -58,14 +70,17 @@ function buildUserDisplayName(user: {
 
 function cookieOpts() {
   return {
-    httpOnly: true,
-    sameSite: "lax" as const,
-    secure: env.COOKIE_SECURE,
+    ...authCookieOptions(),
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   };
 }
 
-export async function login(req: Request, res: Response) {
+async function passwordLogin(req: Request, res: Response) {
+  if (getAuthMode() === "cognito")
+    return res.status(403).json({
+      error: "Please use the new sign-in method",
+      code: "COGNITO_REQUIRED",
+    });
   const email = String(req.body?.email || "")
     .trim()
     .toLowerCase();
@@ -75,8 +90,18 @@ export async function login(req: Request, res: Response) {
     return res.status(400).json({ error: "email and password required" });
   }
 
-  const user = await findUserByEmail(email);
-  if (!user || !user.is_active) {
+  let user;
+  try {
+    user = await findUserByEmail(email);
+  } catch {
+    return res.status(503).json({ error: "Sign-in temporarily unavailable" });
+  }
+  if (
+    !user ||
+    !user.is_active ||
+    !user.password_hash ||
+    !legacyCredentialsAllowed(user)
+  ) {
     return res.status(401).json({ error: "invalid credentials" });
   }
 
@@ -111,7 +136,8 @@ export async function login(req: Request, res: Response) {
   });
 }
 
-export async function me(req: Request, res: Response) {
+async function currentUser(req: Request, res: Response) {
+  const acting = req as ActingRequest;
   // requireAuth already verified token, but we can return a fresh user record
   const userId = (req as AuthedRequest).auth?.userId;
   if (!userId) return res.status(401).json({ error: "unauthorized" });
@@ -119,9 +145,13 @@ export async function me(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
   const { user } = authz;
-  const organization = user.franchisee_id
-    ? await getFranchiseeNameById(user.franchisee_id)
-    : null;
+  const organization = authz.accessView
+    ? (authz.accessView.contexts.find(
+        (context) => context.key === authz.accessView?.selectedContext,
+      )?.label ?? null)
+    : user.franchisee_id
+      ? await getFranchiseeNameById(user.franchisee_id)
+      : null;
   const displayName = buildUserDisplayName(user);
 
   return res.json({
@@ -135,15 +165,40 @@ export async function me(req: Request, res: Response) {
       accessibleBrands: authz.accessibleBrands,
       capabilities: authz.capabilities,
       accessProfile: authz.accessProfile,
+      authProvider: acting.impersonation
+        ? "impersonation"
+        : ((req as AuthedRequest).authSession?.provider ?? "legacy"),
+      googleLinked: acting.impersonation
+        ? false
+        : ((req as AuthedRequest).authSession?.googleLinked ?? false),
+      canSwitchAccounts: acting.canSwitchAccounts === true,
+      ...(acting.impersonation ? { impersonation: acting.impersonation } : {}),
+      canCreatePassword:
+        !acting.impersonation &&
+        (await canCreateNativePassword(
+          user.id,
+          (req as AuthedRequest).authSession?.provider,
+        )),
+      ...(authz.accessView ? { access: authz.accessView } : {}),
     },
   });
 }
 
-export async function logout(_req: Request, res: Response) {
+export async function logout(req: Request, res: Response) {
+  const token = req.cookies?.[env.COOKIE_NAME];
+  let logoutUrl: string | undefined;
+  if (token && isOpaqueSession(token) && getAuthMode() !== "legacy") {
+    try {
+      ({ logoutUrl } = await revokeSession(token));
+    } catch {
+      return res
+        .status(503)
+        .json({ error: "Sign-out temporarily unavailable. Please retry." });
+    }
+  }
   // Match cookie options so clear works reliably across environments
-  const { httpOnly, sameSite, secure } = cookieOpts();
-  res.clearCookie(env.COOKIE_NAME, { httpOnly, sameSite, secure });
-  return res.json({ ok: true });
+  res.clearCookie(env.COOKIE_NAME, authCookieOptions());
+  return res.json({ ok: true, ...(logoutUrl ? { logoutUrl } : {}) });
 }
 
 export async function getBrands(req: Request, res: Response) {
@@ -158,4 +213,26 @@ export async function getBrands(req: Request, res: Response) {
       : authz.accessibleBrands;
 
   return res.json({ brands });
+}
+
+export async function login(req: Request, res: Response) {
+  try {
+    return await passwordLogin(req, res);
+  } catch {
+    return res.status(503).json({
+      error: "Sign-in temporarily unavailable",
+      code: "TEMPORARILY_UNAVAILABLE",
+    });
+  }
+}
+
+export async function me(req: Request, res: Response) {
+  try {
+    return await currentUser(req, res);
+  } catch {
+    return res.status(503).json({
+      error: "Authentication temporarily unavailable",
+      code: "TEMPORARILY_UNAVAILABLE",
+    });
+  }
 }

@@ -441,7 +441,7 @@ export function RecipeDetailView({
   onOpenRecipe: (recipeId: string) => void;
   onOpenIngredient: (ingredientId: string) => void;
   onOpenProduct: (ingredientId: string, productId: string) => void;
-  onSaveTags: (tags: ReciprofityRecipeTag[]) => Promise<void>;
+  onSaveTags?: (tags: ReciprofityRecipeTag[]) => Promise<void>;
 }) {
   const [editingTags, setEditingTags] = useState(false);
   const tags = recipe.tags ?? [];
@@ -459,18 +459,20 @@ export function RecipeDetailView({
           recipe.pluCode ? `PLU ${recipe.pluCode}` : null,
         ]}
         action={
-          <button
-            type="button"
-            className={styles.editTagsButton}
-            onClick={() => setEditingTags((open) => !open)}
-          >
-            <i className="ri-price-tag-3-line" aria-hidden="true" />
-            Edit tags
-          </button>
+          onSaveTags ? (
+            <button
+              type="button"
+              className={styles.editTagsButton}
+              onClick={() => setEditingTags((open) => !open)}
+            >
+              <i className="ri-price-tag-3-line" aria-hidden="true" />
+              Edit tags
+            </button>
+          ) : undefined
         }
       />
 
-      {editingTags ? (
+      {editingTags && onSaveTags ? (
         <RecipeTagEditor
           tags={tags}
           onSave={onSaveTags}

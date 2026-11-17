@@ -395,6 +395,7 @@ export const ANALYTICS_REGISTRY = [
   // ── Site Intelligence ────────────────────────────────────────────────────────
   {
     id: "site-zeus",
+    adminOnly: true,
     title: "SiteZeus Site Analytics",
     description:
       "Location analytics from SiteZeus: Zeustimate AUV predictions, demographic heatmaps (Age 25–29), and traffic AADT by road",

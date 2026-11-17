@@ -69,3 +69,23 @@ test("profile blocks direct unrelated routes and preserves Weekly store drilldow
     );
   }
 });
+
+test("account reporting lands on authorized modules without assuming Daily Sales", () => {
+  const user = {
+    role: "viewer",
+    accessProfile: "dbac_reporting",
+    accessibleBrands: ["rusty_taco"],
+    capabilities: ["analytics.read"],
+    access: {
+      version: 2 as const,
+      selectedContext: "account",
+      contexts: [],
+      canManagePlatform: false,
+      canManageTeam: false,
+      effectiveModulesByBrand: { rusty_taco: ["weekly-sales"] },
+    },
+  };
+  assert.equal(getAuthLandingPath(user), "/app/analytics");
+  assert.equal(selectAuthenticationBrand(user, "rusty_taco"), "rusty_taco");
+  assert.equal(isAuthProfileRouteAllowed(user, "/app/analytics"), true);
+});

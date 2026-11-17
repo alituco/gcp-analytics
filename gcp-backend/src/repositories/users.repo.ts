@@ -1,9 +1,14 @@
 import { pool } from "../config/db";
+import type { PoolClient } from "pg";
+type Queryable = Pick<PoolClient, "query">;
 
 export type DbUser = {
   id: number;
   email: string;
-  password_hash: string;
+  password_hash: string | null;
+  auth_policy?: "legacy" | "cognito";
+  authorization_version?: 1 | 2;
+  legacy_auth_valid_after?: Date | string | null;
   role: string;
   franchisee_id: number | null;
   is_active: boolean;
@@ -25,8 +30,11 @@ export async function findUserByEmail(email: string): Promise<DbUser | null> {
   return rows[0] ?? null;
 }
 
-export async function findUserById(id: number): Promise<DbUser | null> {
-  const { rows } = await pool.query(
+export async function findUserById(
+  id: number,
+  db: Queryable = pool,
+): Promise<DbUser | null> {
+  const { rows } = await db.query(
     `SELECT *
      FROM users
      WHERE id = $1
@@ -39,7 +47,7 @@ export async function findUserById(id: number): Promise<DbUser | null> {
 export async function createUser(
   email: string,
   passwordHash: string,
-  role = "admin",
+  role: string,
 ) {
   const { rows } = await pool.query(
     `INSERT INTO users (email, password_hash, role)
@@ -52,15 +60,16 @@ export async function createUser(
 
 export async function getUserAccessibleBrands(
   userId: number,
+  db: Queryable = pool,
 ): Promise<string[]> {
-  const user = await findUserById(userId);
+  const user = await findUserById(userId, db);
   if (!user) return [];
 
   // All users are scoped by their franchisee
   // Role (admin/exec/etc) only affects permissions within the franchisee, not brand access
   if (!user.franchisee_id) return [];
 
-  const { rows } = await pool.query(
+  const { rows } = await db.query(
     `
     SELECT DISTINCT s.brand_key
     FROM stores s

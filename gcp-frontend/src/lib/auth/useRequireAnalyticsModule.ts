@@ -21,6 +21,7 @@ export function useRequireAnalyticsModule(
   const router = useRouter();
   const auth = useRequireAuth({
     ...authOptions,
+    guardedModuleId: moduleId,
     redirectIfNoBrand: false,
     unauthorizedRedirect,
   });
@@ -37,6 +38,7 @@ export function useRequireAnalyticsModule(
     return getAnalyticsModuleAccess(moduleId, {
       role: auth.user?.role,
       accessProfile: auth.user?.accessProfile,
+      access: auth.user?.access,
       accessibleBrands: auth.accessibleBrands,
       capabilities: auth.capabilities,
       selectedBrand: auth.selectedBrand,
@@ -45,6 +47,7 @@ export function useRequireAnalyticsModule(
   }, [
     auth.user?.role,
     auth.user?.accessProfile,
+    auth.user?.access,
     auth.accessibleBrands,
     auth.capabilities,
     auth.selectedBrand,

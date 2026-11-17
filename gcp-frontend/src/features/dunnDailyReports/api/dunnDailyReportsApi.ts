@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 
 import type {
@@ -24,7 +25,7 @@ async function requestJson<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     credentials: "include",
     ...options,
     headers: {
@@ -103,7 +104,7 @@ export async function downloadDunnReport(input: {
       : input.kind === "daily-comparison"
         ? "/api/dunn/plum/daily-comparison-pdf"
         : `/api/dunn/plum/daily-${input.kind}-pdf`;
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },

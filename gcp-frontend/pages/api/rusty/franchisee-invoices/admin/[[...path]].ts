@@ -1,4 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import {
+  proxyAuthHeaders,
+  privateProxyResponse,
+} from "@/src/lib/api/proxyAuthHeaders";
 
 const BACKEND_ORIGIN =
   process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://backend:4001";
@@ -50,14 +54,13 @@ export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
+  privateProxyResponse(res);
   if (req.method !== "GET" && req.method !== "PUT" && req.method !== "POST") {
     res.setHeader("Allow", "GET, PUT, POST");
     return res.status(405).json({ error: "method_not_allowed" });
   }
 
   const url = `${BACKEND_ORIGIN}${buildPath(req)}`;
-  const cookieHeader =
-    typeof req.headers.cookie === "string" ? req.headers.cookie : "";
   const contentType =
     typeof req.headers["content-type"] === "string"
       ? req.headers["content-type"]
@@ -67,7 +70,7 @@ export default async function handler(
     const upstream = await fetch(url, {
       method: req.method,
       headers: {
-        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+        ...proxyAuthHeaders(req.headers),
         ...(req.method === "PUT" || req.method === "POST"
           ? { "Content-Type": contentType }
           : {}),

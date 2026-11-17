@@ -1,5 +1,21 @@
+import {
+  readSelectedBrand,
+  storeSelectedBrand,
+  accessFetch,
+  currentAccountAuthority,
+  readActAsUser,
+  type Impersonation,
+} from "@/src/lib/access/client";
 import { useRouter } from "next/router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { shouldRedirectToSignIn } from "./authClient";
+import { setAuthUnavailable } from "./authAvailability";
+import {
+  parseAccessView,
+  enterAccountAccess,
+  type AccessView,
+} from "../access/client";
+import { pendingInvitation } from "../access/invitationClient";
 
 import { withBase } from "../api/client";
 import {
@@ -26,6 +42,12 @@ export type AuthUser = {
   accessibleBrands: string[];
   capabilities: string[];
   accessProfile: "standard" | "dbac_reporting";
+  authProvider?: "legacy" | "cognito" | "google";
+  googleLinked?: boolean;
+  access?: AccessView;
+  canCreatePassword?: boolean;
+  canSwitchAccounts?: boolean;
+  impersonation?: Impersonation;
 };
 
 export type UseRequireAuthOptions = {
@@ -34,6 +56,7 @@ export type UseRequireAuthOptions = {
   requiredAnyCapabilities?: string[];
   requiredBrand?: string;
   unauthorizedRedirect?: string;
+  guardedModuleId?: string;
 };
 
 function normalizeStringArray(value: unknown): string[] {
@@ -48,8 +71,14 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
     requiredAnyCapabilities,
     requiredBrand,
     unauthorizedRedirect = "/app/analytics/daily-sales",
+    guardedModuleId,
   } = options;
   const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
+  // Query-only filters do not change the route's authentication requirements.
+  // Next recreates the public router on navigation, including shallow updates.
+  const pathname = router.pathname;
   const [checking, setChecking] = useState(true);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessibleBrands, setAccessibleBrands] = useState<string[]>([]);
@@ -57,6 +86,8 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
   const [selectedBrand, setSelectedBrandState] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    const availabilityKey = Symbol("auth-check");
     // Bypass auth for frontend development
     if (BYPASS_AUTH) {
       const bypassUser: AuthUser = {
@@ -80,14 +111,14 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
           "store_profiles.edit",
         ],
       };
-      const storedBrand = localStorage.getItem("selectedBrand");
+      const storedBrand = readSelectedBrand();
       const nextSelectedBrand = bypassUser.accessibleBrands.includes(
         storedBrand ?? "",
       )
         ? storedBrand
         : bypassUser.accessibleBrands[0];
       if (nextSelectedBrand) {
-        localStorage.setItem("selectedBrand", nextSelectedBrand);
+        storeSelectedBrand(nextSelectedBrand);
       }
       setUser(bypassUser);
       setAccessibleBrands(bypassUser.accessibleBrands);
@@ -97,22 +128,41 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
       return;
     }
 
+    setChecking(true);
     (async () => {
       let keepCheckingForRedirect = false;
       try {
-        const res = await fetch(withBase("/api/auth/me"), {
+        const res = await accessFetch(withBase("/api/auth/me"), {
           credentials: "include",
         });
+        if (cancelled) return;
         if (!res.ok) {
           keepCheckingForRedirect = true;
-          router.replace("/");
+          if (shouldRedirectToSignIn(res.status)) {
+            setUser(null);
+            setAccessibleBrands([]);
+            setCapabilities([]);
+            routerRef.current.replace(
+              res.status === 403 ? "/?auth_error=access_denied" : "/",
+            );
+          } else {
+            setAuthUnavailable(availabilityKey, true);
+          }
           return;
         }
 
         const payload = (await res.json()) as {
           user?: Record<string, unknown>;
         };
-        const rawUser = payload.user ?? {};
+        if (cancelled) return;
+        const rawUser = payload.user;
+        if (
+          !rawUser ||
+          !Number.isSafeInteger(Number(rawUser.id)) ||
+          Number(rawUser.id) <= 0
+        ) {
+          throw new Error("Invalid session response");
+        }
 
         const nextAccessibleBrands = normalizeStringArray(
           rawUser.accessibleBrands,
@@ -133,73 +183,110 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
               : "standard",
           accessibleBrands: nextAccessibleBrands,
           capabilities: nextCapabilities,
+          authProvider: ["legacy", "cognito", "google"].includes(
+            String(rawUser.authProvider),
+          )
+            ? (rawUser.authProvider as "legacy" | "cognito" | "google")
+            : undefined,
+          googleLinked: rawUser.googleLinked === true,
+          access: parseAccessView(rawUser.access),
+          canCreatePassword:
+            rawUser.canCreatePassword === true && readActAsUser() === null,
+          canSwitchAccounts: rawUser.canSwitchAccounts === true,
+          impersonation: currentAccountAuthority()?.impersonation,
         };
+
+        if (
+          readActAsUser() === null &&
+          pendingInvitation() &&
+          pathname !== "/invite"
+        ) {
+          keepCheckingForRedirect = true;
+          routerRef.current.replace("/invite");
+          return;
+        }
+
+        if (nextUser.access) {
+          if (nextUser.access.selectedContext !== "account")
+            throw new Error("Account access is unavailable");
+          enterAccountAccess();
+        }
 
         setUser(nextUser);
         setAccessibleBrands(nextAccessibleBrands);
         setCapabilities(nextCapabilities);
 
-        if (!isAuthProfileRouteAllowed(nextUser, router.pathname)) {
+        if (!isAuthProfileRouteAllowed(nextUser, pathname)) {
           keepCheckingForRedirect = true;
-          router.replace(getAuthLandingPath(nextUser));
+          routerRef.current.replace(getAuthLandingPath(nextUser));
           return;
         }
 
         if (requiredBrand && !nextAccessibleBrands.includes(requiredBrand)) {
           keepCheckingForRedirect = true;
-          router.replace(unauthorizedRedirect);
+          routerRef.current.replace(unauthorizedRedirect);
           return;
         }
 
+        const modulePermissionReplacesLegacyCapability = Boolean(
+          nextUser.access && guardedModuleId,
+        );
         if (
           requiredCapability &&
+          !modulePermissionReplacesLegacyCapability &&
           !nextCapabilities.includes(requiredCapability)
         ) {
           keepCheckingForRedirect = true;
-          router.replace(unauthorizedRedirect);
+          routerRef.current.replace(unauthorizedRedirect);
           return;
         }
 
         if (
           requiredAnyCapabilities &&
+          !modulePermissionReplacesLegacyCapability &&
           requiredAnyCapabilities.length > 0 &&
           !requiredAnyCapabilities.some((capability) =>
             nextCapabilities.includes(capability),
           )
         ) {
           keepCheckingForRedirect = true;
-          router.replace(unauthorizedRedirect);
+          routerRef.current.replace(unauthorizedRedirect);
           return;
         }
 
-        const storedBrand = localStorage.getItem("selectedBrand");
+        const storedBrand = readSelectedBrand();
         const nextSelectedBrand = selectAuthenticationBrand(
           nextUser,
-          storedBrand,
+          nextUser.access && requiredBrand ? requiredBrand : storedBrand,
         );
         if (nextSelectedBrand) {
-          localStorage.setItem("selectedBrand", nextSelectedBrand);
+          storeSelectedBrand(nextSelectedBrand);
         } else {
-          localStorage.removeItem("selectedBrand");
+          storeSelectedBrand(null);
         }
         setSelectedBrandState(nextSelectedBrand);
       } catch {
         keepCheckingForRedirect = true;
-        router.replace("/");
+        if (!cancelled) setAuthUnavailable(availabilityKey, true);
         return;
       } finally {
-        if (!keepCheckingForRedirect) {
+        if (!cancelled && !keepCheckingForRedirect) {
           setChecking(false);
         }
       }
     })();
+    return () => {
+      cancelled = true;
+      setAuthUnavailable(availabilityKey, false);
+    };
   }, [
     redirectIfNoBrand,
     requiredBrand,
     requiredCapability,
     requiredAnyCapabilities,
-    router,
+    pathname,
     unauthorizedRedirect,
+    guardedModuleId,
   ]);
 
   return {

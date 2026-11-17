@@ -1,3 +1,4 @@
+import { auditUser, type ActingRequest } from "../services/auth/impersonation";
 import { Router } from "express";
 import { requireAuth } from "../middleware/requireAuth";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
@@ -69,10 +70,12 @@ shopifyChannelsRoutes.use(
       });
       return;
     }
-    res.locals.channelActor = String(auth.user.id);
+    res.locals.channelActor = String(auditUser(req, auth.user).id);
     res.locals.workbookActor = {
-      id: String(auth.user.id),
+      id: String(auditUser(req, auth.user).id),
       name:
+        ((req as ActingRequest).impersonation &&
+          (req as ActingRequest).authActor?.displayName) ||
         auth.user.full_name?.trim() ||
         auth.user.name?.trim() ||
         [auth.user.first_name, auth.user.last_name]
@@ -80,7 +83,7 @@ shopifyChannelsRoutes.use(
           .join(" ")
           .trim() ||
         null,
-      email: auth.user.email || null,
+      email: auditUser(req, auth.user).email || null,
     };
     next();
   },

@@ -90,6 +90,7 @@ export function fetchWeeklySummary(
   weeks = 12,
   asOf?: string,
   storeIds?: number[],
+  signal?: AbortSignal,
 ): Promise<WeeklySummaryResponse> {
   return apiGet<WeeklySummaryResponse>(
     `/api/${brandPath(brand)}/weekly-summary${queryString({
@@ -97,6 +98,7 @@ export function fetchWeeklySummary(
       asOf,
       storeIds: storeIds?.join(","),
     })}`,
+    { signal },
   );
 }
 
@@ -104,12 +106,14 @@ export function fetchWeeklyStores(
   brand: AnalyticsBrand,
   asOf?: string,
   storeIds?: number[],
+  signal?: AbortSignal,
 ): Promise<WeeklyStoresResponse> {
   return apiGet<WeeklyStoresResponse>(
     `/api/${brandPath(brand)}/weekly-stores${queryString({
       asOf,
       storeIds: storeIds?.join(","),
     })}`,
+    { signal },
   );
 }
 
@@ -118,6 +122,7 @@ export function fetchWeeklyChannelMix(
   weeks = 12,
   asOf?: string,
   storeIds?: number[],
+  signal?: AbortSignal,
 ): Promise<WeeklyChannelMixResponse> {
   return apiGet<WeeklyChannelMixResponse>(
     `/api/${brandPath(brand)}/weekly-channel-mix${queryString({
@@ -125,6 +130,7 @@ export function fetchWeeklyChannelMix(
       asOf,
       storeIds: storeIds?.join(","),
     })}`,
+    { signal },
   );
 }
 

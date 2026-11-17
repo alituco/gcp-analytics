@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import React, {
   Fragment,
   useCallback,
@@ -140,17 +141,20 @@ export default function PlumDryRunsDashboard() {
           ? settings.selectedStoreIds
           : undefined;
 
-      const res = await fetch(withBase("/api/rusty/plum/daily-flash-pdf"), {
-        method: "POST",
-        credentials: "include",
-        headers: {
-          "Content-Type": "application/json",
+      const res = await accessFetch(
+        withBase("/api/rusty/plum/daily-flash-pdf"),
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            asOf,
+            storeIds,
+          }),
         },
-        body: JSON.stringify({
-          asOf,
-          storeIds,
-        }),
-      });
+      );
       if (!res.ok) {
         const text = await res.text().catch(() => "");
         throw new Error(text || res.statusText);

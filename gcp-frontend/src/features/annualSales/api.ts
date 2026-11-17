@@ -1,7 +1,8 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 
 async function get<T>(url: string): Promise<T> {
-  const res = await fetch(withBase(url), { credentials: "include" });
+  const res = await accessFetch(withBase(url), { credentials: "include" });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`GET ${url} → ${res.status}: ${text || res.statusText}`);

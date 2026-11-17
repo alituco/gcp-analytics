@@ -1,3 +1,6 @@
+import { auditUser } from "../services/auth/impersonation";
+import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
+import { canReadAccessModule } from "../services/accessV2/readBoundary";
 import type { Request, Response } from "express";
 
 import {
@@ -146,7 +149,10 @@ async function resolveBrandAndStoreScope(
   if (!authz) return null;
 
   const capability = requireCapability(authz, "rusty.plum.admin");
-  if (!capability.ok) {
+  if (
+    !capability.ok &&
+    !canReadAccessModule("cogs-items", resolveBrandKey(req.params.brand) ?? "")
+  ) {
     res.status(capability.status).json({
       error: capability.error,
       detail: capability.detail,
@@ -445,7 +451,7 @@ export async function postCogsAttributionExclusion(
       itemId: parseOptionalString(body.itemId),
       buttonName: String(body.buttonName ?? "").trim(),
       reason: parseOptionalString(body.reason),
-      updatedByUserId: scoped.authz.user.id,
+      updatedByUserId: auditUser(req, scoped.authz.user).id,
     });
 
     return res.status(200).json({ ok: true, exclusion: saved });
@@ -481,7 +487,7 @@ export async function postCogsComboParent(req: Request, res: Response) {
       itemId: parseOptionalString(body.itemId),
       buttonName: String(body.buttonName ?? "").trim(),
       reason: parseOptionalString(body.reason),
-      updatedByUserId: scoped.authz.user.id,
+      updatedByUserId: auditUser(req, scoped.authz.user).id,
     });
 
     return res.status(200).json({ ok: true, comboParent: saved });
@@ -587,7 +593,7 @@ export async function postCogsMappingNote(req: Request, res: Response) {
       buttonName: String(body.buttonName ?? "").trim(),
       note:
         body.note === null || body.note === undefined ? "" : String(body.note),
-      updatedByUserId: scoped.authz.user.id,
+      updatedByUserId: auditUser(req, scoped.authz.user).id,
     });
 
     return res.status(200).json({ ok: true, note: saved });
@@ -661,6 +667,7 @@ export async function getCogsComboItemReceiptExamples(
   req: Request,
   res: Response,
 ) {
+  const canDeliver = createAccessDeliveryGuard(req);
   try {
     const requestedStoreIds = parseStoreIds(req.query.storeIds);
     const scoped = await resolveBrandAndStoreScope(req, res, requestedStoreIds);
@@ -687,6 +694,7 @@ export async function getCogsComboItemReceiptExamples(
       offset: offsetRaw,
     });
 
+    if (!(await canDeliver(res))) return;
     return res.status(200).json({
       brand: result.brandKey,
       sourceSystem: result.sourceSystem,
@@ -709,6 +717,7 @@ export async function getCogsComboItemReceiptExamples(
 }
 
 export async function getCogsReceiptDetails(req: Request, res: Response) {
+  const canDeliver = createAccessDeliveryGuard(req);
   try {
     const storeIdNum = parsePositiveInt(req.query.storeId);
     if (!storeIdNum) {
@@ -743,6 +752,7 @@ export async function getCogsReceiptDetails(req: Request, res: Response) {
       receiptKey,
     });
 
+    if (!(await canDeliver(res))) return;
     return res.status(200).json({
       brand: result.brandKey,
       sourceSystem: result.sourceSystem,
@@ -824,7 +834,7 @@ export async function postCogsLinkItems(req: Request, res: Response) {
       sourceSystemTo: parseOptionalString(body.sourceSystemTo),
       sourceCogsItemId: Number(sourceCogsItemId),
       targetCogsItemId: Number(targetCogsItemId),
-      reviewedByUserId: scoped.authz.user.id,
+      reviewedByUserId: auditUser(req, scoped.authz.user).id,
     });
 
     return res.status(200).json({
@@ -882,7 +892,7 @@ export async function postCogsMapping(req: Request, res: Response) {
       confidence: parseOptionalNumber(body.confidence),
       firstSeenDate: parseOptionalString(body.firstSeenDate),
       lastSeenDate: parseOptionalString(body.lastSeenDate),
-      reviewedByUserId: scoped.authz.user.id,
+      reviewedByUserId: auditUser(req, scoped.authz.user).id,
     });
 
     return res.status(200).json({ ok: true, mapping: saved });
@@ -925,7 +935,7 @@ export async function postCogsCost(req: Request, res: Response) {
       effectiveStart: parseRequiredYmd(body.effectiveStart, "effectiveStart"),
       source: parseOptionalString(body.source),
       notes: parseOptionalString(body.notes),
-      createdByUserId: scoped.authz.user.id,
+      createdByUserId: auditUser(req, scoped.authz.user).id,
     });
 
     return res.status(200).json({ ok: true, cost: saved });
@@ -978,6 +988,7 @@ export async function getCogsStoreDayMetrics(req: Request, res: Response) {
 }
 
 export async function getCogsStoreItemMetrics(req: Request, res: Response) {
+  const canDeliver = createAccessDeliveryGuard(req);
   try {
     const storeIdNum = parsePositiveInt(req.query.storeId);
     if (!storeIdNum) {
@@ -1000,6 +1011,7 @@ export async function getCogsStoreItemMetrics(req: Request, res: Response) {
       storeIdNum,
     });
 
+    if (!(await canDeliver(res))) return;
     return res.status(200).json({
       brand: result.brandKey,
       sourceSystem: result.sourceSystem,
@@ -1121,7 +1133,7 @@ export async function putCogsSalesSyncAdmin(req: Request, res: Response) {
       scheduleTimezone: String(body.scheduleTimezone ?? ""),
       lookbackDays,
       alertRecipients,
-      updatedByUserId: authz.user.id,
+      updatedByUserId: auditUser(req, authz.user).id,
     });
     void refreshCogsSalesSyncScheduler("settings_update");
     return res.status(200).json({ settings });
@@ -1152,8 +1164,8 @@ export async function postCogsSalesSyncRun(req: Request, res: Response) {
       triggerType: body.triggerType === "backfill" ? "backfill" : "manual",
       startDate,
       endDate,
-      requestedByUserId: authz.user.id,
-      requestedByEmail: authz.user.email,
+      requestedByUserId: auditUser(req, authz.user).id,
+      requestedByEmail: auditUser(req, authz.user).email,
     });
     return res.status(202).json({ run });
   } catch (error) {

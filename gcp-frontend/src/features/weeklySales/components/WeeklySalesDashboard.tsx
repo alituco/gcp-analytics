@@ -1,3 +1,4 @@
+import { useAuthenticatedUser } from "@/src/lib/auth/AuthenticatedUserContext";
 import React, { Fragment, useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -43,6 +44,7 @@ import {
 import {
   analyticsBrandLabel,
   fetchAccessibleAnalyticsBrands,
+  accessibleBrandsForModule,
   isAnalyticsBrand,
   type AnalyticsBrand,
 } from "@/src/lib/api/analyticsBrands";
@@ -229,6 +231,9 @@ function applyLastYearSalesQuartiles(stores: Store[]): Store[] {
 }
 
 export default function WeeklySalesDashboard() {
+  const authenticatedUser = useAuthenticatedUser();
+  const [loadedStoresBrand, setLoadedStoresBrand] =
+    useState<AnalyticsBrand | null>(null);
   const [brands, setBrands] = useState<AnalyticsBrand[]>([]);
   const [selectedBrandKey, setSelectedBrandKey] =
     useState<AnalyticsBrand | null>(null);
@@ -245,12 +250,20 @@ export default function WeeklySalesDashboard() {
   const [cateringFees, setCateringFees] = useState<BackendFeeRow[]>([]);
   const [weeklyAsOf, setWeeklyAsOf] = useState<string>("");
   const [loading, setLoading] = useState(true);
-  const [loadingScopedVisuals, setLoadingScopedVisuals] = useState(false);
+  const [loadingScopedVisuals, setLoadingScopedVisuals] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetchAccessibleAnalyticsBrands()
+    const controller = new AbortController();
+    (authenticatedUser
+      ? Promise.resolve(
+          accessibleBrandsForModule(authenticatedUser, "weekly-sales").filter(
+            isAnalyticsBrand,
+          ),
+        )
+      : fetchAccessibleAnalyticsBrands("weekly-sales", controller.signal)
+    )
       .then((accessible) => {
         if (cancelled) return;
         setBrands(accessible);
@@ -267,6 +280,7 @@ export default function WeeklySalesDashboard() {
                 ? "rusty_taco"
                 : (accessible[0] ?? null);
         setSelectedBrandKey(initial);
+        if (initial) setSelectedBrand(initial);
         if (!initial) {
           setBrandError("No supported analytics brand is available.");
           setLoading(false);
@@ -282,25 +296,32 @@ export default function WeeklySalesDashboard() {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, []);
+  }, [authenticatedUser]);
 
   useEffect(() => {
     if (!selectedBrandKey) return;
     let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
         setLoading(true);
+        setLoadingScopedVisuals(true);
+        setLoadedStoresBrand(null);
+        setWeeklyAsOf("");
         setLoadError(null);
         setFilters(initialFilters);
         setLiveStores([]);
         setLiveChartData([]);
         setChannelMixData([]);
         setCateringFees([]);
-        const [storesResp, summaryResp] = await Promise.all([
-          fetchWeeklyStores(selectedBrandKey),
-          fetchWeeklySummary(selectedBrandKey, DEFAULT_WEEKS),
-        ]);
+        const storesResp = await fetchWeeklyStores(
+          selectedBrandKey,
+          undefined,
+          undefined,
+          controller.signal,
+        );
         if (cancelled) return;
 
         // Map backend stores to frontend Store type
@@ -336,9 +357,10 @@ export default function WeeklySalesDashboard() {
           };
         });
         setLiveStores(applyLastYearSalesQuartiles(mapped));
-        setLiveChartData(summaryResp.weeklyData.map(mapWeeklyPoint));
-        setWeeklyAsOf(summaryResp.asOf ?? "");
+        setWeeklyAsOf(storesResp.weekEnd);
+        setLoadedStoresBrand(selectedBrandKey);
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error("[WeeklySales] Failed to load:", err);
         if (!cancelled) {
           setLoadError(
@@ -351,6 +373,7 @@ export default function WeeklySalesDashboard() {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [selectedBrandKey]);
 
@@ -493,7 +516,13 @@ export default function WeeklySalesDashboard() {
   );
 
   useEffect(() => {
-    if (loading || !weeklyAsOf || !selectedBrandKey) return;
+    if (
+      loading ||
+      !weeklyAsOf ||
+      !selectedBrandKey ||
+      loadedStoresBrand !== selectedBrandKey
+    )
+      return;
 
     if (filteredStoreIds.length === 0) {
       setLiveChartData([]);
@@ -503,15 +532,23 @@ export default function WeeklySalesDashboard() {
     }
 
     let cancelled = false;
+    const controller = new AbortController();
     setLoadingScopedVisuals(true);
 
     Promise.all([
-      fetchWeeklySummary(selectedBrandKey, weeks, weeklyAsOf, filteredStoreIds),
+      fetchWeeklySummary(
+        selectedBrandKey,
+        weeks,
+        weeklyAsOf,
+        filteredStoreIds,
+        controller.signal,
+      ),
       fetchWeeklyChannelMix(
         selectedBrandKey,
         weeks,
         weeklyAsOf,
         filteredStoreIds,
+        controller.signal,
       ),
     ])
       .then(([summaryResp, channelResp]) => {
@@ -531,8 +568,16 @@ export default function WeeklySalesDashboard() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [filteredStoreIds, loading, selectedBrandKey, weeklyAsOf, weeks]);
+  }, [
+    filteredStoreIds,
+    loading,
+    selectedBrandKey,
+    loadedStoresBrand,
+    weeklyAsOf,
+    weeks,
+  ]);
 
   // Use live chart data from the summary endpoint scoped to the current filters
   const chartData = liveChartData;
@@ -559,7 +604,12 @@ export default function WeeklySalesDashboard() {
 
   // Keep fee composition scoped to the current weekly filters
   useEffect(() => {
-    if (!weeklyAsOf || selectedBrandKey !== "rusty_taco") {
+    if (
+      loading ||
+      loadedStoresBrand !== selectedBrandKey ||
+      !weeklyAsOf ||
+      selectedBrandKey !== "rusty_taco"
+    ) {
       setCateringFees([]);
       return;
     }
@@ -568,13 +618,28 @@ export default function WeeklySalesDashboard() {
       return;
     }
 
-    fetchCateringFees({ storeIds: filteredStoreIds, asOf: weeklyAsOf })
-      .then((f) => setCateringFees(f))
+    const controller = new AbortController();
+    fetchCateringFees({
+      storeIds: filteredStoreIds,
+      asOf: weeklyAsOf,
+      signal: controller.signal,
+    })
+      .then((f) => {
+        if (!controller.signal.aborted) setCateringFees(f);
+      })
       .catch((err) => {
+        if (controller.signal.aborted) return;
         console.error("[WeeklySales] catering fees:", err);
         setCateringFees([]);
       });
-  }, [filteredStoreIds, selectedBrandKey, weeklyAsOf]);
+    return () => controller.abort();
+  }, [
+    filteredStoreIds,
+    loading,
+    selectedBrandKey,
+    loadedStoresBrand,
+    weeklyAsOf,
+  ]);
 
   // Format currency for display
   const formatCurrency = (value: number) => {
@@ -615,6 +680,7 @@ export default function WeeklySalesDashboard() {
             value={selectedBrandKey ?? ""}
             onChange={(event) => {
               const next = event.target.value as AnalyticsBrand;
+              if (!brands.includes(next)) return;
               setSelectedBrandKey(next);
               setSelectedBrand(next);
             }}

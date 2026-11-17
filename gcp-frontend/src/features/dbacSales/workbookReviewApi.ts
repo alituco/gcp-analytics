@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import type { BusinessChannel } from "./types";
 
 export type WorkbookReviewMode = "include" | "exclude" | "reopen";
@@ -92,7 +93,7 @@ export async function getWorkbookOrderReview(
   orderId: string,
   signal: AbortSignal,
 ): Promise<WorkbookOrderReviewData> {
-  const response = await fetch(
+  const response = await accessFetch(
     `/api/dbac/channels/workbook-review?${new URLSearchParams({ orderId })}`,
     { credentials: "include", signal },
   );
@@ -118,7 +119,7 @@ export async function saveWorkbookOrderReview(
   mode: WorkbookReviewMode,
   reason: string,
 ): Promise<{ saved: true; orderId: string }> {
-  const response = await fetch("/api/dbac/channels/workbook-review", {
+  const response = await accessFetch("/api/dbac/channels/workbook-review", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },

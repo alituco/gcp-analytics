@@ -107,6 +107,10 @@ export type UnclassifiedItem = {
 };
 
 export type HotColdAnalysisResponse = {
+  accessCoverage?: {
+    policy: "complete_store_weeks";
+    partialWeeksWithheld: boolean;
+  };
   generatedAt: string | null;
   sourceThrough: string | null;
   latestCompletedWeek: string | null;

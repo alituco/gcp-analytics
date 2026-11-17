@@ -1,0 +1,658 @@
+.team,
+.drawer,
+.inviteModal,
+.page,
+.editor {
+  --team-bg: #0a0e12;
+  --team-panel: #121920;
+  --team-text: #e9eff7;
+  --team-muted: #8b9caf;
+  --team-line: rgba(255, 255, 255, 0.08);
+  --team-line-strong: rgba(255, 255, 255, 0.14);
+  --team-green: #00dc5a;
+  color: var(--team-text);
+  font-size: 14px;
+}
+.page {
+  padding: 32px 28px 56px;
+  width: 100%;
+  min-width: 0;
+  max-width: 1480px;
+  margin: 0 auto;
+}
+.team {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+  width: 100%;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.heading h1 {
+  color: var(--team-text);
+  font-size: 27px;
+  font-weight: 650;
+  line-height: 1.3;
+  margin: 10px 0 4px;
+  letter-spacing: -0.7px;
+}
+.heading p {
+  color: var(--team-muted);
+  margin: 0;
+  font-size: 13px;
+}
+.franchiseeControl {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.franchiseeControl select {
+  max-width: min(420px, 65vw);
+}
+.franchiseeLabel {
+  color: var(--team-muted);
+  font-size: 13px;
+}
+.refresh {
+  border: 0;
+  color: var(--team-muted);
+  padding: 4px;
+  background: transparent;
+  font-size: 12px;
+}
+.primaryButton,
+.ghostButton,
+.removeButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 10px;
+  border: 1px solid var(--team-line-strong);
+  padding: 9px 14px;
+  line-height: 1.3;
+  font-weight: 550;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.primaryButton {
+  background: var(--team-green);
+  color: #041b0d;
+  border-color: var(--team-green);
+}
+.primaryButton:hover {
+  background: #23e773;
+}
+.ghostButton,
+.removeButton {
+  background: transparent;
+  border-color: transparent;
+  color: var(--team-muted);
+}
+.ghostButton:hover,
+.removeButton:hover,
+.refresh:hover {
+  color: var(--team-text);
+  background: rgba(255, 255, 255, 0.04);
+}
+.removeButton {
+  padding: 7px 8px;
+  font-size: 12px;
+}
+.removeButton:hover {
+  color: #ff9696;
+}
+.primaryButton:disabled,
+.ghostButton:disabled,
+.refresh:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.tableWrap {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--team-line);
+  border-radius: 16px;
+  overflow-x: auto;
+  background: #0d1217;
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  text-align: left;
+}
+.table th {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--team-muted);
+  background: rgba(255, 255, 255, 0.015);
+  border-bottom: 1px solid var(--team-line);
+  padding: 13px 18px;
+  white-space: nowrap;
+}
+.table td {
+  border-bottom: 1px solid var(--team-line);
+  padding: 16px 18px;
+  vertical-align: middle;
+  font-size: 13px;
+}
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.018);
+}
+.table th:first-child {
+  width: 34%;
+}
+.table th:nth-child(2) {
+  width: 135px;
+}
+.table th:nth-child(3) {
+  width: 40%;
+}
+.table .rowActions {
+  text-align: right;
+  white-space: nowrap;
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 210px;
+}
+.person strong {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--team-text);
+  display: block;
+  overflow-wrap: anywhere;
+}
+.person small {
+  display: block;
+  color: var(--team-muted);
+  margin-top: 3px;
+  font-size: 11.5px;
+}
+.avatar {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: #112b37;
+  background: #6ac6e7;
+}
+.pendingAvatar {
+  border-radius: 9px;
+  color: #ffbf5c;
+  background: rgba(255, 179, 64, 0.1);
+  font-size: 17px;
+}
+.person small.invited {
+  color: #ffbf5c;
+}
+.you {
+  color: var(--team-muted);
+  font-weight: 400;
+}
+.roleSelect,
+.input {
+  border: 1px solid var(--team-line-strong);
+  border-radius: 8px;
+  background: #121920;
+  color: var(--team-text);
+  padding: 9px 10px;
+  font: inherit;
+}
+.roleSelect {
+  font-size: 12px;
+  padding: 6px 28px 6px 10px;
+  width: auto;
+  max-width: 200px;
+}
+.roleSelect option,
+.input option {
+  background: var(--team-panel);
+  color: var(--team-text);
+}
+.pill {
+  display: inline-block;
+  border: 1px solid var(--team-line);
+  border-radius: 6px;
+  color: var(--team-muted);
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.scopeButton {
+  display: block;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--team-text);
+  padding: 6px 8px;
+  margin: -6px -8px;
+  border-radius: 8px;
+  width: calc(100% + 16px);
+  line-height: 1.6;
+  font: inherit;
+  font-size: 12px;
+  min-width: 190px;
+}
+.scopeButton:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.scopeText {
+  color: var(--team-text);
+  min-width: 150px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.scopeButton small,
+.scopeText small {
+  color: var(--team-muted);
+  display: block;
+  font-size: 11.5px;
+  margin-top: 3px;
+}
+.inactiveRow .person {
+  opacity: 0.65;
+}
+.empty {
+  color: var(--team-muted);
+  text-align: center;
+  padding: 36px !important;
+}
+.roleGuide {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.roleGuide > div {
+  padding: 14px 16px;
+  border: 1px solid var(--team-line);
+  border-radius: 14px;
+}
+.roleGuide strong {
+  color: var(--team-text);
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.roleGuide p {
+  color: var(--team-muted);
+  margin: 0;
+  line-height: 1.5;
+  font-size: 12px;
+}
+.history {
+  color: var(--team-muted);
+  font-size: 12px;
+}
+.history summary {
+  cursor: pointer;
+  padding: 4px 0 12px;
+}
+.drawer {
+  --bs-offcanvas-width: 490px;
+  background: var(--team-panel) !important;
+  border-left: 1px solid var(--team-line-strong) !important;
+}
+.drawer :global(.offcanvas-header) {
+  border-bottom: 1px solid var(--team-line);
+  padding: 22px;
+}
+.drawer :global(.offcanvas-title) {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--team-text);
+}
+.drawer :global(.btn-close),
+.inviteModal :global(.btn-close) {
+  filter: invert(1) grayscale(100%) brightness(200%);
+}
+.drawerBody {
+  padding: 0 !important;
+  display: flex;
+  flex-direction: column;
+}
+.editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 100%;
+}
+.editorBody {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  flex: 1;
+}
+.summary {
+  background: rgba(0, 220, 90, 0.045);
+  border: 1px solid rgba(0, 220, 90, 0.14);
+  color: var(--team-text);
+  padding: 13px 15px;
+  border-radius: 11px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.summary span {
+  display: block;
+  color: var(--team-muted);
+}
+.summary strong {
+  font-weight: 550;
+}
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.fieldset legend {
+  float: none;
+  width: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--team-text);
+  margin: 0 0 9px;
+}
+.roleChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 8px;
+}
+.roleChoice {
+  border: 1px solid var(--team-line-strong);
+  background: transparent;
+  border-radius: 11px;
+  padding: 12px;
+  color: var(--team-text);
+  text-align: left;
+}
+.roleChoice strong {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 5px;
+  font-weight: 550;
+}
+.roleChoice span {
+  display: block;
+  font-size: 11px;
+  color: var(--team-muted);
+  line-height: 1.5;
+}
+.roleChoice.selected,
+.chip.selected {
+  border-color: rgba(0, 220, 90, 0.5);
+  background: rgba(0, 220, 90, 0.06);
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 12px;
+  padding: 8px 0;
+}
+.toggle input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 18px;
+  border: 1px solid #4b5966;
+  border-radius: 20px;
+  background: #18212b;
+  position: relative;
+  cursor: pointer;
+}
+.toggle input::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: #8b9caf;
+  border-radius: 50%;
+  top: 2px;
+  left: 2px;
+  transition: transform 0.15s;
+}
+.toggle input:checked {
+  background: var(--team-green);
+  border-color: var(--team-green);
+}
+.toggle input:checked::after {
+  background: #fff;
+  transform: translateX(12px);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 9px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.chip {
+  border: 1px solid var(--team-line-strong);
+  border-radius: 8px;
+  padding: 7px 10px;
+  background: transparent;
+  color: var(--team-text);
+  font-size: 11.5px;
+  text-align: left;
+}
+.chip span {
+  display: block;
+  color: var(--team-muted);
+  font-size: 10px;
+  margin-top: 2px;
+}
+.scopeNote,
+.muted {
+  color: var(--team-muted);
+  font-size: 11.5px;
+  line-height: 1.55;
+  margin: 0;
+}
+.statusDetails {
+  border-top: 1px solid var(--team-line);
+  padding-top: 16px;
+}
+.statusDetails summary {
+  color: var(--team-muted);
+  cursor: pointer;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.statusDetails .scopeNote {
+  margin-top: 10px;
+}
+.editorFooter {
+  position: sticky;
+  bottom: 0;
+  padding: 18px 22px;
+  border-top: 1px solid var(--team-line);
+  background: var(--team-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.reason {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  margin: 0;
+  width: 100%;
+}
+.reason span {
+  color: var(--team-muted);
+}
+.input {
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  background: #0e141a;
+}
+.input::placeholder {
+  color: #627488;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inviteModal {
+  border: 1px solid var(--team-line-strong) !important;
+  border-radius: 18px !important;
+  background: var(--team-panel) !important;
+}
+.inviteModal :global(.modal-header) {
+  padding: 22px;
+  border-bottom: 1px solid var(--team-line);
+}
+.inviteModal :global(.modal-title) {
+  color: var(--team-text);
+  font-size: 19px;
+  font-weight: 600;
+}
+.inviteModal :global(.modal-header) p {
+  color: var(--team-muted);
+  font-size: 12px;
+  margin: 5px 0 0;
+}
+.inviteModal :global(.modal-body) {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 22px;
+}
+.invitationBody {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 22px;
+}
+.inviteFooter {
+  border-top: 1px solid var(--team-line) !important;
+  padding: 18px 22px !important;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 12px;
+}
+.inviteFooter > * {
+  margin: 0 !important;
+}
+.methodToggle {
+  display: flex;
+  gap: 4px;
+  background: #0a1016;
+  border: 1px solid var(--team-line);
+  border-radius: 9px;
+  padding: 4px;
+}
+.methodToggle button {
+  flex: 1;
+  background: transparent;
+  color: var(--team-muted);
+  border: 0;
+  border-radius: 6px;
+  padding: 7px;
+  font-size: 12px;
+}
+.methodToggle .methodActive {
+  color: var(--team-text);
+  background: #202a35;
+}
+.inviteFranchisee {
+  font-size: 12px;
+  color: var(--team-muted);
+  margin: -6px 0 0;
+}
+.notice {
+  background: rgba(255, 179, 64, 0.07);
+  border: 1px solid rgba(255, 179, 64, 0.2);
+  color: #ffbf5c;
+  padding: 13px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.srOnly {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.team button:focus-visible,
+.drawer button:focus-visible,
+.inviteModal button:focus-visible,
+.team select:focus-visible,
+.drawer input:focus-visible,
+.inviteModal input:focus-visible,
+.input:focus-visible {
+  outline: 2px solid #00dc5a !important;
+  outline-offset: 3px;
+}
+@media (max-width: 800px) {
+  .page {
+    padding: 24px 16px 40px;
+  }
+  .roleGuide {
+    grid-template-columns: 1fr;
+  }
+  .heading h1 {
+    font-size: 24px;
+  }
+  .table td,
+  .table th {
+    padding: 14px 12px;
+  }
+  .heading {
+    align-items: flex-start;
+  }
+}
+@media (max-width: 420px) {
+  .roleChoices {
+    grid-template-columns: 1fr;
+  }
+  .drawer {
+    --bs-offcanvas-width: 100%;
+  }
+  .editorBody {
+    padding: 18px;
+  }
+}

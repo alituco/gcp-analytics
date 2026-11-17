@@ -4,9 +4,11 @@ import { loadEnvironment } from "./loadEnvironment";
 
 loadEnvironment();
 
-function stagingPoolConfig(): PoolConfig {
+export function stagingPoolConfig(
+  settings: NodeJS.ProcessEnv = process.env,
+): PoolConfig {
   const required = (name: string): string => {
-    const value = String(process.env[name] ?? "").trim();
+    const value = String(settings[name] ?? "").trim();
     if (!value)
       throw new Error(`Missing required staging database setting ${name}`);
     return value;
@@ -17,8 +19,8 @@ function stagingPoolConfig(): PoolConfig {
     database: required("PGDATABASE"),
     user: required("PGUSER"),
     password: required("PGPASSWORD"),
-    port: Number.parseInt(process.env.PGPORT ?? "5432", 10),
-    ssl: { rejectUnauthorized: false },
+    port: Number.parseInt(settings.PGPORT ?? "5432", 10),
+    ssl: { rejectUnauthorized: settings.PGSSLMODE === "verify-full" },
     max: 5,
   };
 }

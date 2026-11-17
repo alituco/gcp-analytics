@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { pool } from "../config/db";
+import { getAccessScope } from "../services/accessV2/runtime";
 
 export type DbStore = {
   id: number;
@@ -67,8 +68,24 @@ export async function getUserAccessibleStores(
   franchiseeId: number,
   brandKey: string,
   includeInactive = false,
+  db: Queryable = pool,
 ): Promise<DbStore[]> {
-  const { rows } = await pool.query(
+  const v2 = getAccessScope(brandKey);
+  if (v2) {
+    const ids = [...new Set(v2.windows.map((window) => window.storeId))];
+    if (!ids.length) return [];
+    const { rows } = await db.query<DbStore>(
+      `SELECT s.id,s.store_key,s.brand_key,s.display_name,s.owner_franchisee_id,
+              f.name AS franchisee_name,s.is_active,s.comp,COALESCE(p.tags,ARRAY[]::text[]) AS tags
+       FROM public.stores s LEFT JOIN public.franchisees f ON f.id=s.owner_franchisee_id
+       LEFT JOIN public.store_site_profile p ON p.store_id=s.id
+       WHERE s.brand_key=$1 AND s.id=ANY($2::bigint[]) AND ($3::boolean OR s.is_active)
+       ORDER BY s.display_name`,
+      [brandKey, ids, includeInactive],
+    );
+    return rows;
+  }
+  const { rows } = await db.query(
     `
     SELECT
       base.id,
@@ -157,6 +174,12 @@ export type DbBrandStoreMetadata = {
 export async function getBrandStoreDisplayNames(
   brandKey: string,
 ): Promise<DbBrandStoreDisplayName[]> {
+  const scope = getAccessScope(brandKey);
+  if (scope)
+    return (await getUserAccessibleStores(0, brandKey, true)).map((s) => ({
+      store_key: s.store_key,
+      display_name: s.display_name,
+    }));
   const { rows } = await pool.query<DbBrandStoreDisplayName>(
     `
     SELECT store_key, display_name
@@ -172,6 +195,15 @@ export async function getBrandStoreDisplayNames(
 export async function getBrandStoreMetadata(
   brandKey: string,
 ): Promise<DbBrandStoreMetadata[]> {
+  const scope = getAccessScope(brandKey);
+  if (scope)
+    return (await getUserAccessibleStores(0, brandKey, true)).map((s) => ({
+      store_key: s.store_key,
+      display_name: s.display_name,
+      owner_franchisee_id: s.owner_franchisee_id,
+      franchisee_name: s.franchisee_name ?? null,
+      comp: s.comp,
+    }));
   const { rows } = await pool.query<DbBrandStoreMetadata>(
     `
     SELECT

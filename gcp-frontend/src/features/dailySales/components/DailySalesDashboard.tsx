@@ -1,3 +1,4 @@
+import { useAuthenticatedUser } from "@/src/lib/auth/AuthenticatedUserContext";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import Flatpickr from "react-flatpickr";
@@ -12,7 +13,6 @@ import {
   Form,
 } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
-import { withBase } from "@/src/lib/api/client";
 
 import KPICard from "./KPICard";
 import TimeHorizonGrid from "./TimeHorizonGrid";
@@ -44,7 +44,12 @@ import {
   getSelectedBrand,
   setSelectedBrand,
 } from "../../../lib/auth/brandSelection";
-import type { AnalyticsBrand } from "../../../lib/api/analyticsBrands";
+import {
+  fetchAccessibleAnalyticsBrands,
+  accessibleBrandsForModule,
+  isAnalyticsBrand,
+  type AnalyticsBrand,
+} from "../../../lib/api/analyticsBrands";
 import {
   isDailySalesRequestReady,
   resolveDailySalesBrand,
@@ -244,6 +249,7 @@ function aggregateRustySegments(rows: SegmentRow[]): SegmentRow[] {
 }
 
 export default function DailySalesDashboard() {
+  const authenticatedUser = useAuthenticatedUser();
   const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
   const [kpiTimeRange, setKpiTimeRange] = useState("1D");
   const [chartTimeRange, setChartTimeRange] = useState("1W");
@@ -269,18 +275,18 @@ export default function DailySalesDashboard() {
 
   // ── Live data state (KPIs + Purchase Activity) ──────────────────────────
   const [liveKpis, setLiveKpis] = useState<KPIMetric[]>([]);
-  const [loadingKpis, setLoadingKpis] = useState(false);
+  const [loadingKpis, setLoadingKpis] = useState(true);
   const [kpiError, setKpiError] = useState<string | null>(null);
 
   const [liveTrend, setLiveTrend] = useState<DailyDataPoint[]>([]);
-  const [loadingTrend, setLoadingTrend] = useState(false);
+  const [loadingTrend, setLoadingTrend] = useState(true);
   const [trendError, setTrendError] = useState<string | null>(null);
 
   // ── Live data state (remaining widgets) ─────────────────────────────────
   const [liveTimeHorizons, setLiveTimeHorizons] = useState<TimeHorizonData[]>(
     [],
   );
-  const [loadingTimeHorizons, setLoadingTimeHorizons] = useState(false);
+  const [loadingTimeHorizons, setLoadingTimeHorizons] = useState(true);
   const [timeHorizonsError, setTimeHorizonsError] = useState<string | null>(
     null,
   );
@@ -291,19 +297,19 @@ export default function DailySalesDashboard() {
   const [liveBottomPerformers, setLiveBottomPerformers] = useState<
     StorePerformance[]
   >([]);
-  const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(true);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
   const [liveSalesChannels, setLiveSalesChannels] = useState<
     SalesChannelDatum[]
   >([]);
-  const [loadingSalesChannels, setLoadingSalesChannels] = useState(false);
+  const [loadingSalesChannels, setLoadingSalesChannels] = useState(true);
   const [salesChannelsError, setSalesChannelsError] = useState<string | null>(
     null,
   );
 
   const [liveSegments, setLiveSegments] = useState<SegmentRow[]>([]);
-  const [loadingSegments, setLoadingSegments] = useState(false);
+  const [loadingSegments, setLoadingSegments] = useState(true);
   const [segmentsError, setSegmentsError] = useState<string | null>(null);
 
   const [liveDaypartSales, setLiveDaypartSales] = useState<DaypartSalesDatum[]>(
@@ -311,7 +317,7 @@ export default function DailySalesDashboard() {
   );
   const [liveDaypartCoverage, setLiveDaypartCoverage] =
     useState<DaypartCoverage>();
-  const [loadingDaypartSales, setLoadingDaypartSales] = useState(false);
+  const [loadingDaypartSales, setLoadingDaypartSales] = useState(true);
   const [daypartSalesError, setDaypartSalesError] = useState<string | null>(
     null,
   );
@@ -484,23 +490,20 @@ export default function DailySalesDashboard() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     (async () => {
       try {
         setLoadingBrands(true);
-        const res = await fetch(withBase("/api/auth/brands"), {
-          credentials: "include",
-        });
-        if (!res.ok)
-          throw new Error(`Failed to fetch brands: ${res.statusText}`);
-        const data = await res.json();
-        const rawBrands: unknown[] = Array.isArray(data?.brands)
-          ? data.brands
-          : [];
-        const preferred = resolveDailySalesBrand(rawBrands, getSelectedBrand());
-        const brands = rawBrands.filter(
-          (brand): brand is AnalyticsBrand =>
-            brand === "rusty_taco" || brand === "dunn_brothers",
-        );
+        const brands = authenticatedUser
+          ? accessibleBrandsForModule(authenticatedUser, "daily-sales").filter(
+              isAnalyticsBrand,
+            )
+          : await fetchAccessibleAnalyticsBrands(
+              "daily-sales",
+              controller.signal,
+            );
+        if (controller.signal.aborted) return;
+        const preferred = resolveDailySalesBrand(brands, getSelectedBrand());
         setAccessibleBrands(brands);
         setSelectedBrandFilter(preferred);
 
@@ -508,13 +511,15 @@ export default function DailySalesDashboard() {
           setSelectedBrand(preferred);
         }
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error("Failed to load accessible brands:", err);
         setAccessibleBrands([]);
       } finally {
-        setLoadingBrands(false);
+        if (!controller.signal.aborted) setLoadingBrands(false);
       }
     })();
-  }, []);
+    return () => controller.abort();
+  }, [authenticatedUser]);
 
   // ── Load stores whenever brand selection changes ────────────────────────
   useEffect(() => {
@@ -536,12 +541,15 @@ export default function DailySalesDashboard() {
     }
 
     let cancelled = false;
+    const controller = new AbortController();
     const targetBrand = selectedBrandFilter;
     (async () => {
       try {
         setLoadingStores(true);
         setLoadedStoresBrand(null);
         const storesList = await fetchStores(targetBrand, {
+          accessModule: "daily-sales",
+          signal: controller.signal,
           rustyPlumChecklistOnly: targetBrand === "rusty_taco",
         });
         if (cancelled) return;
@@ -562,6 +570,7 @@ export default function DailySalesDashboard() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [accessibleBrands, loadingBrands, selectedBrandFilter]);
 
@@ -599,17 +608,20 @@ export default function DailySalesDashboard() {
     // Wait until we know the user's accessible stores before querying
     if (!dataRequestsReady) return;
     let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
         setLoadingKpis(true);
         setKpiError(null);
         const resp = isDunn
           ? await fetchDunnKpis({
+              signal: controller.signal,
               asOf,
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
             })
           : await fetchRustyKpis({
+              signal: controller.signal,
               asOf,
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
@@ -621,6 +633,7 @@ export default function DailySalesDashboard() {
             });
         if (!cancelled) setLiveKpis(resp.kpis);
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         console.error("[KPI fetch]", err);
         if (!cancelled) setKpiError(err.message ?? "Failed to load KPIs");
       } finally {
@@ -629,6 +642,7 @@ export default function DailySalesDashboard() {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [
     asOf,
@@ -647,17 +661,20 @@ export default function DailySalesDashboard() {
     // Wait until we know the user's accessible stores before querying
     if (!dataRequestsReady) return;
     let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
         setLoadingTrend(true);
         setTrendError(null);
         const resp = isDunn
           ? await fetchDunnDailyTrend({
+              signal: controller.signal,
               asOf,
               range: chartTimeRange,
               storeIds: selectedStoreIds,
             })
           : await fetchRustyDailyTrend({
+              signal: controller.signal,
               asOf,
               range: chartTimeRange,
               storeIds: selectedStoreIds,
@@ -665,6 +682,7 @@ export default function DailySalesDashboard() {
             });
         if (!cancelled) setLiveTrend(resp.dailyTrend);
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         console.error("[Trend fetch]", err);
         if (!cancelled) setTrendError(err.message ?? "Failed to load trend");
       } finally {
@@ -673,6 +691,7 @@ export default function DailySalesDashboard() {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [
     asOf,
@@ -694,22 +713,26 @@ export default function DailySalesDashboard() {
   useEffect(() => {
     if (!dataRequestsReady) return;
     let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
         setLoadingTimeHorizons(true);
         setTimeHorizonsError(null);
         const resp = isDunn
           ? await fetchDunnTimeHorizons({
+              signal: controller.signal,
               asOf,
               storeIds: selectedStoreIds,
             })
           : await fetchRustyTimeHorizons({
+              signal: controller.signal,
               asOf,
               storeIds: selectedStoreIds,
               systemScope: rustySystemScope,
             });
         if (!cancelled) setLiveTimeHorizons(resp.timeHorizons);
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         console.error("[TimeHorizons fetch]", err);
         if (!cancelled)
           setTimeHorizonsError(err.message ?? "Failed to load time horizons");
@@ -719,6 +742,7 @@ export default function DailySalesDashboard() {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [asOf, selectedStoreIds, rustySystemScope, dataRequestsReady, isDunn]);
 
@@ -726,17 +750,20 @@ export default function DailySalesDashboard() {
   useEffect(() => {
     if (!dataRequestsReady) return;
     let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
         setLoadingLeaderboard(true);
         setLeaderboardError(null);
         const resp = isDunn
           ? await fetchDunnLeaderboard({
+              signal: controller.signal,
               asOf,
               range: leaderboardTimeRange,
               storeIds: selectedStoreIds,
             })
           : await fetchRustyLeaderboard({
+              signal: controller.signal,
               asOf,
               range: leaderboardTimeRange,
               storeIds: selectedStoreIds,
@@ -746,6 +773,7 @@ export default function DailySalesDashboard() {
           setLiveBottomPerformers(resp.bottomPerformers);
         }
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         console.error("[Leaderboard fetch]", err);
         if (!cancelled)
           setLeaderboardError(err.message ?? "Failed to load leaderboard");
@@ -755,6 +783,7 @@ export default function DailySalesDashboard() {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [asOf, leaderboardTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
 
@@ -762,16 +791,19 @@ export default function DailySalesDashboard() {
   useEffect(() => {
     if (!dataRequestsReady) return;
     let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
         setLoadingSalesChannels(true);
         setSalesChannelsError(null);
         const resp = isDunn
           ? await fetchDunnSalesChannels({
+              signal: controller.signal,
               asOf,
               storeIds: selectedStoreIds,
             })
           : await fetchRustySalesChannels({
+              signal: controller.signal,
               asOf,
               storeIds: selectedStoreIds,
             });
@@ -783,6 +815,7 @@ export default function DailySalesDashboard() {
           );
         }
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         console.error("[SalesChannels fetch]", err);
         if (!cancelled)
           setSalesChannelsError(err.message ?? "Failed to load sales channels");
@@ -792,6 +825,7 @@ export default function DailySalesDashboard() {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [asOf, selectedStoreIds, dataRequestsReady, isDunn]);
 
@@ -799,17 +833,20 @@ export default function DailySalesDashboard() {
   useEffect(() => {
     if (!dataRequestsReady) return;
     let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
         setLoadingSegments(true);
         setSegmentsError(null);
         const resp = isDunn
           ? await fetchDunnSegments({
+              signal: controller.signal,
               asOf,
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
             })
           : await fetchRustySegments({
+              signal: controller.signal,
               asOf,
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
@@ -820,6 +857,7 @@ export default function DailySalesDashboard() {
           );
         }
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         console.error("[Segments fetch]", err);
         if (!cancelled)
           setSegmentsError(err.message ?? "Failed to load segments");
@@ -829,6 +867,7 @@ export default function DailySalesDashboard() {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [asOf, kpiTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
 
@@ -836,6 +875,7 @@ export default function DailySalesDashboard() {
   useEffect(() => {
     if (!dataRequestsReady) return;
     let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
         setLoadingDaypartSales(true);
@@ -843,11 +883,13 @@ export default function DailySalesDashboard() {
         setLiveDaypartCoverage(undefined);
         const resp = isDunn
           ? await fetchDunnDaypartSales({
+              signal: controller.signal,
               asOf,
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
             })
           : await fetchRustyDaypartSales({
+              signal: controller.signal,
               asOf,
               range: kpiTimeRange,
               storeIds: selectedStoreIds,
@@ -857,6 +899,7 @@ export default function DailySalesDashboard() {
           setLiveDaypartCoverage(resp.daypartCoverage);
         }
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         console.error("[DaypartSales fetch]", err);
         if (!cancelled) {
           setDaypartSalesError(err.message ?? "Failed to load daypart sales");
@@ -868,6 +911,7 @@ export default function DailySalesDashboard() {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [asOf, kpiTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
 
@@ -926,6 +970,7 @@ export default function DailySalesDashboard() {
                 value={selectedBrandFilter ?? ""}
                 onChange={(e) => {
                   const nextBrand = e.target.value as AnalyticsBrand;
+                  if (!accessibleBrands.includes(nextBrand)) return;
                   setLoadingStores(true);
                   setLoadedStoresBrand(null);
                   setSelectedBrandFilter(nextBrand);
@@ -1035,7 +1080,7 @@ export default function DailySalesDashboard() {
           <i className="ri-error-warning-line me-2"></i>
           Failed to load KPIs: {kpiError}
         </div>
-      ) : loadingKpis ? (
+      ) : loadingKpis || !dataRequestsReady ? (
         <Row className="mb-4">
           {[0, 1, 2, 3].map((i) => (
             <Col key={i} xs={6} lg={6} xl={3} className="mb-3 mb-xl-0">
@@ -1075,7 +1120,7 @@ export default function DailySalesDashboard() {
                     </div>
                   </Card.Body>
                 </Card>
-              ) : loadingTrend ? (
+              ) : loadingTrend || !dataRequestsReady ? (
                 <Card className="custom-card">
                   <Card.Header className="d-flex justify-content-between align-items-center">
                     <Card.Title className="mb-0">Purchase Activity</Card.Title>
@@ -1102,7 +1147,7 @@ export default function DailySalesDashboard() {
                   <i className="ri-error-warning-line me-2"></i>
                   Failed to load leaderboard: {leaderboardError}
                 </div>
-              ) : loadingLeaderboard ? (
+              ) : loadingLeaderboard || !dataRequestsReady ? (
                 <Card className="custom-card">
                   <Card.Body style={{ height: 200 }}>
                     <div className="daily-sales-skeleton daily-sales-skeleton--leaderboard-row mb-2" />
@@ -1137,7 +1182,7 @@ export default function DailySalesDashboard() {
                 <DaypartSalesCard
                   data={liveDaypartSales}
                   coverage={liveDaypartCoverage}
-                  loading={loadingDaypartSales}
+                  loading={loadingDaypartSales || !dataRequestsReady}
                 />
               )}
             </Col>
@@ -1151,7 +1196,7 @@ export default function DailySalesDashboard() {
                   <i className="ri-error-warning-line me-2"></i>
                   Failed to load segments: {segmentsError}
                 </div>
-              ) : loadingSegments ? (
+              ) : loadingSegments || !dataRequestsReady ? (
                 <Card className="custom-card">
                   <Card.Body style={{ height: 150 }}>
                     <div className="daily-sales-skeleton daily-sales-skeleton--table-row mb-2" />
@@ -1188,7 +1233,7 @@ export default function DailySalesDashboard() {
                   </div>
                 </Card.Body>
               </Card>
-            ) : loadingTimeHorizons ? (
+            ) : loadingTimeHorizons || !dataRequestsReady ? (
               <Card className="custom-card">
                 <Card.Header>
                   <Card.Title className="mb-0">
@@ -1216,7 +1261,7 @@ export default function DailySalesDashboard() {
                   </div>
                 </Card.Body>
               </Card>
-            ) : loadingSalesChannels ? (
+            ) : loadingSalesChannels || !dataRequestsReady ? (
               <Card className="custom-card">
                 <Card.Header>
                   <Card.Title className="mb-0">Rev Center Sales Mix</Card.Title>

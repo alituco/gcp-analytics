@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 
 import type {
@@ -49,7 +50,7 @@ async function requestJson<T>(
   method: "GET" | "POST" | "PUT" = "GET",
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     method,
     credentials: "include",
     headers:

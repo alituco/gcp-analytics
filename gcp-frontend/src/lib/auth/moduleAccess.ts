@@ -8,6 +8,7 @@ import {
   isAnalyticsBrand,
   type AnalyticsBrand,
 } from "@/src/lib/api/analyticsBrands";
+import type { AccessView } from "@/src/lib/access/client";
 
 export type ReleaseChannel = "development" | "staging" | "production";
 
@@ -19,6 +20,7 @@ export type ModuleAccessContext = {
   selectedBrand?: string | null;
   releaseChannel?: ReleaseChannel;
   brandOverride?: AnalyticsBrand;
+  access?: AccessView;
 };
 
 export type AnalyticsModuleAccess = {
@@ -180,6 +182,32 @@ export function getAnalyticsModuleAccess(
       context.selectedBrand,
     );
   const preferredHref = getAnalyticsModuleHref(entry, preferredBrand);
+
+  if (context.access?.version === 2) {
+    const availableBrands = Object.entries(
+      context.access.effectiveModulesByBrand,
+    )
+      .filter(
+        ([brand, modules]) =>
+          isAnalyticsBrand(brand) && modules.includes(entry.id),
+      )
+      .map(([brand]) => brand as AnalyticsBrand);
+    const productAllowed =
+      entry.id === "dbac-sales" &&
+      Boolean(context.access.effectiveModulesByBrand.dbac?.includes(entry.id));
+    const activeBrand =
+      context.brandOverride ?? preferredBrand ?? availableBrands[0] ?? null;
+    const allowed =
+      productAllowed ||
+      (activeBrand !== null && availableBrands.includes(activeBrand));
+    return {
+      allowed,
+      activeBrand: productAllowed ? null : activeBrand,
+      availableBrands,
+      href: getAnalyticsModuleHref(entry, activeBrand),
+      reason: allowed ? "allowed" : "capability_missing",
+    };
+  }
 
   if (
     (entry.adminOnly && context.role !== "admin") ||

@@ -1,9 +1,10 @@
+import { readSelectedBrand, storeSelectedBrand } from "@/src/lib/access/client";
 /**
  * Get the currently selected brand from localStorage
  */
 export function getSelectedBrand(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem("selectedBrand");
+  return readSelectedBrand();
 }
 
 /**
@@ -11,7 +12,7 @@ export function getSelectedBrand(): string | null {
  */
 export function clearSelectedBrand(): void {
   if (typeof window === "undefined") return;
-  localStorage.removeItem("selectedBrand");
+  storeSelectedBrand(null);
 }
 
 /**
@@ -19,7 +20,7 @@ export function clearSelectedBrand(): void {
  */
 export function setSelectedBrand(brandKey: string): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem("selectedBrand", brandKey);
+  storeSelectedBrand(brandKey);
 }
 
 /**

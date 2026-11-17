@@ -14,6 +14,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  authentication-tests:
+    uses: ./.github/workflows/auth-access.yml
+
   daily-sales-report-parity:
     runs-on: ubuntu-latest
     defaults:
@@ -96,6 +99,7 @@ jobs:
         ezcater-tests,
         dunn-hot-cold-tests,
         item-sales-tests,
+        authentication-tests,
       ]
     runs-on: ubuntu-latest
     steps:

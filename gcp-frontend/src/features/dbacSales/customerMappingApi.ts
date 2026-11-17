@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import type { BusinessChannel } from "./types";
 import type {
   WorkbookOrderReviewData,
@@ -88,7 +89,7 @@ async function request<T>(
   signal?: AbortSignal,
   body?: unknown,
 ): Promise<T> {
-  const response = await fetch(`/api/dbac/channels/${path}`, {
+  const response = await accessFetch(`/api/dbac/channels/${path}`, {
     credentials: "include",
     signal,
     ...(body

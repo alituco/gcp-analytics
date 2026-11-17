@@ -45,6 +45,7 @@ import {
   type DbCogsUnmappedItemRow,
 } from "../../repositories/cogs.repo";
 import { runAthenaQuery } from "../athena/athena.service";
+import { isAccessReportingContext } from "../accessV2/readBoundary";
 import {
   allocateLargestRemainder,
   allocateMappedWeightedCombo,
@@ -767,6 +768,14 @@ async function resolveAthenaReceiptSourceConfig(): Promise<AthenaReceiptSourceCo
     athenaReceiptSourceConfigCache &&
     athenaReceiptSourceConfigCache.tableRef === COGS_ATHENA_ITEMS_TABLE
   ) {
+    if (
+      isAccessReportingContext() &&
+      !athenaReceiptSourceConfigCache.config.brandExpr
+    ) {
+      throw new CogsValidationError(
+        "Receipt details are unavailable because the source cannot enforce brand access.",
+      );
+    }
     return athenaReceiptSourceConfigCache.config;
   }
 
@@ -802,6 +811,11 @@ WHERE table_schema = ${sqlString(tableRef.schema)}
     "brand_key",
     "brand",
   ]);
+  if (isAccessReportingContext() && !brandCol) {
+    throw new CogsValidationError(
+      "Receipt details are unavailable because the source cannot enforce brand access.",
+    );
+  }
   const dateCol = pickFirstColumn(columns, ["busi_date", "business_date"]);
   const storeCol = pickFirstColumn(columns, [
     "site_id",

@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import type { PoolClient } from "pg";
 import type { DbUser } from "../../repositories/users.repo";
 import {
   findUserById,
@@ -6,6 +7,14 @@ import {
 } from "../../repositories/users.repo";
 import { getUserAccessibleStores } from "../../repositories/stores.repo";
 import { getDbacAccessLevel } from "../../repositories/dbacAccess.repo";
+import { pool } from "../../config/db";
+import { AccessRepository } from "../accessV2/repository";
+import {
+  AccessHttpError,
+  buildV2RequestAuthContext,
+  type AccessView,
+} from "../accessV2/http";
+import type { AccessExecution } from "../accessV2/runtime";
 
 export type AuthCapability =
   | "analytics.read"
@@ -30,6 +39,8 @@ export type RequestAuthContext = {
   capabilities: AuthCapability[];
   hasBrandAccess: (brandKey: string) => boolean;
   hasCapability: (capability: AuthCapability) => boolean;
+  accessV2?: AccessExecution;
+  accessView?: AccessView;
 };
 
 type AuthedRequest = Request & {
@@ -116,9 +127,37 @@ const FEATURE_PREVIEW_EMAILS = parseEnvLowerSet(
 
 export async function buildRequestAuthContext(
   userId: number,
+  request?: Pick<Request, "method" | "baseUrl" | "path" | "query" | "headers">,
+  db?: Pick<PoolClient, "query">,
 ): Promise<RequestAuthContext | null> {
-  const rawUser = await findUserById(userId);
+  const requireV2 = process.env.ACCESS_REQUIRE_V2 !== "false";
+  const repository = new AccessRepository(pool);
+  // The enforced path reads the account and permissions in one atomic snapshot.
+  // Explicit legacy compatibility retains its separate legacy repositories.
+  const authorization = requireV2
+    ? await repository.loadForAuthorization(userId, db)
+    : null;
+  const rawUser = requireV2
+    ? authorization?.user
+    : await findUserById(userId, db);
   if (!rawUser || !rawUser.is_active) return null;
+
+  if (rawUser.authorization_version === 2) {
+    if (!request) throw new AccessHttpError("CONTEXT_REQUIRED");
+    const loaded = requireV2
+      ? authorization?.access
+      : db
+        ? await repository.loadWithClient(db, userId)
+        : await repository.load(userId);
+    if (!loaded) return null;
+    return buildV2RequestAuthContext(loaded, request);
+  }
+  if (rawUser.authorization_version !== 1)
+    throw new AccessHttpError("INVALID_AUTHORIZATION_VERSION", 503);
+
+  // This rollout must never reconstruct broad legacy permissions for an
+  // unmigrated account. Legacy compatibility requires an explicit opt-out.
+  if (requireV2) throw new AccessHttpError("ACCESS_MIGRATION_REQUIRED", 403);
 
   const normalizedUserId = toPositiveInt(rawUser.id);
   if (!normalizedUserId) return null;
@@ -139,9 +178,9 @@ export async function buildRequestAuthContext(
   // The optional reporting profile remains an independent restriction.
   const dbacAccess = ADMIN_ROLES.has(role)
     ? "manage"
-    : await getDbacAccessLevel(user.id);
+    : await getDbacAccessLevel(user.id, db);
   const accessibleBrands = franchiseeId
-    ? await getUserAccessibleBrands(user.id)
+    ? await getUserAccessibleBrands(user.id, db)
     : [];
 
   const accessibleStoreIdsByBrand: Record<string, number[]> = {};
@@ -154,6 +193,7 @@ export async function buildRequestAuthContext(
           franchiseeId,
           brandKey,
           true,
+          db,
         );
         return { brandKey, stores };
       }),
@@ -239,7 +279,9 @@ export async function requireRequestAuthContext(
 
   const cached = (req as AuthedRequest).authz;
   const authz =
-    cached?.user.id === userId ? cached : await buildRequestAuthContext(userId);
+    cached?.user.id === userId
+      ? cached
+      : await buildRequestAuthContext(userId, req);
   if (!authz) {
     res.status(403).json({ error: "forbidden", detail: "user not active" });
     return null;

@@ -61,7 +61,7 @@ export default function HourlySalesDashboard() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchAccessibleAnalyticsBrands()
+    fetchAccessibleAnalyticsBrands("hourly-sales")
       .then((accessible) => {
         if (cancelled) return;
         setBrands(accessible);
@@ -72,6 +72,7 @@ export default function HourlySalesDashboard() {
             ? "rusty_taco"
             : (accessible[0] ?? null);
         setBrand(initial);
+        if (initial) setSelectedBrand(initial);
         if (!initial) {
           setBrandError("No supported analytics brand is available.");
         }
@@ -194,6 +195,7 @@ export default function HourlySalesDashboard() {
                 value={brand ?? ""}
                 onChange={(event) => {
                   const next = event.target.value as AnalyticsBrand;
+                  if (!brands.includes(next)) return;
                   setSelectedStoreId("ALL");
                   setBrand(next);
                   setSelectedBrand(next);

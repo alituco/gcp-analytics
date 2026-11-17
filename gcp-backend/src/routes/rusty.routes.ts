@@ -32,6 +32,7 @@ import {
   listDailySalesTrafficExportStores,
   exportDailySalesTrafficCsv,
   getPlumSettings,
+  getRustyReportOptions,
   putPlumSettings,
   putPlumStoreComp,
   getPlumRuns,
@@ -76,8 +77,15 @@ import {
   putFranchiseeInvoiceAdminStoreConfig,
 } from "../controllers/franchiseeInvoiceAdmin.controller";
 import { requireAuth } from "../middleware/requireAuth";
+import { getSiteZeus } from "../controllers/siteZeus.controller";
 
 export const rustyRoutes = Router();
+rustyRoutes.get("/rusty/site-zeus", requireAuth, getSiteZeus);
+rustyRoutes.get(
+  "/rusty/plum/report-options",
+  requireAuth,
+  getRustyReportOptions,
+);
 
 // Smoke test
 rustyRoutes.get("/rusty/hello", requireAuth, hello);

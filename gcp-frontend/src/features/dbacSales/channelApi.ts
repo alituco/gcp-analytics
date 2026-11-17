@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import type {
   ChannelAccountsResponse,
   ChannelAuditEvent,
@@ -11,7 +12,7 @@ async function request<T>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  const r = await fetch(`/api/dbac/channels/${path}`, {
+  const r = await accessFetch(`/api/dbac/channels/${path}`, {
     credentials: "include",
     signal,
     ...(body

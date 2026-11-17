@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { getBrandName, setSelectedBrand } from "@/src/lib/auth/brandSelection";
+import {
+  getBrandName,
+  getSelectedBrand,
+  setSelectedBrand,
+} from "@/src/lib/auth/brandSelection";
 
 import {
   getAccessibleBrands,
@@ -251,9 +255,13 @@ export function useStoreProfiles() {
           return;
         }
 
-        const initial = accessible.includes("rusty_taco")
-          ? "rusty_taco"
-          : accessible[0];
+        const saved = getSelectedBrand();
+        const initial =
+          saved && accessible.includes(saved)
+            ? saved
+            : accessible.includes("rusty_taco")
+              ? "rusty_taco"
+              : accessible[0];
         selectBrand(initial);
       } catch (error) {
         if (cancelled) return;

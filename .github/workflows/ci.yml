@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 
 jobs:
+  authentication-access:
+    uses: ./.github/workflows/auth-access.yml
+
   item-catalog-serving-sync:
     runs-on: ubuntu-latest
     steps:

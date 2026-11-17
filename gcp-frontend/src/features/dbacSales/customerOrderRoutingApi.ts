@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import type { BusinessChannel } from "./types";
 import type { CustomerOrderReviewData } from "./customerMappingApi";
 import { CustomerMappingError } from "./customerMappingApi";
@@ -52,7 +53,7 @@ export type CustomerOrderRoutingData = Omit<
 };
 
 async function request(path: string, signal?: AbortSignal, body?: unknown) {
-  const response = await fetch(`/api/dbac/channels/${path}`, {
+  const response = await accessFetch(`/api/dbac/channels/${path}`, {
     credentials: "include",
     signal,
     ...(body
