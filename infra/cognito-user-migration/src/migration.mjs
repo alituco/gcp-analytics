@@ -139,11 +139,17 @@ export function databaseConfiguration(secretString, config) {
     const database = decodeURIComponent(url.pathname.slice(1));
     if (!database || database.includes("/") || /[\x00-\x1f\x7f]/.test(database))
       throw failure();
+    const user = decodeURIComponent(url.username);
+    if (
+      (config.databaseUser !== undefined && user !== config.databaseUser) ||
+      (config.databaseName !== undefined && database !== config.databaseName)
+    )
+      throw failure();
     return {
       host: config.databaseHost,
       port: 5432,
       database,
-      user: decodeURIComponent(url.username),
+      user,
       password: decodeURIComponent(url.password),
       ssl: {
         rejectUnauthorized: true,
@@ -156,7 +162,7 @@ export function databaseConfiguration(secretString, config) {
       query_timeout: 1100,
       statement_timeout: 1000,
       options: "-c default_transaction_read_only=on -c lock_timeout=750",
-      application_name: TEST_TARGET.functionName,
+      application_name: config.functionName ?? TEST_TARGET.functionName,
       allowExitOnIdle: true,
     };
   } catch {
@@ -185,6 +191,7 @@ export function createMigrationHandler({
   getSecret,
   createPool,
   comparePassword,
+  configure = configuration,
   budgetMs = 4000,
 }) {
   return async function handler(event, context = {}) {
@@ -213,7 +220,7 @@ export function createMigrationHandler({
       if (abort.signal.aborted) throw failure();
     };
     try {
-      const config = configuration(env);
+      const config = configure(env, context);
       const { email, password } = validateEvent(event, config);
       const lambdaRemaining =
         typeof context.getRemainingTimeInMillis === "function"

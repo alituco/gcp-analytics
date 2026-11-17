@@ -1,4 +1,4 @@
-# Test Cognito password migration
+# Cognito password migration and signup admission
 
 This package lets an enrolled legacy user retain their existing bcrypt password
 when first signing in to the isolated Cognito test pool. Its migration path authenticates
@@ -8,12 +8,28 @@ The package also contains a separately tested, fail-closed `PreSignUp` admission
 handler for invitation enrollment. That handler is source implementation only
 until the explicit isolated deployment sequence below has been completed.
 
-The handler and deployment are restricted to account `377790490017`, region
+The preview entry point and its deployment helpers are restricted to account `377790490017`, region
 `us-west-2`, pool `us-west-2_7Fejm5mMU`, function
 `dashboard360-test-user-migration`, and database host
-`ep-cold-hall-ad2rhvtl.c-2.us-east-1.aws.neon.tech`. Production use requires a
-separate reviewed change. This package does not deploy the application or
+`ep-cold-hall-ad2rhvtl.c-2.us-east-1.aws.neon.tech`. The [production entry point](#production-package) has independent target checks. This package does not deploy the application or
 modify its database schema.
+
+## Production package
+
+Build from this directory using Node.js 22, npm and Python 3. Choose a new output path. The packager installs the locked runtime dependencies in a temporary directory and includes only the declared source files. It makes no AWS or database changes.
+
+```sh
+npm test
+python3 production/package.py /tmp/dashboard360-prod-user-migration.zip
+```
+
+Use Node.js 22 with the Lambda handler `production/handler.handler`. Its target values in [production/handler.mjs](production/handler.mjs) pin the AWS account, region, function, pool, app client, and database. The runtime validates the Lambda-provided invocation ARN, region and function name, including invocations through an alias or version of the same function. It validates the event's pool, region and app client before accessing data.
+
+Set `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` and `EXPECTED_DATABASE_HOST` to the exact production target. Set `ENROLLMENT_PROOF_PUBLIC_KEYS_JSON` to the production enrollment signer's public key map. Supply `MIGRATION_DATABASE_URL` through encrypted Lambda environment configuration using the dedicated `dashboard360_cognito_migration_prod` database login on `neondb` and TLS. Omit all preview target selectors. The function rejects Secrets Manager configuration and uses read-only SQL connections. Grant this database login SELECT only on the four views named below. Verify the grants and the stored reader credential before allowing invocation. Keep the signing private key on the application server.
+
+Use a Lambda execution role with [the service trust policy](iam/trust-policy.json) and [the production log permissions](iam/production-environment-policy.json). Precreate the log group `/aws/lambda/dashboard360-prod-user-migration`. The function needs no Cognito administration or Secrets Manager permissions. Its resource-based invocation grant must name the Cognito service, exact production pool ARN and AWS account. Production calls are on demand and have the same Lambda, logging and database usage drivers as preview. Both handlers fail closed on errors or deadline expiry.
+
+Attach this function to `UserMigration` and `PreSignUp` only after the four database views, role and signing configuration have been verified. Preserve other pool settings. Verify admission denials before opening self-registration, then test authorized signup and historical sign-in using the production domain. Retain the deployed function version and pool configuration for rollback. Close self-registration before reverting a signup guard, preserve historical account data and credential state, and restore only the relevant version or trigger settings.
 
 ## Runtime contract
 

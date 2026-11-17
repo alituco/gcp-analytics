@@ -106,6 +106,7 @@ export function createAdmissionHandler({
   env,
   getSecret,
   createPool,
+  configure = configuration,
   clock = Date.now,
   budgetMs = 4000,
 }) {
@@ -133,7 +134,7 @@ export function createAdmissionHandler({
       if (abort.signal.aborted) throw failure();
     };
     try {
-      const config = configuration(env);
+      const config = configure(env, context);
       if (
         !event ||
         event.userPoolId !== config.poolId ||
