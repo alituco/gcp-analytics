@@ -369,6 +369,29 @@ Cognito passwords or Google credentials.
 
 ## Before production
 
+### Production host settings for the pilot
+
+The deployment owner stages the settings below in `/opt/gcp-analytics/backend.env` on the production VPS. Compose reads this file when it recreates the backend container. The production deployment workflow does not populate it.
+
+| Setting | Pilot value |
+| --- | --- |
+| `AUTH_MODE` | `hybrid` during the pilot, so unmigrated users can still choose **Use existing account sign-in** |
+| `AUTH_PUBLIC_ORIGIN` | `https://dashboard360.cloud` |
+| `COGNITO_REGION`, `COGNITO_USER_POOL_ID` | `us-west-2`, `us-west-2_gEYt69TxW` |
+| `COGNITO_CLIENT_ID`, `COGNITO_DOMAIN` | `2u1d1eoq1ek8bq4tcaj6f17fr`, `https://dashboard360-prod-377790490017.auth.us-west-2.amazoncognito.com` |
+| `COGNITO_CALLBACK_URL`, `COGNITO_LOGOUT_URL` | `https://dashboard360.cloud/api/auth/cognito/callback`, `https://dashboard360.cloud/` |
+| `COGNITO_CLIENT_SECRET` | Supply the confidential production app client's secret through the host’s credential-management channel. |
+| `JWT_SECRET` | Preserve the existing legacy signing secret. Hybrid mode requires at least 32 characters. |
+| `AUTH_SESSION_ENCRYPTION_KEY`, `AUTH_SESSION_ENCRYPTION_KEY_VERSION` | Set a stable production-only 32-byte key encoded as base64. The initial key version defaults to `v1`. |
+| `COGNITO_ENROLLMENT_SIGNING_KEY_ID`, `COGNITO_ENROLLMENT_SIGNING_PRIVATE_KEY_B64` | Set a production key ID and a host-protected Ed25519 private key encoded as base64 PKCS#8 DER. Configure its matching public key on Lambda. |
+| `COGNITO_ENROLLMENT_ENABLED` | Keep `false` while preparing the host. Enable after the production admission guard and its denial checks pass. |
+
+Hybrid mode shows the Cognito sign-in options to everyone using that deployment. An existing user who completes Google sign-in can migrate their own account even before a bulk password enrollment. A single-user trial on a shared hostname needs a separately routed test audience if other users must continue seeing exactly the old login.
+
+For a compatibility release before translating the existing accounts, explicitly set `ACCESS_REQUIRE_V2=false` to retain legacy authorization for users still on version 1. All version 2 accounts still enforce their translated permissions. Set it to `true` after verifying zero active legacy accounts. Verify that the serving release and its fallback both enforce account blocks and switched-account permissions before applying the account mapping.
+
+Before a real invitation, verify that the public `/api/auth/config` advertises hybrid sign-in, that the existing sign-in path still works for an unmigrated account, and that one controlled user completes Google and password/email-code sign-in through the production hostname. A public health response alone cannot verify the OAuth callback.
+
 Historical migration validation through November 12, 2026: 115 auth unit/HTTP tests,
 55 real PostgreSQL integration tests, and 20 Lambda tests passed. The isolated
 Lambda also passed seven live acceptance/denial cases. Real Cognito accepted the
@@ -399,8 +422,7 @@ accounts have been bulk-enrolled in the preview or production.
   to the production pool, without changing its Google scopes or IAM policies.
 - Enable `ALLOW_USER_PASSWORD_AUTH` on the production client before enabling the
   onsite form; preserve MFA, rotation and the existing OAuth configuration.
-- Review and deploy a production-specific migration function with a dedicated
-  execution role and restricted database credential. The test package rejects
+- Review and deploy the [production-specific migration function](../infra/cognito-user-migration/README.md#production-package) using the approved pilot execution role and a restricted production database credential. The test package rejects
   production targets. Add the immutable migration UUID attribute to client read
   permissions only, then attach the narrowly scoped pool trigger.
 - Apply the additive migration through a reviewed direct database connection,

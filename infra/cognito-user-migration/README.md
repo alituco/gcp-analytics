@@ -27,7 +27,9 @@ Use Node.js 22 with the Lambda handler `production/handler.handler`. Its target 
 
 Set `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` and `EXPECTED_DATABASE_HOST` to the exact production target. Set `ENROLLMENT_PROOF_PUBLIC_KEYS_JSON` to the production enrollment signer's public key map. Supply `MIGRATION_DATABASE_URL` through encrypted Lambda environment configuration using the dedicated `dashboard360_cognito_migration_prod` database login on `neondb` and TLS. Omit all preview target selectors. The function rejects Secrets Manager configuration and uses read-only SQL connections. Grant this database login SELECT only on the four views named below. Verify the grants and the stored reader credential before allowing invocation. Keep the signing private key on the application server.
 
-Use a Lambda execution role with [the service trust policy](iam/trust-policy.json) and [the production log permissions](iam/production-environment-policy.json). Precreate the log group `/aws/lambda/dashboard360-prod-user-migration`. The function needs no Cognito administration or Secrets Manager permissions. Its resource-based invocation grant must name the Cognito service, exact production pool ARN and AWS account. Production calls are on demand and have the same Lambda, logging and database usage drivers as preview. Both handlers fail closed on errors or deadline expiry.
+For the production pilot, reuse the preview function’s existing Lambda-trusted execution role with its current policies. Its CloudWatch permissions are scoped to a different log group and region. The handler can process requests without log delivery. Verify the FunctionError field and the redacted response on a controlled invocation, then verify signup and sign-in before inviting the pilot owner. Configure the function’s invocation grant for the Cognito service, exact production pool ARN and AWS account.
+
+If function logs are enabled later, precreate `/aws/lambda/dashboard360-prod-user-migration` and use [the Lambda trust policy](iam/trust-policy.json) and [function-scoped logging permissions](iam/production-environment-policy.json). Production calls are on demand and incur Lambda and database usage, plus log ingestion and storage when enabled.
 
 Attach this function to `UserMigration` and `PreSignUp` only after the four database views, role and signing configuration have been verified. Preserve other pool settings. Verify admission denials before opening self-registration, then test authorized signup and historical sign-in using the production domain. Retain the deployed function version and pool configuration for rollback. Close self-registration before reverting a signup guard, preserve historical account data and credential state, and restore only the relevant version or trigger settings.
 
@@ -510,12 +512,11 @@ changing named test resources.
 `--execution-role-arn` can reuse an existing Lambda-trusted role only in
 encrypted-environment mode. The helper verifies that every permission grants
 only CloudWatch log-writing actions and leaves that role and its policies
-unchanged. A reused role's resource scopes may not cover the test log group;
-missing CloudWatch delivery is a test limitation, not a production configuration.
+unchanged. A reused role's resource scopes may omit the function's log group.
 The current `dev` identity cannot create IAM roles or Secrets Manager entries.
 The isolated deployment therefore uses the encrypted environment credential and
-an existing logs-only role. Production requires a dedicated role with the correct
-log-group scope and separately reviewed secret storage.
+an existing logs-only role. The [production pilot](#production-package) uses the
+same role and its own restricted database credential.
 Attach the invoke permission for only `cognito-idp.amazonaws.com`, the exact
 test pool ARN, and this AWS account. Preserve all unrelated pool triggers and
 settings when attaching `UserMigration`. Never replace a different existing
