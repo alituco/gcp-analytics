@@ -177,6 +177,30 @@ time as the tie-breaker. Never sum lifetime earnings across payment-order eviden
 rows; those intentionally preserve each payment's observation. Earnings are not
 the outstanding unpaid balance. Order detail displays earnings, not allocated cash.
 
+### Food-item representations
+
+The order query retains both native cart representations: `foodLineItems` with
+its nested modifiers, and classic `orderItems` with `orderItemOptions` and all
+`itemChoices(customerViewableOnly: false)`. It also retains the separate tableware
+data. A paid-food order must contain actual items in one of the food collections;
+fee/tax `lineItems` do not satisfy that check. Native classic item IDs, prices and
+option structures are preserved as returned, without converting them into legacy
+food items or combining them with an older capture. Existing modifier-depth and
+independent financial validation remain in place.
+
+The November 17 investigation reproduced a failure where classic carts returned
+empty `foodLineItems` but still exposed their food through `orderItems`, as used by
+the current Partner Portal. Read-only queries restored all 34 items across the
+13 affected orders, with matching cart identities/totals and matching food-name,
+quantity and line-total multisets against the earlier complete capture. The
+existing API endpoint and authentication flow remain unchanged.
+
+Previously rejected captures remain archived for review. After deploying the
+updated scraper, Resume fetches new evidence using both representations; it does
+not relabel an incomplete saved capture as complete. If both food collections are
+still empty, import remains paused and the run reports the missing-food count
+instead of implying that the snapshot must be old. No database migration is needed.
+
 Weekly dry runs are configured independently from real scrapes in Settings.
 Migration `0047_ezcater_weekly_dry_runs.sql` adds per-account `dry_run_schedule`
 and its cursor. Both schedules scan the previous Monday through their scheduled
