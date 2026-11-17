@@ -60,6 +60,10 @@ with (root / "calls.jsonl").open("a") as handle:
 if args[0] == "compose":
     if "config" in args:
         print(json.dumps({"services": {"backend": {"image": "fixture/image:prod", "environment": {"SECRET": "fixture-private-value"}}}}))
+    elif "run" in args:
+        if os.environ.get("FAKE_BACKEND_STARTUP_FAILURE") == "true":
+            print("fixture-private-value", file=sys.stderr)
+            sys.exit(1)
     elif "up" in args:
         (root / "up").touch()
     elif "ps" in args:
@@ -151,6 +155,37 @@ test("missing persisted flag defaults false despite an inherited true", async (t
   const result = await run({ EZCATER_PORTAL_IDLE_SCHEDULER_ENABLED: "true" });
   assert.equal(result.code, 0, result.stderr);
   assert.ok(result.calls.every((call) => call.idle === "false"));
+});
+
+test("the pulled backend must pass startup with its service environment before any running service is stopped or replaced", async (t) => {
+  for (const portal of [true, false]) {
+    const { run, configure } = await harness(t, "true");
+    await configure("true", portal);
+    const failed = await run({ FAKE_BACKEND_STARTUP_FAILURE: "true" });
+    assert.notEqual(failed.code, 0);
+    assert.match(failed.stderr, /Backend startup preflight failed/);
+    const pull = failed.calls.findIndex((call) => call.args.includes("pull"));
+    const preflight = failed.calls.findIndex((call) =>
+      call.args.includes("run"),
+    );
+    assert.ok(pull >= 0 && pull < preflight);
+    assert.deepEqual(failed.calls[preflight].args.slice(-9), [
+      "run",
+      "--rm",
+      "--no-deps",
+      "-T",
+      "--entrypoint",
+      "node",
+      "backend",
+      "-e",
+      'require("./dist/app").createApp()',
+    ]);
+    assert.ok(
+      !failed.calls.some(
+        (call) => call.args.includes("stop") || call.args.includes("up"),
+      ),
+    );
+  }
 });
 
 test("rollback persists false and verifies both running services in legacy mode", async (t) => {
