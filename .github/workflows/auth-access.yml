@@ -9,26 +9,12 @@ permissions:
 jobs:
   auth-access:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: access_test
-          POSTGRES_PASSWORD: isolated-ci-test
-          POSTGRES_DB: access_v2_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U access_test -d access_v2_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
-      ACCESS_TEST_DATABASE_URL: postgresql://access_test:isolated-ci-test@127.0.0.1:5432/access_v2_test
+      ACCESS_TEST_DATABASE_URL: postgresql://access_test:isolated-ci-test@127.0.0.1:55439/access_v2_test
       ACCESS_TEST_DATABASE_HOST: 127.0.0.1
       ACCESS_TEST_ALLOW_WRITES: access-test
       ACCESS_TEST_REQUIRE_DATABASE: "true"
-      AUTH_INTEGRATION_DATABASE_URL: postgresql://access_test:isolated-ci-test@127.0.0.1:5432/access_v2_test
+      AUTH_INTEGRATION_DATABASE_URL: postgresql://access_test:isolated-ci-test@127.0.0.1:55439/access_v2_test
       AUTH_INTEGRATION_DATABASE_HOST: 127.0.0.1
       AUTH_INTEGRATION_ALLOW_WRITES: cognito-test
     steps:
@@ -41,6 +27,14 @@ jobs:
             gcp-backend/package-lock.json
             gcp-frontend/package-lock.json
             infra/cognito-user-migration/package-lock.json
+      # The browser harness verifies loopback from both the client and PostgreSQL.
+      - name: Start isolated PostgreSQL 17 on the runner's loopback interface
+        run: |
+          docker run --detach --name access-postgres --network host \
+            --env POSTGRES_USER=access_test --env POSTGRES_PASSWORD=isolated-ci-test \
+            --env POSTGRES_DB=access_v2_test \
+            postgres:17 -c listen_addresses=127.0.0.1 -p 55439
+          timeout 60 bash -c 'until docker exec access-postgres pg_isready -q -h 127.0.0.1 -p 55439 -U access_test -d access_v2_test; do sleep 1; done'
       - run: npm ci
         working-directory: gcp-backend
       - run: npm run access:prepare-testdb
