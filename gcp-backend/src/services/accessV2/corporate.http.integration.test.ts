@@ -112,6 +112,11 @@ describe(
             [profileId, moduleId, action],
           );
       }
+      // Existing profiles can retain grants from before SiteZeus became platform-only.
+      await db.query(
+        "INSERT INTO staff_module_grants(profile_id,module_id,action) VALUES($1,'site-zeus','read'),($1,'site-zeus','export')",
+        [profileId],
+      );
       await db.query(
         `CREATE TABLE dunn_item_sales_groups(id bigint PRIMARY KEY,brand_key text,name text,version integer,items jsonb,default_store_ids jsonb,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),created_by_email text,updated_by_email text,archived_at timestamptz)`,
       );
@@ -335,7 +340,6 @@ describe(
         "/rusty/cogs/receipt-details?storeId=1&businessDate=2026-10-01&receiptKey=example",
         "/rusty/plum/report-options",
         "/dunn/plum/report-options",
-        "/rusty/site-zeus",
       ];
       for (const path of reads) {
         const result = await request(path);
@@ -365,11 +369,6 @@ describe(
         }
         if (path.includes("historical-checks"))
           assert.deepEqual(JSON.parse(body).allowedStoreIds, [dunnId]);
-        if (path.includes("site-zeus"))
-          assert.equal(
-            result.headers.get("cache-control"),
-            "private, no-store",
-          );
       }
       const labor = await request("/rusty/plum/daily-labor-report", "POST", {
         busi_date: "2026-10-01",
@@ -377,6 +376,38 @@ describe(
       });
       assert.equal(labor.status, 200);
       assert.deepEqual((await labor.json()).storeIds, [1]);
+    });
+    test("SiteZeus blocks corporate access despite stored grants and remains available only to platform admins", async () => {
+      for (const context of ["staff", "account"])
+        assert.equal(
+          (await request("/rusty/site-zeus", "GET", undefined, context)).status,
+          403,
+        );
+      await db.query(
+        "INSERT INTO platform_admin_assignments(user_id,is_active) VALUES($1,true)",
+        [userId],
+      );
+      try {
+        const response = await request(
+          "/rusty/site-zeus",
+          "GET",
+          undefined,
+          "platform",
+        );
+        assert.equal(response.status, 200);
+        assert.equal(
+          response.headers.get("cache-control"),
+          "private, no-store",
+        );
+        assert.equal((await response.json()).brandKey, "rusty_taco");
+        // Selecting staff does not inherit a separate platform assignment.
+        assert.equal((await request("/rusty/site-zeus")).status, 403);
+      } finally {
+        await db.query(
+          "UPDATE platform_admin_assignments SET is_active=false WHERE user_id=$1",
+          [userId],
+        );
+      }
     });
     test("every approved PDF uses scoped report stores without exposing recipients or settings", async () => {
       for (const [brand, types, ids] of [

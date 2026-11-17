@@ -39,8 +39,32 @@ test("mobile owner can open team management from Account", async ({
     .filter({ visible: true })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Manage team", exact: true }),
+    page.getByRole("heading", { name: "Your team", exact: true }),
   ).toBeVisible();
+  const teamLayout = await page.evaluate(() => {
+    const main = document.querySelector("main")!.getBoundingClientRect();
+    const table = document.querySelector("main table")!.parentElement!;
+    return {
+      viewport: innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      mainLeft: main.left,
+      mainRight: main.right,
+      tableRight: table.getBoundingClientRect().right,
+      overflow: getComputedStyle(table).overflowX,
+    };
+  });
+  await info.attach("mobile-team-layout", {
+    body: JSON.stringify(teamLayout),
+    contentType: "application/json",
+  });
+  expect(
+    teamLayout.documentWidth,
+    JSON.stringify(teamLayout),
+  ).toBeLessThanOrEqual(390);
+  expect(teamLayout.mainLeft).toBeGreaterThanOrEqual(0);
+  expect(teamLayout.mainRight).toBeLessThanOrEqual(390);
+  expect(teamLayout.tableRight).toBeLessThanOrEqual(390);
+  expect(teamLayout.overflow).toBe("auto");
   await page.screenshot({
     path: info.outputPath("mobile-owner-team.png"),
     fullPage: true,
@@ -52,25 +76,25 @@ for (const fixture of [
     name: "platform",
     workspace: "Platform administration",
     page: "/app/access",
-    heading: "Access administration",
+    heading: "Access",
   },
   {
     name: "owner",
     workspace: valley,
     page: "/app/team",
-    heading: "Manage team",
+    heading: "Your team",
   },
   {
     name: "admin",
     workspace: valley,
     page: "/app/team",
-    heading: "Manage team",
+    heading: "Your team",
   },
   {
     name: "viewer",
     workspace: valley,
     page: "/app/access",
-    denied: "Platform administration is not available for this account.",
+    denied: "Platform administrator access is required.",
   },
   {
     name: "accountant",
@@ -83,13 +107,13 @@ for (const fixture of [
     name: "corporate",
     workspace: "Corporate reporting",
     page: "/app/access",
-    denied: "Platform administration is not available for this account.",
+    denied: "Platform administrator access is required.",
   },
   {
     name: "elizabeth",
     workspace: "Corporate reporting",
     page: "/app/access",
-    denied: "Platform administration is not available for this account.",
+    denied: "Platform administrator access is required.",
   },
 ]) {
   test(`${fixture.name}: direct account entry and direct-page authorization`, async ({
@@ -108,29 +132,72 @@ for (const fixture of [
         page.getByText(fixture.denied, { exact: true }),
       ).toBeVisible();
     if (fixture.name === "owner" || fixture.name === "admin") {
+      if (fixture.name === "owner") {
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const heading = document
+                .querySelector("h1")!
+                .getBoundingClientRect();
+              const sidebar = document
+                .querySelector(".app-sidebar")!
+                .getBoundingClientRect();
+              return (
+                heading.left >= sidebar.right &&
+                document.documentElement.scrollWidth <= innerWidth
+              );
+            }),
+          )
+          .toBe(true);
+      }
       const ownerRow = page
         .getByRole("row")
         .filter({ hasText: email("owner") });
       await expect(
-        ownerRow.getByRole("button", { name: "Edit access" }),
+        ownerRow.getByRole("button", {
+          name: `Edit access for ${email("owner")}`,
+          exact: true,
+        }),
       ).toHaveCount(0);
       const adminRow = page
         .getByRole("row")
         .filter({ hasText: email("admin") });
       await expect(
-        adminRow.getByRole("button", { name: "Edit access" }),
+        adminRow.getByRole("button", {
+          name: `Edit access for ${email("admin")}`,
+          exact: true,
+        }),
       ).toHaveCount(fixture.name === "owner" ? 1 : 0);
-      await page
-        .getByRole("button", { name: "Add person", exact: true })
-        .click();
-      const invite = page
-        .locator(".card")
-        .filter({ has: page.locator("#team-invite-email") });
+      await page.getByRole("button", { name: "Invite", exact: true }).click();
+      const invite = page.getByRole("dialog", {
+        name: "Invite someone",
+        exact: true,
+      });
       await expect(
         invite
-          .getByRole("combobox", { name: "Role", exact: true })
-          .locator("option"),
+          .getByRole("group", { name: "Role", exact: true })
+          .locator("button strong"),
       ).toHaveText(fixture.name === "owner" ? ["Admin", "Viewer"] : ["Viewer"]);
+      await invite.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(invite).not.toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const heading = document
+              .querySelector("h1")!
+              .getBoundingClientRect();
+            const sidebar = document
+              .querySelector(".app-sidebar")!
+              .getBoundingClientRect();
+            return {
+              fits:
+                heading.left >= sidebar.right &&
+                document.documentElement.scrollWidth <= innerWidth,
+              modalOpen: document.body.classList.contains("modal-open"),
+            };
+          }),
+        )
+        .toEqual({ fits: true, modalOpen: false });
     }
     if (["corporate", "elizabeth"].includes(fixture.name)) {
       const user = await page.evaluate(
@@ -146,109 +213,111 @@ for (const fixture of [
     await page.screenshot({
       path: info.outputPath(`${fixture.name}.png`),
       fullPage: true,
+      animations: "disabled",
     });
     expect(errors).toEqual([]);
   });
 }
 
-test("platform forms show a review before mutation and preserve the selected tab", async ({
+test("platform edits stay explicit until Save and preserve the selected tab", async ({
   page,
 }, info) => {
   await login(page, "platform", "Platform administration");
+  const mutations: string[] = [];
+  page.on("request", (request) => {
+    if (
+      new URL(request.url()).pathname.startsWith("/api/access/") &&
+      request.method() !== "GET"
+    )
+      mutations.push(request.url());
+  });
+  await expect(
+    page.getByRole("tab", { name: "People", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "Franchisees", exact: true }).click();
-  const franchiseeSelector = page.getByLabel("Franchisee", { exact: true });
-  await franchiseeSelector.selectOption(
-    (await franchiseeSelector
-      .getByRole("option", { name: new RegExp(`^${valley} ·`) })
-      .getAttribute("value"))!,
-  );
+  await page.getByLabel("Search franchisees", { exact: true }).fill(valley);
+  await page.getByRole("button", { name: new RegExp(valley) }).click();
   await expect(
     page.getByRole("tab", { name: "Franchisees", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
   await expect(
-    page.getByText(`${valley} · Team`, { exact: true }),
+    page.getByRole("heading", { name: valley, exact: true }),
   ).toBeVisible();
   const owner = page.getByRole("row").filter({ hasText: email("owner") });
   await expect(
-    owner.getByRole("button", { name: "Edit access" }),
+    owner.getByRole("button", {
+      name: `Edit access for ${email("owner")}`,
+      exact: true,
+    }),
   ).toBeVisible();
   await page.getByRole("tab", { name: "People", exact: true }).click();
   await page
-    .getByLabel("Manage a person", { exact: true })
-    .selectOption({ label: email("elizabeth") });
-  const existingStaff = page
-    .locator(".card")
-    .filter({ has: page.getByText("Corporate reporting", { exact: true }) });
-  await existingStaff
-    .locator("summary")
-    .filter({ hasText: /Edit corporate reports/ })
+    .getByLabel("Search people", { exact: true })
+    .fill(email("elizabeth"));
+  await page
+    .getByRole("button", {
+      name: `Edit access for ${email("elizabeth")}`,
+      exact: true,
+    })
     .click();
-  await expect(
-    existingStaff.getByLabel("Daily Sales", { exact: true }),
-  ).toBeChecked();
-  const checkboxIds = await page
-    .locator(".tab-pane.active input[type=checkbox]")
+  const drawer = page.getByRole("dialog", { name: "Edit access", exact: true });
+  await drawer
+    .locator("summary")
+    .filter({ hasText: /^Corporate reporting/ })
+    .click();
+  await expect(drawer.getByLabel("Daily Sales", { exact: true })).toBeChecked();
+  const checkboxIds = await drawer
+    .locator("input[type=checkbox]")
     .evaluateAll((inputs) => inputs.map((input) => input.id));
   expect(checkboxIds.length).toBeGreaterThan(10);
   expect(new Set(checkboxIds).size).toBe(checkboxIds.length);
-  await page.getByRole("button", { name: "Invite staff", exact: true }).click();
-  await page.locator("#staff-invite-email").fill(email("draft-staff"));
-  const card = page
-    .locator(".card")
-    .filter({ has: page.locator("#staff-invite-email") });
-  await card
+  await drawer.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: /Invite person/ }).click();
+  const modal = page.getByRole("dialog", {
+    name: "Invite person",
+    exact: true,
+  });
+  await modal.getByRole("button", { name: /^Corporate staff/ }).click();
+  await modal.getByLabel("Email", { exact: true }).fill(email("draft-staff"));
+  await modal
     .locator("summary")
     .filter({ hasText: "Advanced profile settings" })
     .click();
-  await card
+  await modal
     .getByRole("combobox", { name: "Access profile", exact: true })
     .selectOption("custom_staff");
-  await card.getByLabel("Synthetic Dunn", { exact: true }).check();
-  await card.getByLabel("Daily Sales", { exact: true }).check();
-  await card
+  await modal.getByLabel("Synthetic Dunn", { exact: true }).check();
+  await modal.getByLabel("Daily Sales", { exact: true }).check();
+  await modal
     .locator("summary")
     .filter({ hasText: "Optional DBAC access" })
     .click();
-  await card
+  await modal
     .getByRole("combobox", { name: "Optional DBAC access", exact: true })
     .selectOption("manage");
-  await card
-    .getByRole("button", { name: "Create invitation", exact: true })
-    .click();
-  const modal = page.getByRole("dialog");
-  await expect(
-    modal.getByText("Review staff invitation", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    modal.getByText(/No franchisee membership is created/),
-  ).toBeVisible();
-  await expect(
-    modal.getByText("Brands: Synthetic Dunn", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    modal.getByText("Reports: Daily Sales", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    modal.getByText("New DBAC grant: Manage", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    modal.getByRole("button", { name: "Confirm change", exact: true }),
-  ).toBeDisabled();
+  const save = modal.getByRole("button", {
+    name: "Create invitation",
+    exact: true,
+  });
+  await expect(save).toBeDisabled();
   await modal
     .getByLabel("Reason for this change")
-    .fill("Synthetic draft review only");
-  await expect(
-    modal.getByRole("button", { name: "Confirm change", exact: true }),
-  ).toBeEnabled();
+    .fill("Synthetic draft only; do not submit");
+  await expect(save).toBeEnabled();
+  expect(mutations).toEqual([]);
   await page.screenshot({
-    path: info.outputPath("staff-invitation-review.png"),
+    path: info.outputPath("staff-invitation-draft.png"),
     fullPage: true,
   });
   await modal.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(modal).not.toBeVisible();
+  await expect(
+    page.getByRole("tab", { name: "People", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Invitation link", { exact: true })).toHaveCount(
     0,
   );
+  expect(mutations).toEqual([]);
 });
 
 test("access administration remains readable at compact desktop and mobile widths", async ({
@@ -256,9 +325,9 @@ test("access administration remains readable at compact desktop and mobile width
 }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await login(page, "platform", "Platform administration");
-  const heading = page.getByRole("heading", { name: "Access administration" });
+  const heading = page.getByRole("heading", { name: "Access", exact: true });
   await expect(heading).toBeVisible();
-  await expect(page.getByLabel("Franchisee", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Search people", { exact: true })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const measure = () =>
     page.evaluate(() => {
@@ -266,12 +335,12 @@ test("access administration remains readable at compact desktop and mobile width
       const sidebar = document
         .querySelector(".app-sidebar")!
         .getBoundingClientRect();
-      const card = document
-        .querySelector(".tab-pane.active .custom-card")!
+      const list = document
+        .querySelector('[aria-label="People list"]')!
         .getBoundingClientRect();
       return {
         headingLeft: heading.left,
-        cardLeft: card.left,
+        listLeft: list.left,
         sidebarLeft: sidebar.left,
         sidebarRight: sidebar.right,
       };
@@ -283,7 +352,7 @@ test("access administration remains readable at compact desktop and mobile width
         rects.sidebarLeft === 0 &&
         rects.sidebarRight >= 200 &&
         rects.headingLeft >= rects.sidebarRight &&
-        rects.cardLeft >= rects.sidebarRight
+        rects.listLeft >= rects.sidebarRight
       );
     })
     .toBe(true);
@@ -291,8 +360,6 @@ test("access administration remains readable at compact desktop and mobile width
     body: JSON.stringify(await measure()),
     contentType: "application/json",
   });
-  // fullPage capture temporarily resizes this app's viewport and catches its
-  // sidebar transition. Capture the actual viewport, then a scrolled form.
   await page.screenshot({
     path: info.outputPath("platform-1280.png"),
     animations: "disabled",
@@ -301,16 +368,21 @@ test("access administration remains readable at compact desktop and mobile width
   expect(afterCapture.headingLeft).toBeGreaterThanOrEqual(
     afterCapture.sidebarRight,
   );
-  expect(afterCapture.cardLeft).toBeGreaterThanOrEqual(
+  expect(afterCapture.listLeft).toBeGreaterThanOrEqual(
     afterCapture.sidebarRight,
   );
-  await page.getByRole("tab", { name: "People", exact: true }).click();
-  await page.getByRole("button", { name: "Invite staff", exact: true }).click();
-  await page.locator("#staff-invite-email").scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: /Invite person/ }).click();
+  const invite = page.getByRole("dialog", {
+    name: "Invite person",
+    exact: true,
+  });
+  await invite.getByRole("button", { name: /^Corporate staff/ }).click();
+  await expect(invite.getByLabel("Email", { exact: true })).toBeVisible();
   await page.screenshot({
     path: info.outputPath("platform-1280-form.png"),
     animations: "disabled",
   });
+  await invite.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await heading.scrollIntoViewIfNeeded();
   await expect(heading).toBeVisible();
@@ -382,29 +454,44 @@ test("owner creates a scoped invitation, keeps the one-time link after refresh, 
   await login(page, "owner", valley);
   await page.goto("/app/team");
   const inviteEmail = email(`browser-viewer-${Date.now()}`);
-  await page.getByRole("button", { name: "Add person", exact: true }).click();
-  await page.locator("#team-invite-email").fill(inviteEmail);
-  const invite = page
-    .locator(".card")
-    .filter({ has: page.locator("#team-invite-email") });
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const invite = page.getByRole("dialog", {
+    name: "Invite someone",
+    exact: true,
+  });
+  await invite.getByLabel("Email", { exact: true }).fill(inviteEmail);
   await invite
-    .getByLabel("Preview Valley Central · 9001", { exact: true })
-    .check();
-  await invite.getByLabel("Daily Sales", { exact: true }).check();
-  await invite
-    .getByRole("button", { name: "Create invitation", exact: true })
+    .getByRole("button", { name: "Preview Valley Central 9001", exact: true })
     .click();
-  const modal = page.getByRole("dialog");
-  await expect(modal.getByText(inviteEmail, { exact: true })).toBeVisible();
-  await expect(
-    modal.getByRole("button", { name: "Confirm change", exact: true }),
-  ).toBeDisabled();
-  await modal
+  await invite
+    .getByRole("button", { name: "Daily Sales", exact: true })
+    .click();
+  const create = invite.getByRole("button", {
+    name: "Create invite link",
+    exact: true,
+  });
+  await expect(create).toBeDisabled();
+  await invite
     .getByLabel("Reason for this change")
     .fill("Synthetic browser invitation lifecycle");
-  await modal
-    .getByRole("button", { name: "Confirm change", exact: true })
-    .click();
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/api\/access\/organizations\/[^/]+\/invitations$/.test(
+        new URL(response.url()).pathname,
+      ),
+  );
+  await create.click();
+  const response = await created;
+  expect(response.ok()).toBe(true);
+  const proposal = response.request().postDataJSON();
+  expect(proposal.email).toBe(inviteEmail);
+  expect(proposal.role).toBe("viewer");
+  expect(proposal.storeMode).toBe("selected");
+  expect(proposal.selectedStoreIds).toHaveLength(1);
+  expect(proposal.moduleMode).toBe("selected");
+  expect(proposal.selectedModuleIds).toEqual(["daily-sales"]);
+  expect(proposal.reason).toBe("Synthetic browser invitation lifecycle");
   const linkField = page.getByLabel("Invitation link", { exact: true });
   await expect(linkField).toBeVisible();
   await expect(
@@ -435,20 +522,106 @@ test("owner creates a scoped invitation, keeps the one-time link after refresh, 
     mask: [linkField],
   });
   await page.getByRole("button", { name: "Dismiss link", exact: true }).click();
-  await page
-    .locator("summary")
-    .filter({ hasText: /^Invitations/ })
-    .click();
   const row = page.getByRole("row").filter({ hasText: inviteEmail });
-  await row.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(row).toContainText("Daily Sales");
+  await expect(row).toContainText("Preview Valley Central");
+  await row.getByRole("button", { name: "Cancel invite", exact: true }).click();
+  const modal = page.getByRole("dialog").filter({
+    has: page.getByRole("heading", {
+      name: "Cancel invitation",
+      exact: true,
+    }),
+  });
   await modal
     .getByLabel("Reason for this change")
     .fill("Close synthetic browser invitation");
+  const revoked = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/invitations\/[^/]+\/revoke$/.test(new URL(response.url()).pathname),
+  );
   await modal
     .getByRole("button", { name: "Confirm change", exact: true })
     .click();
+  expect((await revoked).ok()).toBe(true);
+  await page
+    .locator("summary")
+    .filter({ hasText: /^Past invitations/ })
+    .click();
   await expect(row).toContainText("revoked");
   await expect(
-    row.getByRole("button", { name: "Cancel", exact: true }),
+    row.getByRole("button", { name: "Cancel invite", exact: true }),
   ).toHaveCount(0);
+});
+
+test("a successful invitation keeps its one-time link when refreshing the team fails", async ({
+  page,
+}) => {
+  await login(page, "owner", valley);
+  await page.goto("/app/team");
+  await expect(
+    page.getByRole("heading", { name: "Your team", exact: true }),
+  ).toBeVisible();
+  const token = "R".repeat(43);
+  let created = false;
+  await page.route(
+    /\/api\/access\/organizations\/[^/]+\/team$/,
+    async (route) => {
+      if (!created) return route.continue();
+      return route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "Synthetic refresh failure" }),
+      });
+    },
+  );
+  await page.route(
+    /\/api\/access\/organizations\/[^/]+\/invitations$/,
+    async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      created = true;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ invitationToken: token }),
+      });
+    },
+  );
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const invite = page.getByRole("dialog", {
+    name: "Invite someone",
+    exact: true,
+  });
+  await invite
+    .getByLabel("Email", { exact: true })
+    .fill(email("refresh-failure"));
+  await invite
+    .getByRole("switch", {
+      name: "All stores, including new ones",
+      exact: true,
+    })
+    .check();
+  await invite
+    .getByRole("switch", {
+      name: "All approved reports, including new ones",
+      exact: true,
+    })
+    .check();
+  await invite
+    .getByLabel("Reason for this change")
+    .fill("Synthetic successful response followed by failed reload");
+  await invite
+    .getByRole("button", { name: "Create invite link", exact: true })
+    .click();
+  const link = page.getByLabel("Invitation link", { exact: true });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveValue(new RegExp(`#token=${token}$`));
+  await expect(invite).not.toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Your team", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Dismiss link", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Refresh", exact: true }),
+  ).toBeEnabled();
 });

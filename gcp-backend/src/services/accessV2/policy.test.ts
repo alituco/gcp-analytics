@@ -366,6 +366,34 @@ test("corporate preset remains explicit read/export; no write or unknown wildcar
   );
 });
 
+test("SiteZeus denies corporate and custom staff even with older explicit grants", () => {
+  assert.equal(CORPORATE_MODULE_IDS.includes("site-zeus"), false);
+  for (const profileKind of ["corporate_viewer", "custom_staff"] as const) {
+    const source = snapshot({
+      platformAdmin: null,
+      staffProfiles: snapshot().staffProfiles.map((profile) => ({
+        ...profile,
+        profileKind,
+        brandMode: "all",
+        moduleGrants: [
+          { moduleId: "site-zeus", action: "read" },
+          { moduleId: "site-zeus", action: "export" },
+        ],
+      })),
+    });
+    for (const kind of ["staff", "account"] as const)
+      for (const action of ["read", "export"])
+        assert.deepEqual(
+          authorizeModuleOperation(context({ kind }, source), {
+            ...daily,
+            moduleId: "site-zeus",
+            action,
+          }),
+          { ok: false, reason: "module_forbidden" },
+        );
+  }
+});
+
 test("unpublished modules stay unavailable even to a platform context", () => {
   const platform = context({ kind: "platform" });
   for (const moduleId of ["ai-copilot", "franchisee", "leaderboard"])

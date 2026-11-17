@@ -7,6 +7,25 @@ import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/na
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
+test("legacy SiteZeus navigation is restricted to administrators", () => {
+  const context = {
+    accessibleBrands: ["rusty_taco"],
+    selectedBrand: "rusty_taco",
+    capabilities: ["analytics.read"],
+    releaseChannel: "production" as const,
+  };
+  assert.equal(
+    getAnalyticsModuleAccess("site-zeus", { ...context, role: "viewer" })
+      .allowed,
+    false,
+  );
+  assert.equal(
+    getAnalyticsModuleAccess("site-zeus", { ...context, role: "admin" })
+      .allowed,
+    true,
+  );
+});
+
 test("Dunn Item Sales beta is available to standard Dunn viewers while Rusty stays disabled", () => {
   const context = {
     role: "viewer",

@@ -61,7 +61,8 @@ The corporate reporting preset contains:
 | item-sales              | Dunn Item Sales, existing saved groups and downloads; no group mutation                |
 | cogs-items              | COGS Item Pricing and its necessary read dependencies, no sync administration          |
 | daily-reports           | Preview/download PDFs; no sending, recipient changes, schedules, or run administration |
-| site-zeus               | SiteZeus location analytics, read only                                                 |
+
+SiteZeus is restricted to Platform Admins. Corporate viewers and custom staff cannot use it, including accounts that retain older SiteZeus grants.
 
 Generic export navigation is not a blanket data grant: every export must resolve to an approved module/action/dataset. Unapproved APIs remain denied even when they use the same underlying sales tables. Copilot, LTO campaign/export administration, invoice administration, ingestion settings, Data Validation, and unpublished modules are not included in the corporate preset. The Franchisee Dashboard currently remains unpublished; it is not silently included when it becomes ready.
 

@@ -458,15 +458,17 @@ export function RecipeDetailView({
           recipe.category,
           recipe.pluCode ? `PLU ${recipe.pluCode}` : null,
         ]}
-        action={onSaveTags ?
-          <button
-            type="button"
-            className={styles.editTagsButton}
-            onClick={() => setEditingTags((open) => !open)}
-          >
-            <i className="ri-price-tag-3-line" aria-hidden="true" />
-            Edit tags
-          </button> : undefined
+        action={
+          onSaveTags ? (
+            <button
+              type="button"
+              className={styles.editTagsButton}
+              onClick={() => setEditingTags((open) => !open)}
+            >
+              <i className="ri-price-tag-3-line" aria-hidden="true" />
+              Edit tags
+            </button>
+          ) : undefined
         }
       />
 

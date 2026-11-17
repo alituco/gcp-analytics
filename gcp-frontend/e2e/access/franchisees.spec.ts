@@ -64,20 +64,32 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
     await login(page, "franchiseeplatform");
     await page.goto("/app/access");
     await page.getByRole("tab", { name: "Franchisees", exact: true }).click();
-    const selector = page.getByLabel("Franchisee", { exact: true });
     await expect(
-      selector.getByRole("option", { name: /Preview Shared Reports/ }),
+      page.getByLabel("Search franchisees", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Preview Shared Reports/ }),
     ).toHaveCount(0);
     await expect(
-      selector.getByRole("option", { name: /Preview Transfer Destination/ }),
+      page.getByRole("button", { name: /Preview Transfer Destination/ }),
     ).toHaveCount(0);
     await expect(
-      selector.getByRole("option", { name: /Preview Reviewed Empty/ }),
+      page.getByRole("button", { name: /Preview Reviewed Empty/ }),
     ).toHaveCount(1);
+    // Inactive franchisees can be inspected, but their team cannot be changed.
+    await page
+      .getByRole("button", { name: /Preview Inactive Franchisee/ })
+      .click();
     await expect(
-      selector.getByRole("option", { name: /Preview Inactive Franchisee/ }),
-    ).toBeDisabled();
-    await selector.selectOption(String(sourceId));
+      page.getByText(/Restore access before managing this team/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Invite", exact: true }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: /All franchisees/ }).click();
+    await page
+      .getByRole("button", { name: /Preview Ridge Restaurants/ })
+      .click();
     await page
       .locator("summary")
       .filter({ hasText: /^View stores/ })
@@ -114,31 +126,57 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
       ["ridgeall", "all_eligible"],
       ["ridgeselected", "selected"],
     ] as const) {
-      await page
-        .getByRole("button", { name: "Add person", exact: true })
+      await page.getByRole("button", { name: "Invite", exact: true }).click();
+      const modal = page.getByRole("dialog", {
+        name: "Invite someone",
+        exact: true,
+      });
+      await modal
+        .getByRole("button", { name: "Existing account", exact: true })
         .click();
-      const card = page
-        .locator(".card")
-        .filter({ has: page.getByText("Add a person", { exact: true }) });
-      await card
-        .getByLabel("Person", { exact: true })
+      await modal
+        .getByRole("combobox", { name: "Person", exact: true })
         .selectOption({ label: email(name) });
-      await card.getByLabel("Role", { exact: true }).selectOption("viewer");
-      await card.getByLabel("Stores", { exact: true }).selectOption(mode);
-      if (mode === "selected")
-        await card
-          .getByRole("checkbox", {
-            name: "Preview Ridge Central · 9004",
+      await expect(
+        modal
+          .getByRole("group", { name: "Role", exact: true })
+          .getByRole("button", { name: /^Viewer / }),
+      ).toHaveAttribute("aria-pressed", "true");
+      if (mode === "all_eligible") {
+        await modal
+          .getByRole("switch", {
+            name: "All stores, including new ones",
             exact: true,
           })
           .check();
-      await card
-        .getByLabel("Reports", { exact: true })
-        .selectOption("all_approved");
-      await card
+      } else {
+        await modal
+          .getByRole("button", {
+            name: "Preview Ridge Central 9004",
+            exact: true,
+          })
+          .click();
+      }
+      await modal
+        .getByRole("switch", {
+          name: "All approved reports, including new ones",
+          exact: true,
+        })
+        .check();
+      await modal
+        .getByLabel("Reason for this change")
+        .fill("Synthetic franchisee workflow verification");
+      const added = page.waitForResponse(
+        (result) =>
+          new URL(result.url()).pathname ===
+            `/api/access/franchisees/${sourceId}/members` &&
+          result.request().method() === "POST",
+      );
+      await modal
         .getByRole("button", { name: "Add person", exact: true })
         .click();
-      await confirmReview(page, `/api/access/franchisees/${sourceId}/members`);
+      expect((await added).status()).toBe(200);
+      await expect(modal).not.toBeVisible();
       await expect(
         page.getByRole("row").filter({ hasText: email(name) }),
       ).toBeVisible();
@@ -201,7 +239,9 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
       ]);
     }
 
-    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Refresh access", exact: true })
+      .click();
     if (!(await roster.isVisible()))
       await page
         .locator("summary")
@@ -222,20 +262,24 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
     ).rows[0].id;
     await confirmReview(page, `/api/access/admin/organizations/${profileId}`);
     await expect(
-      selector.getByRole("option", {
-        name: /Preview Ridge Restaurants · Access suspended/,
-      }),
-    ).toHaveCount(1);
+      page.getByText(/Restore access before managing this team/),
+    ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Add person", exact: true }),
+      page.getByRole("button", { name: "Invite", exact: true }),
     ).toHaveCount(0);
+    await page.getByRole("button", { name: /All franchisees/ }).click();
+    const suspendedFranchisee = page.getByRole("button", {
+      name: /Preview Ridge Restaurants.*Suspended/,
+    });
+    await expect(suspendedFranchisee).toBeVisible();
+    await suspendedFranchisee.click();
     await page.getByText("Franchisee access status", { exact: true }).click();
     await page
       .getByRole("button", { name: "Restore franchisee access", exact: true })
       .click();
     await confirmReview(page, `/api/access/admin/organizations/${profileId}`);
     await expect(
-      page.getByRole("button", { name: "Add person", exact: true }),
+      page.getByRole("button", { name: "Invite", exact: true }),
     ).toBeVisible();
   } finally {
     for (const context of contexts) await context.close();
@@ -256,7 +300,7 @@ test("advanced transfer targets an existing zero-store franchisee without an acc
   await page.goto("/app/access");
   await page.getByRole("button", { name: /^More/ }).click();
   await page
-    .getByRole("button", { name: "Store transfers", exact: true })
+    .getByRole("button", { name: "Store transfers & history", exact: true })
     .click();
   const store = page.getByLabel("Store", { exact: true });
   await store.selectOption(

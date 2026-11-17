@@ -5,7 +5,7 @@ test("one brand module setting controls franchisee reporting while access screen
 }, info) => {
   await login(page, "platform");
   await expect(
-    page.getByRole("tab", { name: "Franchisees", exact: true }),
+    page.getByRole("tab", { name: "People", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
   await expect(
     page.getByLabel("Manage a person", { exact: true }),
@@ -14,17 +14,18 @@ test("one brand module setting controls franchisee reporting while access screen
     page.getByText("Approved franchisee modules", { exact: true }),
   ).toHaveCount(0);
   await page.screenshot({
-    path: info.outputPath("franchisees-empty.png"),
+    path: info.outputPath("people-default.png"),
     animations: "disabled",
   });
-  const franchisee = page.getByLabel("Franchisee", { exact: true });
-  await franchisee.selectOption(
-    (await franchisee
-      .getByRole("option", { name: /^Preview Valley Restaurants ·/ })
-      .getAttribute("value"))!,
-  );
+  await page.getByRole("tab", { name: "Franchisees", exact: true }).click();
+  await page
+    .getByRole("button", { name: /Preview Valley Restaurants/ })
+    .click();
   await expect(
-    page.getByText("Preview Valley Restaurants · Team", { exact: true }),
+    page.getByRole("heading", {
+      name: "Preview Valley Restaurants",
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     page
@@ -53,7 +54,7 @@ test("one brand module setting controls franchisee reporting while access screen
     path: info.outputPath("people-simplified.png"),
     animations: "disabled",
   });
-  await page.getByRole("tab", { name: "Brand modules", exact: true }).click();
+  await page.getByRole("tab", { name: "Brand reports", exact: true }).click();
   const table = page.getByRole("table", { name: "Brand module availability" });
   const daily = table.getByLabel("Synthetic Rusty · Daily Sales", {
     exact: true,
@@ -133,19 +134,40 @@ test("one brand module setting controls franchisee reporting while access screen
       ).enabled,
     ).toBe(true);
     await page.getByRole("tab", { name: "Franchisees", exact: true }).click();
-    await page.getByRole("button", { name: "Add person", exact: true }).click();
-    const add = page
-      .locator(".card")
-      .filter({ has: page.getByText("Add a person", { exact: true }) });
-    await expect(add.getByLabel("Daily Sales", { exact: true })).toHaveCount(0);
-    await expect(add.getByLabel("Weekly Sales", { exact: true })).toBeVisible();
-    await page.getByRole("tab", { name: "Brand modules", exact: true }).click();
+    await page
+      .getByRole("button", { name: /Preview Valley Restaurants/ })
+      .click();
+    await page.getByRole("button", { name: "Invite", exact: true }).click();
+    const add = page.getByRole("dialog", {
+      name: "Invite someone",
+      exact: true,
+    });
+    await expect(
+      add.getByRole("button", { name: "Daily Sales", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      add.getByRole("button", { name: "Weekly Sales", exact: true }),
+    ).toBeVisible();
+    await add.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("tab", { name: "Brand reports", exact: true }).click();
     await daily.check();
     await save();
     changed = false;
     await page.getByRole("tab", { name: "Franchisees", exact: true }).click();
-    await page.getByRole("button", { name: "Add person", exact: true }).click();
-    await expect(page.getByLabel("Daily Sales", { exact: true })).toBeVisible();
+    await page
+      .getByRole("button", { name: /Preview Valley Restaurants/ })
+      .click();
+    await page.getByRole("button", { name: "Invite", exact: true }).click();
+    const restoredInvite = page.getByRole("dialog", {
+      name: "Invite someone",
+      exact: true,
+    });
+    await expect(
+      restoredInvite.getByRole("button", { name: "Daily Sales", exact: true }),
+    ).toBeVisible();
+    await restoredInvite
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
   } finally {
     if (changed) {
       const current = (

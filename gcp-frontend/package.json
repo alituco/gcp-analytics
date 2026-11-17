@@ -23,7 +23,7 @@
     "prepare": "husky",
     "test:item-sales": "node --import tsx --test src/features/itemSales/*.test.ts src/features/itemSales/api/*.test.ts src/lib/auth/moduleAccess.test.ts",
     "test:auth": "node --import tsx --test src/lib/auth/*.test.ts src/lib/api/proxyAuthHeaders.test.ts",
-    "test:access-ui": "node --import tsx --test src/features/accessManagement/*.test.ts",
+    "test:access-ui": "node --import tsx --test src/features/accessManagement/*.test.ts src/features/accountSwitching/*.test.ts",
     "test:access-browser": "playwright test --config playwright.access.config.ts"
   },
   "lint-staged": {

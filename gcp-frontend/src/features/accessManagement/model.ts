@@ -72,6 +72,25 @@ export type Invitation = {
   status: string;
   expires_at: string;
   revision: string;
+  organization_id?: string | null;
+  organization_name?: string | null;
+  franchisee_id?: number | string | null;
+  store_mode?: "selected" | "all_eligible";
+  module_mode?: "selected" | "all_approved";
+  selected_store_ids?: number[];
+  selected_module_ids?: string[];
+  staff_profile_kind?: "corporate_viewer" | "custom_staff" | null;
+  staff_brand_mode?: "all" | "selected" | null;
+  staff_brand_keys?: string[] | null;
+  staff_module_grants?: { moduleId: string; action: string }[] | null;
+  staff_dbac_access?: "read" | "manage" | null;
+};
+export type OverviewMembership = Membership & {
+  organization_id: string;
+  organization_name: string;
+  franchisee_id: number | string | null;
+  organization_active: boolean;
+  franchisee_active: boolean | null;
 };
 export type User = {
   id: string;
@@ -107,6 +126,7 @@ export type Team = {
   stores: Store[];
 };
 export type Overview = {
+  memberships?: OverviewMembership[];
   brandModules: {
     revision: number;
     approvals: {

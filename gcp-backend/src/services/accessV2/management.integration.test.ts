@@ -309,6 +309,179 @@ describe(
       });
     });
 
+    test("platform people overview preserves every membership and safe invitation scope with current franchisee names", async () => {
+      await fixture(async (db, service, f) => {
+        await db.query(
+          "INSERT INTO public.organization_memberships(user_id,organization_id,role,store_mode,module_mode) VALUES($1,$2,'admin','all_eligible','all_approved')",
+          [f.viewerUserId, f.orgB],
+        );
+        await service.mutate(
+          f.platform,
+          "staff.set",
+          { userId: String(f.viewerUserId) },
+          {
+            expectedRevision: 0,
+            reason,
+            profileKind: "corporate_viewer",
+            brandMode: "selected",
+            brandKeys: ["rusty_taco"],
+            moduleGrants: [{ moduleId: "daily-sales", action: "read" }],
+            isActive: true,
+          },
+        );
+        await db.query(
+          "UPDATE public.franchisees SET name='Current franchisee name' WHERE id=(SELECT legacy_franchisee_id FROM public.access_organizations WHERE id=$1)",
+          [f.orgA],
+        );
+        const franchiseeId = (
+          await db.query(
+            "SELECT legacy_franchisee_id FROM public.access_organizations WHERE id=$1",
+            [f.orgA],
+          )
+        ).rows[0].legacy_franchisee_id;
+        const organizationInvite = (await service.mutate(
+          f.admin,
+          "invitation.create",
+          { organizationId: f.orgA },
+          {
+            ...proposal(),
+            email: "invited-viewer@example.invalid",
+            selectedStoreIds: [f.storeA],
+            selectedModuleIds: ["daily-sales"],
+            expectedRevision: await orgRevision(db, f.orgA),
+            reason,
+          },
+        )) as { invitation: { id: string }; invitationToken: string };
+        const staffInvite = (await service.mutate(
+          f.platform,
+          "invitation.staff.create",
+          {},
+          {
+            expectedRevision: 0,
+            reason,
+            email: "invited-staff@example.invalid",
+            profileKind: "corporate_viewer",
+            brandMode: "selected",
+            brandKeys: ["dunn_brothers"],
+            moduleGrants: [{ moduleId: "daily-sales", action: "read" }],
+            dbacAccess: "read",
+          },
+        )) as { invitation: { id: string }; invitationToken: string };
+        const overview = (await service.overview(f.platform)) as {
+          memberships: Record<string, unknown>[];
+          organizations: { id: string; name: string }[];
+          staffProfiles: { user_id: string }[];
+          invitations: Record<string, unknown>[];
+        };
+        const memberships = overview.memberships.filter(
+          (membership) => Number(membership.user_id) === f.viewerUserId,
+        );
+        assert.equal(memberships.length, 2);
+        assert.deepEqual(
+          memberships.find(
+            (membership) => membership.organization_id === f.orgA,
+          ),
+          {
+            id: f.viewerMembershipId,
+            user_id: String(f.viewerUserId),
+            organization_id: f.orgA,
+            role: "viewer",
+            status: "active",
+            store_mode: "selected",
+            module_mode: "selected",
+            revision: String(await memberRevision(db, f.viewerMembershipId)),
+            email: "viewer@example.invalid",
+            account_active: true,
+            organization_name: "Current franchisee name",
+            franchisee_id: franchiseeId,
+            organization_active: true,
+            franchisee_active: true,
+            selected_store_ids: [f.storeA],
+            selected_module_ids: ["daily-sales"],
+          },
+        );
+        const otherMembership = memberships.find(
+          (membership) => membership.organization_id === f.orgB,
+        )!;
+        assert.equal(otherMembership.role, "admin");
+        assert.equal(otherMembership.store_mode, "all_eligible");
+        assert.equal(otherMembership.module_mode, "all_approved");
+        assert.deepEqual(otherMembership.selected_store_ids, []);
+        assert.deepEqual(otherMembership.selected_module_ids, []);
+        assert.ok(
+          overview.staffProfiles.some(
+            (profile) => Number(profile.user_id) === f.viewerUserId,
+          ),
+        );
+        assert.equal(
+          overview.organizations.find((org) => org.id === f.orgA)?.name,
+          "Current franchisee name",
+        );
+        const invitation = overview.invitations.find(
+          (entry) => entry.id === organizationInvite.invitation.id,
+        )!;
+        assert.equal(invitation.organization_id, f.orgA);
+        assert.equal(invitation.organization_name, "Current franchisee name");
+        assert.equal(invitation.franchisee_id, franchiseeId);
+        assert.equal(invitation.target_kind, "organization");
+        assert.equal(invitation.target_role, "viewer");
+        assert.equal(invitation.store_mode, "selected");
+        assert.equal(invitation.module_mode, "selected");
+        assert.deepEqual(invitation.selected_store_ids, [f.storeA]);
+        assert.deepEqual(invitation.selected_module_ids, ["daily-sales"]);
+        assert.equal(invitation.staff_profile_kind, null);
+        const staffInvitation = overview.invitations.find(
+          (entry) => entry.id === staffInvite.invitation.id,
+        )!;
+        assert.equal(staffInvitation.target_kind, "staff");
+        assert.equal(staffInvitation.target_role, null);
+        assert.equal(staffInvitation.organization_id, null);
+        assert.equal(staffInvitation.organization_name, null);
+        assert.equal(staffInvitation.franchisee_id, null);
+        assert.equal(staffInvitation.staff_profile_kind, "corporate_viewer");
+        assert.equal(staffInvitation.staff_brand_mode, "selected");
+        assert.deepEqual(staffInvitation.staff_brand_keys, ["dunn_brothers"]);
+        assert.deepEqual(staffInvitation.staff_module_grants, [
+          { moduleId: "daily-sales", action: "read" },
+        ]);
+        assert.equal(staffInvitation.staff_dbac_access, "read");
+        const team = (await service.team(f.admin, f.orgA)) as {
+          members: { organization_id: string }[];
+          invitations: Record<string, unknown>[];
+        };
+        assert.deepEqual(team.invitations, [invitation]);
+        assert.ok(
+          team.members.every((member) => member.organization_id === f.orgA),
+        );
+        for (const response of [overview, team]) {
+          const serialized = JSON.stringify(response);
+          assert.equal(serialized.includes("password_hash"), false);
+          assert.equal(serialized.includes("token_hash"), false);
+          for (const created of [organizationInvite, staffInvite]) {
+            assert.equal(serialized.includes(created.invitationToken), false);
+            assert.equal(
+              serialized.includes(
+                createHash("sha256")
+                  .update(created.invitationToken)
+                  .digest("hex"),
+              ),
+              false,
+            );
+          }
+        }
+        for (const actor of [
+          f.owner,
+          f.admin,
+          f.viewer,
+          f.other,
+          { userId: f.viewerUserId, contextHeader: undefined },
+          { userId: f.viewerUserId, contextHeader: "staff" },
+        ]) {
+          await forbidden(service.overview(actor));
+        }
+      });
+    });
+
     test("real management HTTP routes deny outsider-ID bypass in business contexts and preserve platform assignment", async () => {
       await fixture(async (db, _service, f) => {
         const originalQuery = pool.query;

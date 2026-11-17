@@ -62,7 +62,11 @@ export async function getStores(req: Request, res: Response) {
 
   const storesNested = await Promise.all(
     brandKeys.map((brandKey) =>
-      getUserAccessibleStores(user.franchisee_id ?? 0, brandKey, Boolean(scoped)),
+      getUserAccessibleStores(
+        user.franchisee_id ?? 0,
+        brandKey,
+        Boolean(scoped),
+      ),
     ),
   );
 

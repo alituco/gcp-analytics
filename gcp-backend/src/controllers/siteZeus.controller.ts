@@ -7,7 +7,7 @@ import {
   SITEZEUS_REVENUE_STATS,
 } from "../services/siteZeus/siteZeusData";
 
-/** The brand dataset includes prospective sites, so only approved corporate readers or platform administrators can receive it. */
+/** The brand dataset is restricted to platform administrators. */
 export async function getSiteZeus(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;

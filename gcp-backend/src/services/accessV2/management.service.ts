@@ -347,7 +347,18 @@ export class AccessManagementService {
         FROM public.users u LEFT JOIN public.authorization_rollout_state r ON r.user_id=u.id
         LEFT JOIN public.platform_admin_assignments p ON p.user_id=u.id LEFT JOIN public.dbac_access_grants d ON d.user_id=u.id ORDER BY u.id`);
       const organizations = await client.query(
-        "SELECT * FROM public.access_organizations ORDER BY name,id",
+        `SELECT o.id,COALESCE(f.name,o.name) AS name,o.legacy_franchisee_id,o.is_active,o.revision,o.created_at,o.updated_at
+        FROM public.access_organizations o LEFT JOIN public.franchisees f ON f.id=o.legacy_franchisee_id ORDER BY name,o.id`,
+      );
+      const memberships = await client.query(
+        `SELECT m.id,m.user_id,m.organization_id,m.role,m.status,m.store_mode,m.module_mode,m.revision,
+        u.email,u.is_active AS account_active,COALESCE(f.name,o.name) AS organization_name,
+        o.legacy_franchisee_id AS franchisee_id,o.is_active AS organization_active,f.is_active AS franchisee_active,
+        COALESCE((SELECT jsonb_agg(s.store_id ORDER BY s.store_id) FROM public.membership_store_selections s WHERE s.membership_id=m.id),'[]') AS selected_store_ids,
+        COALESCE((SELECT jsonb_agg(s.module_id ORDER BY s.module_id) FROM public.membership_module_selections s WHERE s.membership_id=m.id),'[]') AS selected_module_ids
+        FROM public.organization_memberships m JOIN public.users u ON u.id=m.user_id
+        JOIN public.access_organizations o ON o.id=m.organization_id LEFT JOIN public.franchisees f ON f.id=o.legacy_franchisee_id
+        ORDER BY u.email,organization_name,m.id`,
       );
       const stores =
         await client.query(`SELECT s.id,s.store_key,s.brand_key,s.display_name,s.is_active,s.owner_franchisee_id,
@@ -364,12 +375,20 @@ export class AccessManagementService {
         "SELECT * FROM public.access_audit_events ORDER BY id DESC LIMIT 100",
       );
       const invitations = await client.query(
-        "SELECT id,email,target_kind,target_role,status,expires_at,revision FROM public.access_invitations ORDER BY created_at DESC LIMIT 200",
+        `SELECT i.id,i.email,i.target_kind,i.target_role,i.status,i.expires_at,i.revision,
+        i.organization_id,COALESCE(f.name,o.name) AS organization_name,o.legacy_franchisee_id AS franchisee_id,
+        i.store_mode,i.module_mode,
+        COALESCE((SELECT jsonb_agg(s.store_id ORDER BY s.store_id) FROM public.invitation_store_selections s WHERE s.invitation_id=i.id),'[]') AS selected_store_ids,
+        COALESCE((SELECT jsonb_agg(s.module_id ORDER BY s.module_id) FROM public.invitation_module_selections s WHERE s.invitation_id=i.id),'[]') AS selected_module_ids,
+        i.staff_profile_kind,i.staff_brand_mode,i.staff_brand_keys,i.staff_module_grants,i.staff_dbac_access
+        FROM public.access_invitations i LEFT JOIN public.access_organizations o ON o.id=i.organization_id
+        LEFT JOIN public.franchisees f ON f.id=o.legacy_franchisee_id ORDER BY i.created_at DESC,i.id LIMIT 200`,
       );
       return {
         franchisees: await listFranchiseeAccess(client),
         users: users.rows,
         organizations: organizations.rows,
+        memberships: memberships.rows,
         stores: stores.rows,
         staffProfiles: profiles.rows,
         brands: brands.rows,
@@ -411,7 +430,14 @@ export class AccessManagementService {
       [id],
     );
     const invitations = await client.query(
-      "SELECT id,email,target_role,store_mode,module_mode,status,expires_at,revision FROM public.access_invitations WHERE organization_id=$1 ORDER BY created_at DESC",
+      `SELECT i.id,i.email,i.target_kind,i.target_role,i.status,i.expires_at,i.revision,
+      i.organization_id,COALESCE(f.name,o.name) AS organization_name,o.legacy_franchisee_id AS franchisee_id,
+      i.store_mode,i.module_mode,
+      COALESCE((SELECT jsonb_agg(s.store_id ORDER BY s.store_id) FROM public.invitation_store_selections s WHERE s.invitation_id=i.id),'[]') AS selected_store_ids,
+      COALESCE((SELECT jsonb_agg(s.module_id ORDER BY s.module_id) FROM public.invitation_module_selections s WHERE s.invitation_id=i.id),'[]') AS selected_module_ids,
+      i.staff_profile_kind,i.staff_brand_mode,i.staff_brand_keys,i.staff_module_grants,i.staff_dbac_access
+      FROM public.access_invitations i LEFT JOIN public.access_organizations o ON o.id=i.organization_id
+      LEFT JOIN public.franchisees f ON f.id=o.legacy_franchisee_id WHERE i.organization_id=$1 ORDER BY i.created_at DESC,i.id`,
       [id],
     );
     const modules = await client.query(

@@ -1,4 +1,8 @@
-import { readSelectedBrand, accessFetch, storeSelectedBrand } from "@/src/lib/access/client";
+import {
+  readSelectedBrand,
+  accessFetch,
+  storeSelectedBrand,
+} from "@/src/lib/access/client";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
 import {
@@ -259,8 +263,7 @@ const Page = () => {
             user,
             readSelectedBrand(),
           );
-          if (selectedBrand)
-            storeSelectedBrand(selectedBrand);
+          if (selectedBrand) storeSelectedBrand(selectedBrand);
           else storeSelectedBrand(null);
           router.replace(getAuthLandingPath(user));
           return;

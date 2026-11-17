@@ -3,12 +3,12 @@ import type { Page } from "@playwright/test";
 const email = (name: string) => `${name}@access-preview.example.invalid`;
 async function switchAccount(page: Page, name: string) {
   await page
-    .getByRole("button", { name: "Switch account", exact: true })
+    .getByRole("button", { name: "View as", exact: true })
     .filter({ visible: true })
     .click();
   await page.getByLabel("Find an account", { exact: true }).fill(email(name));
   await page
-    .getByRole("button", {
+    .getByRole("option", {
       name: new RegExp(email(name).replaceAll(".", "\\.")),
     })
     .filter({ visible: true })
@@ -59,7 +59,7 @@ test("platform acts with viewer store permissions in one tab, retains its own se
   const own = await context.newPage();
   await own.goto("/app/access");
   await expect(
-    own.getByRole("heading", { name: "Access administration", exact: true }),
+    own.getByRole("heading", { name: "Access", exact: true }),
   ).toBeVisible();
   await expect(
     own.getByText(`Acting as ${email("viewer")}`, { exact: true }),
@@ -101,14 +101,16 @@ test("platform acts with viewer store permissions in one tab, retains its own se
     .click();
   await returning;
   await page.waitForLoadState("domcontentloaded");
-  await expect
-    .poll(() =>
-      page.evaluate(() => sessionStorage.getItem("dashboard-act-as-user-v1")),
-    )
-    .toBeNull();
+  await expect(async () => {
+    expect(
+      await page.evaluate(() =>
+        sessionStorage.getItem("dashboard-act-as-user-v1"),
+      ),
+    ).toBeNull();
+  }).toPass({ timeout: 15_000 });
   await page.goto("/app/access");
   await expect(
-    page.getByRole("heading", { name: "Access administration", exact: true }),
+    page.getByRole("heading", { name: "Access", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: info.outputPath("own-account-restored.png"),
@@ -126,22 +128,23 @@ test("acting as an owner permits its team action with the target header", async 
     sessionStorage.getItem("dashboard-act-as-user-v1"),
   );
   const invited = email(`acting-viewer-${Date.now()}`);
-  await page.getByRole("button", { name: "Add person", exact: true }).click();
-  await page.locator("#team-invite-email").fill(invited);
-  const form = page
-    .locator(".card")
-    .filter({ has: page.locator("#team-invite-email") });
-  await expect(
-    form.getByRole("combobox", { name: "Role", exact: true }).locator("option"),
-  ).toHaveText(["Admin", "Viewer"]);
-  await form
-    .getByLabel("Preview Valley Central · 9001", { exact: true })
-    .check();
-  await form.getByLabel("Daily Sales", { exact: true }).check();
-  await form
-    .getByRole("button", { name: "Create invitation", exact: true })
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const modal = page.getByRole("dialog", {
+    name: "Invite someone",
+    exact: true,
+  });
+  await modal.getByLabel("Email", { exact: true }).fill(invited);
+  const roles = modal.getByRole("group", { name: "Role", exact: true });
+  await expect(roles.getByRole("button")).toHaveCount(2);
+  await expect(roles.getByRole("button", { name: /^Admin / })).toBeVisible();
+  await expect(roles.getByRole("button", { name: /^Viewer / })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await modal
+    .getByRole("button", { name: "Preview Valley Central 9001", exact: true })
     .click();
-  const modal = page.getByRole("dialog");
+  await modal.getByRole("button", { name: "Daily Sales", exact: true }).click();
   await modal
     .getByLabel("Reason for this change")
     .fill("Synthetic full target-action proof");
@@ -153,7 +156,7 @@ test("acting as an owner permits its team action with the target header", async 
       ),
   );
   await modal
-    .getByRole("button", { name: "Confirm change", exact: true })
+    .getByRole("button", { name: "Create invite link", exact: true })
     .click();
   const response = await mutation;
   expect(response.ok()).toBe(true);
@@ -173,7 +176,7 @@ test("viewer has no switching control and cannot call the account directory", as
 }) => {
   await login(page, "viewer");
   await expect(
-    page.getByRole("button", { name: "Switch account", exact: true }),
+    page.getByRole("button", { name: "View as", exact: true }),
   ).toHaveCount(0);
   expect((await page.request.get("/api/access/admin/accounts")).status()).toBe(
     403,
@@ -191,13 +194,11 @@ test("invalid start metadata cannot change the acting account", async ({
       },
     }),
   );
-  await page
-    .getByRole("button", { name: "Switch account", exact: true })
-    .click();
+  await page.getByRole("button", { name: "View as", exact: true }).click();
   await page
     .getByLabel("Find an account", { exact: true })
     .fill(email("viewer"));
-  await page.getByRole("button", { name: new RegExp(email("viewer")) }).click();
+  await page.getByRole("option", { name: new RegExp(email("viewer")) }).click();
   await expect(
     page.getByText(
       "Unable to switch to this account. Your current account is unchanged.",
@@ -226,7 +227,7 @@ test("missing target metadata cannot render real-admin access and explicit exit 
     page.getByRole("button", { name: "Return to my account", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { name: "Access administration", exact: true }),
+    page.getByRole("heading", { name: "Access", exact: true }),
   ).toHaveCount(0);
   expect(
     await page.evaluate(() =>
@@ -242,14 +243,16 @@ test("missing target metadata cannot render real-admin access and explicit exit 
     .click();
   await returning;
   await page.waitForLoadState("domcontentloaded");
-  await expect
-    .poll(() =>
-      page.evaluate(() => sessionStorage.getItem("dashboard-act-as-user-v1")),
-    )
-    .toBeNull();
+  await expect(async () => {
+    expect(
+      await page.evaluate(() =>
+        sessionStorage.getItem("dashboard-act-as-user-v1"),
+      ),
+    ).toBeNull();
+  }).toPass({ timeout: 15_000 });
   await page.goto("/app/access");
   await expect(
-    page.getByRole("heading", { name: "Access administration", exact: true }),
+    page.getByRole("heading", { name: "Access", exact: true }),
   ).toBeVisible();
 });
 
@@ -274,7 +277,7 @@ for (const stopOutcome of ["failure", "timeout"] as const)
       .toBe(true);
     await expect(
       page
-        .getByRole("button", { name: "Switch account", exact: true })
+        .getByRole("button", { name: "View as", exact: true })
         .filter({ visible: true }),
     ).toBeVisible();
     await page.screenshot({
@@ -306,3 +309,35 @@ for (const stopOutcome of ["failure", "timeout"] as const)
       .toBeNull();
     await expect(page.locator(".acting-account-banner")).toHaveCount(0);
   });
+
+test("View as palette opens with a shortcut, closes with Escape, and selects a real account by keyboard", async ({
+  page,
+}) => {
+  await login(page, "platform");
+  await expect(
+    page.getByRole("button", { name: "View as", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Control+j");
+  const palette = page.getByRole("dialog", { name: "View as another account" });
+  await expect(palette).toBeVisible();
+  const search = palette.getByRole("combobox", {
+    name: "Find an account",
+    exact: true,
+  });
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(palette).not.toBeVisible();
+  await page.getByRole("button", { name: "View as", exact: true }).click();
+  await search.fill(email("viewer"));
+  const result = palette.getByRole("option", {
+    name: new RegExp(email("viewer")),
+  });
+  await expect(result).toBeVisible();
+  await search.press("ArrowDown");
+  await expect(result).toHaveAttribute("aria-selected", "true");
+  await search.press("Enter");
+  await expect(
+    page.getByText(`Acting as ${email("viewer")}`, { exact: true }),
+  ).toBeVisible();
+  await expect(palette).not.toBeVisible();
+});

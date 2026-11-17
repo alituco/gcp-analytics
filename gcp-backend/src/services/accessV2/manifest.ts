@@ -91,8 +91,8 @@ export const ACCESS_MANIFEST = {
     "run",
     "settings.update",
   ]),
-  // Protected brand API includes prospective sites without stable store IDs.
-  "site-zeus": reading(RUSTY, false, "brand"),
+  // Platform-only, including when an older staff profile still contains a grant.
+  "site-zeus": administrative(RUSTY, ["read", "export"], "brand"),
   "ezcater-connection": administrative(
     BOTH,
     ["read", "run", "settings.update", "send"],

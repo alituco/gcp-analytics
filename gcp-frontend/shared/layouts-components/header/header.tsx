@@ -2,6 +2,7 @@ import {
   SwitchAccountControl,
   useAccountAuthority,
 } from "@/src/features/accountSwitching/AccountSwitching";
+import accountStyles from "@/src/features/accountSwitching/AccountSwitching.module.css";
 import {
   accessFetch,
   BRAND_CHANGE_EVENT,
@@ -951,7 +952,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                 {accessView.canManagePlatform && (
                   <Link
                     href="/app/access"
-                    className="btn btn-sm btn-outline-primary text-nowrap"
+                    className={`${accountStyles.headerButton} ${accountStyles.accessButton}`}
                   >
                     Access
                   </Link>
@@ -959,7 +960,7 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                 {!accessView.canManagePlatform && accessView.canManageTeam && (
                   <Link
                     href="/app/team"
-                    className="btn btn-sm btn-outline-primary text-nowrap"
+                    className={`${accountStyles.headerButton} ${accountStyles.accessButton}`}
                   >
                     Manage team
                   </Link>

@@ -206,7 +206,14 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
     return json(`/audit?${query}`);
   }
 
-  async function downloadItemSalesCsv(input: ItemSalesExportInput | (Omit<ItemSalesExportInput, "items" | "groupId" | "groupVersion"> & { groupId: number; groupVersion: number })): Promise<{
+  async function downloadItemSalesCsv(
+    input:
+      | ItemSalesExportInput
+      | (Omit<ItemSalesExportInput, "items" | "groupId" | "groupVersion"> & {
+          groupId: number;
+          groupVersion: number;
+        }),
+  ): Promise<{
     filename: string;
     rowCount: number | null;
     availableThrough: string | null;

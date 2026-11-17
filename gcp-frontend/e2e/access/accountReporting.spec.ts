@@ -74,9 +74,9 @@ test("owner of one business and viewer of another combines reports but can manag
   expect(data.otherStatus).toBe(403);
   await page.goto("/app/team");
   await expect(
-    page.getByRole("heading", { name: "Manage team", exact: true }),
+    page.getByRole("heading", { name: "Your team", exact: true }),
   ).toBeVisible();
-  await expect(page.locator("#team-franchisee-selector")).toHaveCount(0);
+  await expect(page.getByLabel("Franchisee", { exact: true })).toHaveCount(0);
   await expect(page.getByText(valley, { exact: true }).first()).toBeVisible();
 });
 
@@ -87,23 +87,19 @@ test("team business selector applies the manager's role for each target", async 
   await page.goto("/app/team");
   const business = page.getByLabel("Franchisee", { exact: true });
   await expect(business.locator("option")).toHaveCount(2);
-  const invitation = page
-    .locator(".card")
-    .filter({ has: page.locator("#team-invite-email") });
   await business.selectOption({ label: valley });
-  await page.getByRole("button", { name: "Add person", exact: true }).click();
-  await expect(
-    invitation
-      .getByRole("combobox", { name: "Role", exact: true })
-      .locator("option"),
-  ).toHaveText(["Viewer"]);
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const invitation = page.getByRole("dialog", {
+    name: "Invite someone",
+    exact: true,
+  });
+  const roles = invitation.getByRole("group", { name: "Role", exact: true });
+  await expect(roles.locator("button strong")).toHaveText(["Viewer"]);
+  await invitation.getByRole("button", { name: "Cancel", exact: true }).click();
   await business.selectOption({ label: lake });
-  await page.getByRole("button", { name: "Add person", exact: true }).click();
-  await expect(
-    invitation
-      .getByRole("combobox", { name: "Role", exact: true })
-      .locator("option"),
-  ).toHaveText(["Admin", "Viewer"]);
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  await expect(roles.locator("button strong")).toHaveText(["Admin", "Viewer"]);
+  await invitation.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByLabel("Business or workspace")).toHaveCount(0);
 });
 

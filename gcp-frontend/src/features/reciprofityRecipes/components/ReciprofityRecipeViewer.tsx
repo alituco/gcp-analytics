@@ -91,7 +91,11 @@ function ErrorView({
   );
 }
 
-export default function ReciprofityRecipeViewer({ readOnly = false }: { readOnly?: boolean }) {
+export default function ReciprofityRecipeViewer({
+  readOnly = false,
+}: {
+  readOnly?: boolean;
+}) {
   const router = useRouter();
   const selectedRecipeId = router.isReady
     ? parseCatalogId(router.query.recipeId)
