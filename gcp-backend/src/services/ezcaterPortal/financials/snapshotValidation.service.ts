@@ -144,6 +144,14 @@ const AD_SAFE_FIELDS = [
 ];
 const MAX_CENTS = 99_999_999_999_999_999_999n; // NUMERIC(20,2)
 
+export class MissingFoodItemDetailsError extends Error {
+  constructor(public readonly orderCount: number) {
+    super(
+      `Invalid ezCater financial snapshot: missing food-item details for ${orderCount} paid order${orderCount === 1 ? "" : "s"}`,
+    );
+  }
+}
+
 export function invalid(message: string): never {
   throw new Error(`Invalid ezCater financial snapshot: ${message}`);
 }
@@ -456,6 +464,30 @@ export async function validateFinancialSnapshot(
         (/^Workbook and payment amount differ for payment item \d+$/.test(w) ||
           w === "Order payouts plus advertising do not equal the payment."),
     );
+  // This is still a blocking validation failure. Report only a count from the
+  // scraper's exact known warning, never vendor text or payment-item IDs.
+  const missingFoodItemIds = Array.isArray(reconciliation.warnings)
+    ? reconciliation.warnings.map((warning) => {
+        const match =
+          typeof warning === "string"
+            ? /^Paid food has no returned line items for payment item (\d+)$/.exec(
+                warning,
+              )
+            : null;
+        return match && match[0] === warning ? match[1] : null;
+      })
+    : [];
+  if (
+    (manifest.schemaVersion === 2 ||
+      (manifest.schemaVersion === 1 && location.legacy)) &&
+    manifest.status === "complete" &&
+    manifest.reconciliationStatus === "needs_review" &&
+    reconciliation.status === "needs_review" &&
+    missingFoodItemIds.length > 0 &&
+    missingFoodItemIds.every((id) => id !== null) &&
+    new Set(missingFoodItemIds).size === missingFoodItemIds.length
+  )
+    throw new MissingFoodItemDetailsError(missingFoodItemIds.length);
   if (
     (manifest.schemaVersion !== 2 &&
       !(manifest.schemaVersion === 1 && location.legacy)) ||

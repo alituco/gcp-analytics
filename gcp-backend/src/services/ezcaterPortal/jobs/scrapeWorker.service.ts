@@ -10,6 +10,7 @@ import {
   listPortalAccounts,
 } from "../config/accounts";
 import { importFinancialSnapshot } from "../financials/paymentStorage.service";
+import { MissingFoodItemDetailsError } from "../financials/snapshotValidation.service";
 import {
   archiveSourceSnapshot,
   isSourceArchiveEnabled,
@@ -356,7 +357,9 @@ export async function processRun(runId: string) {
           );
           throw new RunFailure(
             "needs_review",
-            `Payment ${item.payment_id}: saved snapshot is invalid or older than the imported data. Resume to fetch a fresh snapshot; verified data was retained.`,
+            error instanceof MissingFoodItemDetailsError
+              ? `Payment ${item.payment_id}: the saved capture reports missing food-item details for ${error.orderCount} paid order${error.orderCount === 1 ? "" : "s"}. Import is paused; previously verified data was retained.`
+              : `Payment ${item.payment_id}: saved snapshot is invalid or older than the imported data. Resume to fetch a fresh snapshot; verified data was retained.`,
           );
         }
         throw new RunFailure(
