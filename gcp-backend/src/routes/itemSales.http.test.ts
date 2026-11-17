@@ -6,7 +6,13 @@ import jwt from "jsonwebtoken";
 import { pool } from "../config/db";
 import type { DbUser } from "../repositories/users.repo";
 
-test("Dunn Item Sales is available to standard users while only Rusty Item Sales remains disabled", async (t) => {
+test("Legacy compatibility preserves Dunn Item Sales for standard users and keeps Rusty Item Sales disabled", async (t) => {
+  const previous = process.env.ACCESS_REQUIRE_V2;
+  process.env.ACCESS_REQUIRE_V2 = "false";
+  t.after(() => {
+    if (previous === undefined) delete process.env.ACCESS_REQUIRE_V2;
+    else process.env.ACCESS_REQUIRE_V2 = previous;
+  });
   const req = createRequire(__filename);
   const user: DbUser = {
     id: 72,

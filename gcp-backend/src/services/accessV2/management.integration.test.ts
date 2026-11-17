@@ -9,6 +9,7 @@ import type { Pool } from "pg";
 import { pool } from "../../config/db";
 import { env } from "../../config/env";
 import { accessManagementRoutes } from "../../routes/access.routes";
+import { legacyCredentialsAllowed } from "../auth/authHttp";
 import {
   AccessManagementService,
   lockAccessManagement,
@@ -906,6 +907,64 @@ describe(
           ).rows[0].is_active,
           false,
         );
+      });
+    });
+
+    test("legacy session cutoff survives suspension and reactivation in hybrid mode", async () => {
+      await fixture(async (db, service, f) => {
+        const target = { userId: String(f.targetUserId) };
+        const readAccount = async () =>
+          (
+            await db.query<{
+              auth_policy: string;
+              is_active: boolean;
+              legacy_auth_valid_after: Date | null;
+              access_revision: string;
+            }>(
+              "SELECT auth_policy,is_active,legacy_auth_valid_after,access_revision FROM public.users WHERE id=$1",
+              [f.targetUserId],
+            )
+          ).rows[0];
+        const before = await readAccount();
+        assert.equal(before.legacy_auth_valid_after, null);
+        await service.mutate(f.platform, "user.update", target, {
+          expectedRevision: Number(before.access_revision),
+          isActive: false,
+          reason,
+        });
+        const suspended = await readAccount();
+        assert.equal(suspended.is_active, false);
+        assert.ok(suspended.legacy_auth_valid_after);
+        await service.mutate(f.platform, "user.update", target, {
+          expectedRevision: Number(suspended.access_revision),
+          isActive: true,
+          reason,
+        });
+        const active = await readAccount();
+        assert.equal(active.is_active, true);
+        assert.ok(active.legacy_auth_valid_after);
+        assert.ok(
+          active.legacy_auth_valid_after >= suspended.legacy_auth_valid_after,
+        );
+        const cutoffSecond = Math.floor(
+          active.legacy_auth_valid_after.getTime() / 1000,
+        );
+        const oldMode = process.env.AUTH_MODE;
+        try {
+          process.env.AUTH_MODE = "hybrid";
+          assert.equal(
+            legacyCredentialsAllowed(active, cutoffSecond - 1),
+            false,
+          );
+          assert.equal(legacyCredentialsAllowed(active, cutoffSecond), false);
+          assert.equal(
+            legacyCredentialsAllowed(active, cutoffSecond + 1),
+            true,
+          );
+        } finally {
+          if (oldMode === undefined) delete process.env.AUTH_MODE;
+          else process.env.AUTH_MODE = oldMode;
+        }
       });
     });
 

@@ -64,7 +64,7 @@ jobs:
         env:
           ACCESS_BROWSER_ALLOW_RUN: synthetic-local-preview
           ACCESS_BROWSER_MANAGE_SERVERS: "true"
-      - run: npx tsc --noEmit
+      - run: npx tsc -p e2e/tsconfig.json --noEmit
         working-directory: gcp-frontend
       - run: npm ci
         working-directory: infra/cognito-user-migration

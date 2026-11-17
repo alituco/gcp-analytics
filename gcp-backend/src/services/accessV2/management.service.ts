@@ -597,7 +597,13 @@ export class AccessManagementService {
           if (!active) await this.requireReplacementAdmin(client, userId);
           const updated = (
             await client.query(
-              "UPDATE public.users SET is_active=$2,updated_at=now() WHERE id=$1 RETURNING id,is_active,access_revision",
+              `UPDATE public.users SET
+                legacy_auth_valid_after = CASE
+                  WHEN auth_policy='legacy' AND is_active IS DISTINCT FROM $2::boolean
+                    THEN GREATEST(legacy_auth_valid_after,clock_timestamp())
+                  ELSE legacy_auth_valid_after END,
+                is_active=$2,updated_at=now()
+               WHERE id=$1 RETURNING id,is_active,access_revision`,
               [userId, active],
             )
           ).rows[0];
