@@ -6,6 +6,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import type { Pool } from "pg";
 import { getPortalAccount } from "../config/accounts";
+import { MissingFoodItemDetailsError } from "../financials/snapshotValidation.service";
 import {
   financialPaymentDetail as financialPaymentDetailImpl,
   importFinancialSnapshot as importFinancialSnapshotImpl,
@@ -606,6 +607,70 @@ test("legacy settlement-only review is importable without editing original evide
   await importFinancialSnapshot(directory, { pool: db.pool });
   await importFinancialSnapshot(directory, { pool: db.pool });
   assert.equal(db.state.orders.size, 2);
+});
+
+test("missing food-item detail blocks import with a count-only diagnostic", async (t) => {
+  const value = fixture();
+  Object.assign(value.manifest, {
+    schemaVersion: 2,
+    accountKey: "rusty_taco",
+    portalAccountId: getPortalAccount("rusty_taco").expectedPortalAccountId,
+    reconciliationStatus: "needs_review",
+  });
+  value.reconciliation.status = "needs_review";
+  value.reconciliation.warnings = value.orders.map(
+    (order) =>
+      `Paid food has no returned line items for payment item ${order.paymentItemId}`,
+  );
+  for (const order of value.orders) order.order.catererCart.foodLineItems = [];
+  const directory = await saveFixture(t, value, "rusty_taco");
+  const db = new FakeDatabase();
+  await assert.rejects(
+    importFinancialSnapshot(directory, { pool: db.pool }),
+    (error: unknown) => {
+      assert.ok(error instanceof MissingFoodItemDetailsError);
+      assert.equal(error.orderCount, 2);
+      assert.equal(
+        error.message,
+        "Invalid ezCater financial snapshot: missing food-item details for 2 paid orders",
+      );
+      return true;
+    },
+  );
+  assert.equal(db.connections, 0);
+  assert.equal(db.paymentWrites, 0);
+  assert.equal(db.queries.length, 0);
+});
+
+test("unknown, mixed and malformed review warnings keep the generic validation error", async (t) => {
+  const known = "Paid food has no returned line items for payment item 201";
+  const cases: unknown[] = [
+    ["private-vendor-payload"],
+    [known, "private-vendor-payload"],
+    ["Paid food has no returned line items for payment item private-id"],
+    [known + "\n"],
+    [known, known],
+    [null],
+    { message: known },
+  ];
+  for (const warnings of cases) {
+    const value = fixture();
+    value.manifest.reconciliationStatus = "needs_review";
+    Object.assign(value.reconciliation, { status: "needs_review", warnings });
+    const directory = await saveFixture(t, value);
+    const db = new FakeDatabase();
+    await assert.rejects(
+      importFinancialSnapshot(directory, { pool: db.pool }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.ok(!(error instanceof MissingFoodItemDetailsError));
+        assert.match(error.message, /^Invalid ezCater financial snapshot:/);
+        assert.doesNotMatch(error.message, /private-/);
+        return true;
+      },
+    );
+    assert.equal(db.connections, 0);
+  }
 });
 
 test("a financial import links only a matching completed source archive", async (t) => {

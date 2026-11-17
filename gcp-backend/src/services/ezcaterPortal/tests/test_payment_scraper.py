@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 import zipfile
 from payment_scraper import (collect, identifier, money, order_key, reconcile, workbook_rows,
-                       scrape_payment, check_modifiers, ORDER)
+                       scrape_payment, check_modifiers, has_food_items, ORDER)
 
 def sample_sheets():
     return {'Order Data': [{'Order Number': '# ABC-123', 'Caterer Total Due': '10.05', 'Food Total': '0'},
@@ -106,6 +106,62 @@ class FinancialTest(unittest.TestCase):
             self.assertNotIn(field, ORDER)
         self.assertIn('foodLineItems', ORDER)
         self.assertIn('modifiers', ORDER)
+        self.assertIn('orderItems', ORDER)
+        self.assertIn('itemChoices(customerViewableOnly: false)', ORDER)
+
+    def test_food_presence_accepts_native_items_but_not_fee_rows_or_malformed_items(self):
+        for cart in ({'foodLineItems': [{'uuid': 'food-1'}], 'orderItems': []},
+                     {'foodLineItems': [], 'orderItems': [{'id': 'classic-1'}]},
+                     {'foodLineItems': None, 'orderItems': [{'id': 'classic-1'}]}):
+            check_modifiers({'catererCart': cart})
+            self.assertTrue(has_food_items({'catererCart': cart}))
+        self.assertFalse(has_food_items({'catererCart': {
+            'foodLineItems': [], 'orderItems': [],
+            'lineItems': [{'id': 'fee-1', 'type': 'DELIVERY_FEE', 'amount': 10}]
+        }}))
+        for items in ({'id': 'not-a-list'}, [None], [{}], [{'id': ''}]):
+            with self.subTest(items=items), self.assertRaises(RuntimeError):
+                has_food_items({'catererCart': {'foodLineItems': [], 'orderItems': items}})
+
+    def test_classic_items_and_choices_are_preserved_without_rewriting_legacy_food_items(self):
+        classic_item = {
+            'id': 'classic-1', 'name': 'Taco tray', 'quantity': 1, 'price': '10.00',
+            'total': '10.00', 'menuItem': {'id': 'menu-1', 'description': 'Tray'},
+            'orderItemOptions': [{'id': 'option-1', 'catererLabel': 'Protein',
+                                  'orderItemChoices': [{'id': 'choice-1', 'name': 'Beans',
+                                                        'effectiveQuantity': 1, 'price': '0.00',
+                                                        'subQuantityPercentage': 100}]}],
+        }
+        for cart, expected_status in [
+            ({'foodLineItems': [], 'orderItems': [classic_item]}, 'matched'),
+            ({'foodLineItems': None, 'orderItems': [classic_item]}, 'matched'),
+            ({'foodLineItems': [{'uuid': 'legacy-1', 'modifiers': []}], 'orderItems': []}, 'matched'),
+            ({'foodLineItems': [], 'orderItems': [],
+              'lineItems': [{'id': 'fee-1', 'type': 'DELIVERY_FEE', 'amount': 10}]}, 'needs_review'),
+        ]:
+            with self.subTest(status=expected_status, cart=cart), tempfile.TemporaryDirectory() as temp:
+                sheets = sample_sheets(); sheets['Order Data'][0]['Food Total'] = '10.00'
+                order = {'id': '11', 'uuid': 'uuid', 'orderNumber': 'ABC123',
+                         'caterer': {'id': '6'}, 'catererCart': cart}
+                header = {'id': '123', 'amount': 9.05, 'recipientId': '6',
+                          'vendorPaymentItems': {'totalCount': 1, 'edges': [{'node': entries()[0]}]}}
+                portal = Mock(); portal.state = {'status': 'connected', 'accountKey': 'rusty_taco',
+                                                 'portalAccountId': '943610'}
+                portal.download_report.return_value = (b'original workbook', [])
+                portal.graphql.side_effect = [
+                    {'me': {'catererAccount': {'billing': {'vendorPayment': header}}}},
+                    {'me': {'catererAccount': {'order': order}}},
+                ]
+                with patch('payment_scraper.workbook_rows', return_value=sheets):
+                    result = scrape_payment(portal, '123', temp)
+                self.assertEqual(result['reconciliation']['status'], expected_status)
+                folder = Path(temp) / '123' / result['runId']
+                saved = json.loads((folder / 'orders.ndjson').read_text())
+                self.assertEqual(saved['order']['catererCart'], cart)
+                self.assertEqual((folder / 'payment.xlsx').read_bytes(), b'original workbook')
+                warnings = result['reconciliation']['warnings']
+                self.assertEqual(warnings, [] if expected_status == 'matched' else
+                                 ['Paid food has no returned line items for payment item 1'])
 
     def test_deep_modifiers_stop_instead_of_truncation(self):
         check_modifiers({'catererCart': {'foodLineItems': [{'modifiers': []}]}})
