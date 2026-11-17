@@ -63,7 +63,7 @@ export type BackfillManifest = {
     legacyFranchiseeId: number;
     expectedName: string;
     sourceFactsHash: string;
-    classification: "corporate_scope" | "business";
+    classification: "corporate_scope" | "business" | "deferred";
     organizationId: string | null;
     organizationName: string | null;
     approvals: Array<{ brandKey: string; moduleId: ModuleId }>;
@@ -360,6 +360,7 @@ export function parseBackfillManifest(value: unknown): BackfillManifest {
       const classification = choice(g.classification, [
         "business",
         "corporate_scope",
+        "deferred",
       ]);
       const approvals = unique(
         list(g.approvals, (x) => {
@@ -377,12 +378,16 @@ export function parseBackfillManifest(value: unknown): BackfillManifest {
         ),
       );
       if (
-        classification === "corporate_scope" &&
+        classification !== "business" &&
         (g.organizationId !== null ||
           g.organizationName !== null ||
           approvals.length)
       )
-        return fail("VISIBILITY_IS_NOT_OWNERSHIP");
+        return fail(
+          classification === "deferred"
+            ? "DEFERRED_GROUP_CANNOT_GRANT_ACCESS"
+            : "VISIBILITY_IS_NOT_OWNERSHIP",
+        );
       return {
         legacyFranchiseeId: integer(g.legacyFranchiseeId),
         expectedName: text(g.expectedName),

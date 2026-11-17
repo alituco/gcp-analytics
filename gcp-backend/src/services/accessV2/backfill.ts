@@ -59,6 +59,7 @@ type GroupFacts = {
   sourceFactsHash: string;
   ownedStoreIds: number[];
   visibleStoreIds: number[];
+  hasExternalVisibilityGrant: boolean;
 };
 type StoreFacts = {
   storeId: number;
@@ -215,7 +216,10 @@ async function snapshot(client: PoolClient): Promise<BackfillSnapshot> {
   const groups = (
     await client.query(`SELECT f.id,f.name,f.is_active,encode(sha256(convert_to(jsonb_build_object('group',to_jsonb(f),'visibility',COALESCE((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.store_id) FROM public.franchisee_store_access v WHERE v.franchisee_id=f.id),'[]'))::text,'UTF8')),'hex') AS source_facts_hash,
  COALESCE((SELECT jsonb_agg(s.id ORDER BY s.id) FROM public.stores s WHERE s.owner_franchisee_id=f.id),'[]') AS owned,
- COALESCE((SELECT jsonb_agg(v.store_id ORDER BY v.store_id) FROM public.franchisee_store_access v WHERE v.franchisee_id=f.id AND (v.expires_at IS NULL OR v.expires_at>now())),'[]') AS visible
+ COALESCE((SELECT jsonb_agg(v.store_id ORDER BY v.store_id) FROM public.franchisee_store_access v WHERE v.franchisee_id=f.id AND (v.expires_at IS NULL OR v.expires_at>now())),'[]') AS visible,
+ EXISTS(SELECT 1 FROM public.franchisee_store_access v
+   LEFT JOIN public.stores s ON s.id=v.store_id
+   WHERE v.franchisee_id=f.id AND s.owner_franchisee_id IS DISTINCT FROM f.id) AS external_visibility
  FROM public.franchisees f ORDER BY f.id`)
   ).rows.map((r) => ({
     legacyFranchiseeId: num(r.id),
@@ -224,6 +228,7 @@ async function snapshot(client: PoolClient): Promise<BackfillSnapshot> {
     sourceFactsHash: r.source_facts_hash,
     ownedStoreIds: r.owned.map(num),
     visibleStoreIds: r.visible.map(num),
+    hasExternalVisibilityGrant: r.external_visibility === true,
   }));
   const stores = (
     await client.query(
@@ -514,6 +519,19 @@ function validateBefore(manifest: BackfillManifest, state: BackfillSnapshot) {
       deny("GROUP_SOURCE_FACTS_CHANGED");
     if (group.classification === "business" && !current.isActive)
       deny("INACTIVE_BUSINESS_SOURCE");
+    if (group.classification === "deferred") {
+      const id = group.legacyFranchiseeId;
+      if (
+        current.hasExternalVisibilityGrant ||
+        state.accounts.some((a) => a.legacyFranchiseeId === id) ||
+        state.accessState.access_organizations.some(
+          (o) => num(o.legacy_franchisee_id) === id,
+        )
+      )
+        deny("DEFERRED_GROUP_HAS_ACCESS");
+      if (manifest.ownership.some((o) => o.expected.ownerFranchiseeId === id))
+        deny("DEFERRED_GROUP_OWNERSHIP_CHANGE_FORBIDDEN");
+    }
     const existingOrganizations = group.organizationId
       ? state.accessState.access_organizations.filter(
           (o) =>
@@ -538,23 +556,11 @@ function validateBefore(manifest: BackfillManifest, state: BackfillSnapshot) {
   const businesses = manifest.groups.filter(
     (g) => g.classification === "business",
   );
-  // A backfill never publishes a module globally. Initial rollout keeps its
-  // existing live-approval requirement; incremental translation can retain
-  // reviewed selections dormant behind disabled brand settings.
-  for (const group of businesses) {
-    for (const approval of group.approvals) {
-      if (
-        manifest.mode !== "incremental" &&
-        !state.accessState.brand_module_approvals.some(
-          (row) =>
-            row.enabled === true &&
-            row.brand_key === approval.brandKey &&
-            row.module_id === approval.moduleId,
-        )
-      )
-        deny("BRAND_MODULE_NOT_ENABLED");
-    }
-  }
+  // The manifest validates report readiness. A saved selection can remain
+  // dormant until a platform administrator enables its brand switch.
+  for (const group of businesses)
+    if (group.approvals.some((a) => !state.brands.includes(a.brandKey)))
+      deny("UNKNOWN_APPROVAL_BRAND");
   for (const ownership of manifest.ownership) {
     const store = state.stores.find((s) => s.storeId === ownership.storeId);
     if (
@@ -686,10 +692,13 @@ function preview(
     ownership: manifest.ownership,
   };
   const changes = [
+    ...(manifest.mode === "block"
+      ? []
+      : [
+          "Selected modules remain unavailable wherever the brand setting is disabled.",
+        ]),
     ...(manifest.mode === "incremental"
-      ? [
-          "Preserve existing V2 access, invitations, ownership and brand availability; selected modules remain unavailable wherever the brand setting is disabled.",
-        ]
+      ? ["Preserve existing V2 access, invitations and ownership."]
       : []),
     ...manifest.accounts.map(
       (a) =>
@@ -808,16 +817,6 @@ async function writePlan(
           group.organizationName,
           group.legacyFranchiseeId,
         ],
-      );
-    // Retired per-franchisee approval rows are historical evidence only. Do not
-    // write them when reusing a bridge: their trigger would change its revision
-    // and invalidate unrelated pending invitations.
-    for (const approval of manifest.mode === "incremental"
-      ? []
-      : group.approvals)
-      await client.query(
-        "INSERT INTO public.organization_module_approvals(organization_id,brand_key,module_id,enabled) VALUES($1,$2,$3,true)",
-        [group.organizationId, approval.brandKey, approval.moduleId],
       );
   }
   for (const ownership of manifest.ownership) {

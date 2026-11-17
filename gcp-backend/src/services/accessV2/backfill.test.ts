@@ -122,6 +122,31 @@ test("strict manifests reject unknown fields, duplicate accounts, unfinished sou
     code("UNAPPROVED_MODULE"),
   );
 });
+test("deferred groups cannot declare organization details or report approvals", () => {
+  const group = {
+    legacyFranchiseeId: 1,
+    expectedName: "Unconfirmed owner",
+    sourceFactsHash: "b".repeat(64),
+    classification: "deferred",
+    organizationId: null,
+    organizationName: null,
+    approvals: [],
+  };
+  for (const addition of [
+    { organizationId: randomUUID() },
+    { organizationName: "Guessed owner" },
+    { approvals: [{ brandKey: "rusty_taco", moduleId: "daily-sales" }] },
+  ]) {
+    assert.throws(
+      () =>
+        parseBackfillManifest({
+          ...manifest(),
+          groups: [{ ...group, ...addition }],
+        }),
+      code("DEFERRED_GROUP_CANNOT_GRANT_ACCESS"),
+    );
+  }
+});
 test("corporate visibility cannot become ownership and undated former history is never accepted", () => {
   assert.throws(
     () =>

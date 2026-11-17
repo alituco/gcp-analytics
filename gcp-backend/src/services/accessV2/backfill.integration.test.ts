@@ -362,6 +362,64 @@ test(
 );
 
 test(
+  "initial translation preserves selected reports when brand switches are off or absent",
+  options,
+  async () =>
+    fixture(async ({ db, target, manifest, ids, storeIds }) => {
+      await db.query(
+        "UPDATE brand_module_approvals SET enabled=false WHERE brand_key='rusty_taco' AND module_id='daily-sales'",
+      );
+      const group = manifest.groups.find(
+        (g) => g.classification === "business",
+      )!;
+      const member = manifest.accounts.find((a) => a.userId === ids[2])!.target;
+      assert.ok(member.kind === "membership");
+      const selected = ["daily-sales", "hourly-sales", "weekly-sales"] as const;
+      group.approvals = selected.map((moduleId) => ({
+        brandKey: "rusty_taco",
+        moduleId,
+      }));
+      member.moduleIds = [...selected];
+      const before = await inspectBackfill(db, target);
+      const review = await previewBackfill(db, manifest, target);
+      await applyBackfill(db, manifest, target, review.reviewHash);
+      const after = await inspectBackfill(db, target);
+      for (const table of [
+        "brand_module_settings",
+        "brand_module_approvals",
+        "organization_module_approvals",
+      ])
+        assert.deepEqual(after.accessState[table], before.accessState[table]);
+      const loaded = (await new AccessRepository(db).load(ids[2]))!;
+      const context = resolveAccessContext(loaded.snapshot, {
+        kind: "account",
+      });
+      assert.ok(context.ok);
+      assert.deepEqual(loaded.snapshot.memberships[0].selectedStoreIds, [
+        storeIds[0],
+      ]);
+      assert.deepEqual(
+        [...loaded.snapshot.memberships[0].selectedModuleIds].sort(),
+        [...selected],
+      );
+      assert.deepEqual(
+        buildAccessView(loaded, context.value, { kind: "account" })
+          .effectiveModulesByBrand,
+        {},
+      );
+      for (const moduleId of selected)
+        assert.equal(
+          resolveStoreScope(
+            context.value,
+            { moduleId, action: "read", brandKey: "rusty_taco" },
+            loaded.stores,
+          ).ok,
+          false,
+        );
+    }),
+);
+
+test(
   "explicitly disabling an active account preserves its historical credential and pending migration cohort",
   options,
   async () =>
@@ -533,6 +591,134 @@ test(
         after.groups.find(
           (g) => g.legacyFranchiseeId === corporate.legacyFranchiseeId,
         )!.isActive,
+        false,
+      );
+    }),
+);
+
+test(
+  "deferring active and inactive groups preserves their source stores and creates no authority",
+  options,
+  async () =>
+    fixture(async ({ db, target, manifest, storeIds }) => {
+      const groups = (
+        await db.query(
+          "INSERT INTO franchisees(name,is_active) VALUES('Unassigned',true),('Historical owner unconfirmed',false) RETURNING id",
+        )
+      ).rows.map((r) => Number(r.id));
+      const stores = (
+        await db.query(
+          "INSERT INTO stores(store_key,brand_key,display_name,owner_franchisee_id,is_active) VALUES('010','dunn_brothers','Unassigned store',$1,true),('011','dunn_brothers','Historical store',$2,false) RETURNING id",
+          groups,
+        )
+      ).rows.map((r) => Number(r.id));
+      await db.query(
+        "INSERT INTO franchisee_store_access(franchisee_id,store_id) VALUES($1,$2)",
+        [groups[0], stores[0]],
+      );
+      const withDeferredGroups = async () => {
+        const source = await inspectBackfill(db, target);
+        return {
+          ...manifest,
+          groups: [
+            ...manifest.groups,
+            ...source.groups
+              .filter((g) => groups.includes(g.legacyFranchiseeId))
+              .map((g) => ({
+                legacyFranchiseeId: g.legacyFranchiseeId,
+                expectedName: g.name,
+                sourceFactsHash: g.sourceFactsHash,
+                classification: "deferred" as const,
+                organizationId: null,
+                organizationName: null,
+                approvals: [],
+              })),
+          ],
+        };
+      };
+      const plan = await withDeferredGroups();
+      await assert.rejects(
+        previewBackfill(
+          db,
+          {
+            ...plan,
+            ownership: [
+              ...plan.ownership,
+              {
+                ...plan.ownership[0],
+                periodId: randomUUID(),
+                storeId: stores[0],
+                expected: {
+                  brandKey: "dunn_brothers",
+                  storeKey: "010",
+                  ownerFranchiseeId: groups[0],
+                  ownershipRevision: 0,
+                },
+              },
+            ],
+          },
+          target,
+        ),
+        code("DEFERRED_GROUP_OWNERSHIP_CHANGE_FORBIDDEN"),
+      );
+      const {
+        rows: [user],
+      } = await db.query(
+        "INSERT INTO users(email,password_hash,role,is_active,franchisee_id) VALUES('deferred@example.invalid','synthetic','viewer',false,$1) RETURNING id",
+        [groups[1]],
+      );
+      await assert.rejects(
+        previewBackfill(db, plan, target),
+        code("DEFERRED_GROUP_HAS_ACCESS"),
+      );
+      await db.query("DELETE FROM users WHERE id=$1", [user.id]);
+      const {
+        rows: [org],
+      } = await db.query(
+        "INSERT INTO access_organizations(name,legacy_franchisee_id) VALUES('Existing organization',$1) RETURNING id",
+        [groups[1]],
+      );
+      await assert.rejects(
+        previewBackfill(db, plan, target),
+        code("DEFERRED_GROUP_HAS_ACCESS"),
+      );
+      await db.query("DELETE FROM access_organizations WHERE id=$1", [org.id]);
+      await db.query(
+        "INSERT INTO franchisee_store_access(franchisee_id,store_id,expires_at) VALUES($1,$2,'2000-01-01')",
+        [groups[0], storeIds[0]],
+      );
+      await assert.rejects(
+        previewBackfill(db, plan, target),
+        code("GROUP_SOURCE_FACTS_CHANGED"),
+      );
+      await assert.rejects(
+        previewBackfill(db, await withDeferredGroups(), target),
+        code("DEFERRED_GROUP_HAS_ACCESS"),
+      );
+      await db.query(
+        "DELETE FROM franchisee_store_access WHERE franchisee_id=$1 AND store_id=$2",
+        [groups[0], storeIds[0]],
+      );
+      const review = await previewBackfill(db, plan, target);
+      assert.deepEqual(
+        review.after.organizations.map((g) => g.legacyFranchiseeId),
+        manifest.groups
+          .filter((g) => g.classification === "business")
+          .map((g) => g.legacyFranchiseeId),
+      );
+      await applyBackfill(db, plan, target, review.reviewHash);
+      const after = await inspectBackfill(db, target);
+      assert.deepEqual(after.groups, review.before.groups);
+      assert.deepEqual(
+        after.stores.filter((s) => stores.includes(s.storeId)),
+        review.before.stores.filter((s) => stores.includes(s.storeId)),
+      );
+      assert.equal(after.accessState.access_organizations.length, 1);
+      assert.equal(after.accessState.organization_memberships.length, 1);
+      assert.equal(
+        after.accessState.store_ownership_periods.some((p) =>
+          stores.includes(Number(p.store_id)),
+        ),
         false,
       );
     }),
