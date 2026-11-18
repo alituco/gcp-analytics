@@ -131,7 +131,8 @@ export const ACCESS_MANIFEST = {
   franchisee: administrative({ rusty_taco: "development" }, ["read"]),
   "net-sales": administrative({ dunn_brothers: "development" }, ["read"]),
   "annual-sales": administrative({ rusty_taco: "development" }, ["read"]),
-  "export-data": administrative(BOTH, [], "none"),
+  // The export page inherits its access from the sales CSV it delivers.
+  "export-data": administrative(BOTH, ["read"]),
   momos: administrative({ rusty_taco: "development" }, ["read"]),
   "dashboard-builder": administrative({ rusty_taco: "development" }, ["read"]),
   leaderboard: administrative({ rusty_taco: "beta" }, ["read"]),

@@ -58,6 +58,7 @@ export const IMPLEMENTED_ACCESS_ADAPTERS = new Set<OperationScopeAdapter>([
 
 const MODULE_ADAPTERS: Record<string, OperationScopeAdapter> = {
   "daily-sales": "daily-sales",
+  "export-data": "daily-sales",
   "weekly-sales": "weekly-sales",
   "hourly-sales": "hourly-sales",
   "dunn-hot-cold-analysis": "dunn-hot-cold",

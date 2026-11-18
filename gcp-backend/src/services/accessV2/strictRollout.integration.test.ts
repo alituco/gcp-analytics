@@ -239,11 +239,11 @@ test(
         assert.equal(me.status, 200);
         assert.deepEqual(
           [...me.body.user.access.effectiveModulesByBrand.rusty_taco].sort(),
-          ["daily-sales", "store-profiles"],
+          ["daily-sales", "export-data", "store-profiles"],
         );
         assert.deepEqual(
           [...me.body.user.access.effectiveModulesByBrand.dunn_brothers].sort(),
-          ["daily-sales", "store-profiles"],
+          ["daily-sales", "export-data", "store-profiles"],
         );
         assert.equal((await call("/rusty/kpis")).status, 200);
         assert.equal((await call("/dbac/sales")).status, 200);

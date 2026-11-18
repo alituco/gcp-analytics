@@ -118,11 +118,18 @@ function queryBrand(value: string | string[] | undefined): ExportBrand | null {
 export default function DataExportDashboard() {
   const router = useRouter();
   const defaultRange = useMemo(() => getDefaultDateRange(), []);
-  const { checking, hasBrandAccess } = useRequireAuth({
+  const { checking, user, hasBrandAccess, hasCapability } = useRequireAuth({
     redirectIfNoBrand: false,
   });
-  const canExportRusty = hasBrandAccess("rusty_taco");
-  const canExportDunn = hasBrandAccess("dunn_brothers");
+  const canExportBrand = (brand: ExportBrand) =>
+    user?.access
+      ? Boolean(
+          user.access.effectiveModulesByBrand[brand]?.includes("export-data"),
+        )
+      : hasBrandAccess(brand);
+  const canExportRusty = canExportBrand("rusty_taco");
+  const canExportDunn = canExportBrand("dunn_brothers");
+  const canExportDunnLto = canExportDunn && hasCapability("dunn.lto.export");
   const availableBrands = useMemo<ExportBrand[]>(() => {
     const brands: ExportBrand[] = [];
     if (canExportRusty) brands.push("rusty_taco");
@@ -234,7 +241,7 @@ export default function DataExportDashboard() {
   }, [activeBrand, endDate, selectedExportType]);
 
   useEffect(() => {
-    if (!canExportDunn || activeBrand !== "dunn_brothers") return;
+    if (!canExportDunnLto || activeBrand !== "dunn_brothers") return;
     let cancelled = false;
     setDunnCampaignsLoading(true);
     setDunnCampaignsError(null);
@@ -254,7 +261,7 @@ export default function DataExportDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [activeBrand, canExportDunn]);
+  }, [activeBrand, canExportDunnLto]);
 
   useEffect(() => {
     if (!dunnModalOpen) return;
@@ -730,7 +737,7 @@ export default function DataExportDashboard() {
         </Card>
       ) : null}
 
-      {activeBrand === "dunn_brothers" && canExportDunn ? (
+      {activeBrand === "dunn_brothers" && canExportDunnLto ? (
         <Card className="custom-card">
           <Card.Body>
             <div className="d-flex align-items-center gap-2 mb-3">

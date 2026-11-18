@@ -49,7 +49,6 @@ const V2_REPORTS_WITH_LEGACY_ADMIN_METADATA = new Set([
   "cogs-items",
   "daily-reports",
 ]);
-const V2_ADMIN_REPORTS = new Set(["export-data", "leaderboard"]);
 
 function isAdminTool(
   entry: AnalyticsEntry,
@@ -58,7 +57,8 @@ function isAdminTool(
   if (entry.accessScope === "capability") return false;
   if (context.access?.version === 2) {
     if (V2_REPORTS_WITH_LEGACY_ADMIN_METADATA.has(entry.id)) return false;
-    if (V2_ADMIN_REPORTS.has(entry.id)) return true;
+    if (entry.id === "export-data") return context.access.canManagePlatform;
+    if (entry.id === "leaderboard") return true;
   }
   return Boolean(
     entry.adminOnly ||
