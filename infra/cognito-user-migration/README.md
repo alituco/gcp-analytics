@@ -23,7 +23,7 @@ npm test
 python3 production/package.py /tmp/dashboard360-prod-user-migration.zip
 ```
 
-Use Node.js 22 with the Lambda handler `production/handler.handler`. Its target values in [production/handler.mjs](production/handler.mjs) pin the AWS account, region, function, pool, app client, and database. The runtime validates the Lambda-provided invocation ARN, region and function name, including invocations through an alias or version of the same function. It validates the event's pool, region and app client before accessing data.
+Use Node.js 22 with the Lambda handler `production/handler.handler`. Its target values in [production/handler.mjs](production/handler.mjs) pin the AWS account, region, function, pool, app client, and database. The runtime validates the Lambda-provided invocation ARN, region and function name, including invocations through an alias or version of the same function. It checks the event's pool and region before accessing data. Password authentication, invitation signup, and Google signup all require the configured app client. Cognito's follow-up callback after password migration uses the service client value described below.
 
 Set `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID` and `EXPECTED_DATABASE_HOST` to the exact production target. Set `ENROLLMENT_PROOF_PUBLIC_KEYS_JSON` to the production enrollment signer's public key map. Supply `MIGRATION_DATABASE_URL` through encrypted Lambda environment configuration using the dedicated `dashboard360_cognito_migration_prod` database login on `neondb` and TLS. Omit all preview target selectors. The function rejects Secrets Manager configuration and uses read-only SQL connections. Grant this database login SELECT only on the four views named below. Verify the grants and the stored reader credential before allowing invocation. Keep the signing private key on the application server.
 
@@ -82,12 +82,15 @@ replaced by grants on the underlying user/credential tables.
 
 ## Invitation admission and acceptance
 
-`src/handler.mjs` dispatches only `PreSignUp_*` events to `src/admission.mjs`;
-all other events retain the existing migration validation. Admission accepts
-only `PreSignUp_SignUp` and `PreSignUp_ExternalProvider`, for the exact approved
-pool/client/region. AdminCreateUser and unknown trigger sources are denied.
-It never auto-confirms users, marks an email verified, moves an alias, writes a
-database row, creates application roles, or logs the event/assertion.
+`src/handler.mjs` dispatches `PreSignUp_*` events to `src/admission.mjs`.
+Invitation signup uses `PreSignUp_SignUp` and Google uses `PreSignUp_ExternalProvider`.
+After the migration trigger checks a historical password, Cognito sends a
+`PreSignUp_AdminCreateUser` event with client ID `CLIENT_ID_NOT_APPLICABLE`
+and a service-generated username. This path requires the canonical email,
+`email_verified=false`, and the protected `custom:legacy_migration_id` attribute.
+The handler checks that the exact issuer, email, and migration ID still match a
+pending account in `public.cognito_migration_credentials`. The query returns
+only the email and eligibility. The user must still complete the login email code.
 
 Native signup requires a server-signed Ed25519 assertion in
 `ClientMetadata.enrollment_proof`. Its exact bindings are version, issuer,

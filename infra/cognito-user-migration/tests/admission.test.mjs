@@ -5,6 +5,7 @@ import {
   ADMISSION_ERROR,
   createAdmissionHandler,
   GOOGLE_ADMISSION_QUERY,
+  MIGRATION_ADMISSION_QUERY,
   NATIVE_ADMISSION_QUERY,
   verifyEnrollmentProof,
 } from "../src/admission.mjs";
@@ -73,6 +74,22 @@ function event() {
       clientMetadata: { enrollment_proof: proof() },
     },
     response: {},
+  };
+}
+function migratedProfile() {
+  return {
+    ...event(),
+    triggerSource: "PreSignUp_AdminCreateUser",
+    callerContext: { clientId: "CLIENT_ID_NOT_APPLICABLE" },
+    userName: "01234567-89ab-cdef-0123-456789abcdef",
+    request: {
+      userAttributes: {
+        email,
+        email_verified: "false",
+        "custom:legacy_migration_id": randomUUID(),
+      },
+      validationData: null,
+    },
   };
 }
 function harness(
@@ -248,6 +265,79 @@ test("pool, client and trigger restrictions also deny direct managed/admin signu
   }
 });
 
+test("service account creation only accepts the exact pending password migration", async () => {
+  const input = migratedProfile();
+  const grants = harness([{ email, eligible: true }]);
+  const { response } = await grants.handler(input);
+  assert.deepEqual(response, {
+    autoConfirmUser: false,
+    autoVerifyEmail: false,
+    autoVerifyPhone: false,
+  });
+  assert.deepEqual(grants.calls, [
+    {
+      text: MIGRATION_ADMISSION_QUERY,
+      values: [
+        config.issuer,
+        email,
+        input.request.userAttributes["custom:legacy_migration_id"],
+      ],
+    },
+  ]);
+  assert.match(
+    MIGRATION_ADMISSION_QUERY,
+    /FROM public\.cognito_migration_credentials WHERE issuer=\$1 AND email=\$2 AND migration_id=\$3::uuid/,
+  );
+  assert.doesNotMatch(MIGRATION_ADMISSION_QUERY, /password|hash|SELECT\s+\*/i);
+  assert.equal(grants.cleaned(), true);
+  for (const rows of [
+    [],
+    [{ email, eligible: false }],
+    [{ email: "other@example.test", eligible: true }],
+  ]) {
+    const h = harness(rows);
+    await rejected(() => h.handler(input));
+    assert.equal(h.cleaned(), true);
+  }
+});
+
+test("an ordinary signup or admin creation cannot claim a password migration", async () => {
+  const input = migratedProfile();
+  const { request } = input;
+  const attrs = request.userAttributes;
+  const requests = [
+    { ...request, clientMetadata: { enrollment_proof: proof() } },
+    { ...request, validationData: { email } },
+    { ...request, userAttributes: { email, email_verified: "false" } },
+    {
+      ...request,
+      userAttributes: { ...attrs, "custom:legacy_migration_id": "bad" },
+    },
+    { ...request, userAttributes: { ...attrs, email: email.toUpperCase() } },
+    { ...request, userAttributes: { ...attrs, email_verified: "true" } },
+    { ...request, userAttributes: { ...attrs, phone_number_verified: "true" } },
+  ];
+  for (const changes of [
+    { userName: email },
+    { userName: attrs["custom:legacy_migration_id"] },
+    { region: "wrong-region" },
+    { userPoolId: "wrong-pool" },
+    { callerContext: { clientId: config.clientId } },
+    { triggerSource: "PreSignUp_SignUp" },
+    { triggerSource: "PreSignUp_ExternalProvider" },
+    ...requests.map((request) => ({ request })),
+  ]) {
+    const h = harness([{ email, eligible: true }]);
+    await rejected(() => h.handler({ ...input, ...changes }));
+    assert.equal(h.calls.length, 0);
+  }
+  const h = harness([{ email, eligible: true }]);
+  await rejected(() =>
+    h.handler(input, { getRemainingTimeInMillis: () => 200 }),
+  );
+  assert.equal(h.calls.length, 0);
+});
+
 test("valid proof still fails closed for revoked/expired/disabled/historical/ambiguous or already-used eligibility", async () => {
   const base = {
     enrollment_id: enrollment,
@@ -295,10 +385,19 @@ test("Google profile admission requires trusted provider verified email and a cu
   for (const change of [
     { userName: "SAML_123" },
     { request: { userAttributes: { email, email_verified: "false" } } },
+    {
+      request: {
+        userAttributes: {
+          email,
+          email_verified: "true",
+          "custom:legacy_migration_id": randomUUID(),
+        },
+      },
+    },
   ]) {
-    await rejected(() =>
-      harness([{ email, eligible: true }]).handler({ ...input, ...change }),
-    );
+    const untrusted = harness([{ email, eligible: true }]);
+    await rejected(() => untrusted.handler({ ...input, ...change }));
+    assert.equal(untrusted.calls.length, 0);
   }
   await rejected(() => harness([{ email, eligible: false }]).handler(input));
 });

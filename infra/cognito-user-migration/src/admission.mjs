@@ -8,6 +8,8 @@ import {
 export const ADMISSION_ERROR = "Registration not approved";
 export const NATIVE_ADMISSION_QUERY = `SELECT enrollment_id,email,purpose,status,expires_at,eligible
 FROM public.access_signup_admissions WHERE enrollment_id=$1::uuid AND issuer=$2 AND client_id=$3 AND email=$4 LIMIT 2`;
+export const MIGRATION_ADMISSION_QUERY = `SELECT email, true AS eligible
+FROM public.cognito_migration_credentials WHERE issuer=$1 AND email=$2 AND migration_id=$3::uuid LIMIT 2`;
 // The handler validates the exact configured pool/region/client before this
 // email-only registered-account projection is reachable. Invitation admission
 // retains its issuer binding; this query cannot admit unknown local accounts.
@@ -18,6 +20,8 @@ export const GOOGLE_ADMISSION_QUERY = `SELECT email,bool_or(eligible) AS eligibl
 ) allowed GROUP BY email LIMIT 2`;
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// Cognito-generated usernames have UUID formatting without guaranteed RFC variant bits.
+const COGNITO_USERNAME = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const failure = () => new Error(ADMISSION_ERROR);
 
 function segment(value) {
@@ -135,20 +139,42 @@ export function createAdmissionHandler({
     };
     try {
       const config = configure(env, context);
+      const migrationCreate =
+        event?.triggerSource === "PreSignUp_AdminCreateUser";
       if (
         !event ||
         event.userPoolId !== config.poolId ||
         event.region !== config.region ||
-        event.callerContext?.clientId !== config.clientId ||
-        !["PreSignUp_SignUp", "PreSignUp_ExternalProvider"].includes(
-          event.triggerSource,
-        )
+        event.callerContext?.clientId !==
+          (migrationCreate ? "CLIENT_ID_NOT_APPLICABLE" : config.clientId)
       )
         throw failure();
       const attributes = event.request?.userAttributes;
       const email = normalizedEmail(attributes?.email);
       let proof;
-      if (event.triggerSource === "PreSignUp_SignUp") {
+      let query;
+      if (migrationCreate) {
+        // Cognito creates the native profile after the migration trigger checks
+        // the password. Its service callback carries the immutable migration ID.
+        const migrationId = attributes["custom:legacy_migration_id"];
+        if (
+          typeof event.userName !== "string" ||
+          !COGNITO_USERNAME.test(event.userName) ||
+          Object.keys(attributes).length !== 3 ||
+          attributes.email !== email ||
+          attributes.email_verified !== "false" ||
+          typeof migrationId !== "string" ||
+          !UUID.test(migrationId) ||
+          migrationId.toLowerCase() === event.userName.toLowerCase() ||
+          event.request.clientMetadata !== undefined ||
+          event.request.validationData !== null
+        )
+          throw failure();
+        query = {
+          text: MIGRATION_ADMISSION_QUERY,
+          values: [config.issuer, email, migrationId],
+        };
+      } else if (event.triggerSource === "PreSignUp_SignUp") {
         if (
           Object.keys(attributes).some(
             (key) =>
@@ -170,13 +196,23 @@ export function createAdmissionHandler({
           email,
           clock(),
         );
-      } else if (
-        typeof event.userName !== "string" ||
-        !/^Google_[^\s]+$/i.test(event.userName) ||
-        attributes.email_verified !== "true" ||
-        attributes["custom:legacy_migration_id"] !== undefined
-      )
-        throw failure();
+        query = {
+          text: NATIVE_ADMISSION_QUERY,
+          values: [proof.enrollment, config.issuer, config.clientId, email],
+        };
+      } else if (event.triggerSource === "PreSignUp_ExternalProvider") {
+        if (
+          typeof event.userName !== "string" ||
+          !/^Google_[^\s]+$/i.test(event.userName) ||
+          attributes.email_verified !== "true" ||
+          attributes["custom:legacy_migration_id"] !== undefined
+        )
+          throw failure();
+        query = {
+          text: GOOGLE_ADMISSION_QUERY,
+          values: [config.issuer, email],
+        };
+      } else throw failure();
       const remaining = Math.min(
         4000,
         budgetMs,
@@ -204,22 +240,7 @@ export function createAdmissionHandler({
         let result;
         try {
           active();
-          result = await client.query(
-            proof
-              ? {
-                  text: NATIVE_ADMISSION_QUERY,
-                  values: [
-                    proof.enrollment,
-                    config.issuer,
-                    config.clientId,
-                    email,
-                  ],
-                }
-              : {
-                  text: GOOGLE_ADMISSION_QUERY,
-                  values: [config.issuer, email],
-                },
-          );
+          result = await client.query(query);
         } finally {
           release();
         }
