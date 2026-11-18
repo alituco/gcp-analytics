@@ -95,9 +95,16 @@ test("DBAC uses its separate grant and never manufactures a restaurant brand", (
 
 test("corporate read grants are Reports despite legacy administrative metadata", () => {
   const home = buildAnalyticsHomeModel(
-    v2({ rusty_taco: ["ezcater-overview", "cogs-items", "daily-reports"] }),
+    v2({
+      rusty_taco: [
+        "ezcater-overview",
+        "cogs-items",
+        "daily-reports",
+        "export-data",
+      ],
+    }),
   );
-  assert.equal(home.reports.length, 3);
+  assert.equal(home.reports.length, 4);
   assert.deepEqual(home.adminTools, []);
   assert.ok(home.reports.every((card) => !card.isAdminTool));
   assert.ok(

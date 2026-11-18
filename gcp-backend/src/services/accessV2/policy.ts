@@ -264,6 +264,19 @@ export function authorizeModuleOperation(
       !context.profile.brandKeys.includes(operation.brandKey)
     )
       return deny("brand_forbidden");
+    if (operation.moduleId === "export-data") {
+      const canDownloadSales =
+        context.profile.profileKind === "corporate_viewer" &&
+        ["read", "export"].every(
+          (action) =>
+            authorizeModuleOperation(
+              context,
+              { ...operation, moduleId: "daily-sales", action },
+              manifest,
+            ).ok,
+        );
+      return canDownloadSales ? allow(definition) : deny("module_forbidden");
+    }
     if (!readAction(operation.action)) {
       // Only corporate Dunn Item Sales reporters can build custom reports and
       // maintain the shared item lists those reports use.

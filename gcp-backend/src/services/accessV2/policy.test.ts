@@ -336,7 +336,6 @@ test("corporate preset remains explicit read/export; no write or unknown wildcar
     "data-validation",
     "plum-ingestion-settings",
     "franchisee-invoices",
-    "export-data",
     "__proto__",
     "constructor",
     "unknown",
@@ -364,6 +363,54 @@ test("corporate preset remains explicit read/export; no write or unknown wildcar
     authorizeModuleOperation(staff, { ...daily, brandKey: "dunn_brothers" }).ok,
     false,
   );
+});
+
+test("Export Data follows corporate sales download permissions for each supported brand", () => {
+  const page = { ...daily, moduleId: "export-data" };
+  for (const brandKey of ["rusty_taco", "dunn_brothers", "mooyah"]) {
+    assert.equal(
+      authorizeModuleOperation(context({ kind: "platform" }), {
+        ...page,
+        brandKey,
+      }).ok,
+      brandKey !== "mooyah",
+    );
+  }
+  assert.equal(
+    authorizeModuleOperation(
+      context({ kind: "organization", id: ORGANIZATION_A }),
+      page,
+    ).ok,
+    false,
+  );
+  for (const profileKind of ["corporate_viewer", "custom_staff"] as const) {
+    for (const actions of [[], ["read"], ["export"], ["read", "export"]]) {
+      const staff = context(
+        { kind: "staff" },
+        snapshot({
+          staffProfiles: snapshot().staffProfiles.map((p) => ({
+            ...p,
+            profileKind,
+            brandMode: "selected",
+            brandKeys: ["rusty_taco"],
+            moduleGrants: actions.map((action) => ({
+              moduleId: "daily-sales",
+              action,
+            })),
+          })),
+        }),
+      );
+      assert.equal(
+        authorizeModuleOperation(staff, page).ok,
+        profileKind === "corporate_viewer" && actions.length === 2,
+      );
+      assert.equal(
+        authorizeModuleOperation(staff, { ...page, brandKey: "dunn_brothers" })
+          .ok,
+        false,
+      );
+    }
+  }
 });
 
 test("only corporate viewers with both Dunn Item Sales grants can build reports or edit shared item groups", () => {
