@@ -4,6 +4,7 @@ export type ModuleAction =
   | "export"
   | "tags.update"
   | "profile.update"
+  | "catalog.search"
   | "groups.create"
   | "groups.update"
   | "groups.archive"
@@ -76,6 +77,7 @@ export const ACCESS_MANIFEST = {
   ]),
   "dunn-historical-checks": reading(DUNN),
   "item-sales": reading(DUNN, false, "store_dates", [
+    "catalog.search",
     "groups.create",
     "groups.update",
     "groups.archive",

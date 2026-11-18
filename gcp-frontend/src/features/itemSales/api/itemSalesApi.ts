@@ -22,13 +22,15 @@ export type ItemGroup = {
   defaultStoreIds: number[];
   createdAt: string;
   updatedAt: string;
-  createdByEmail: string;
-  updatedByEmail: string;
+  createdByEmail?: string;
+  updatedByEmail?: string;
   archivedAt: string | null;
 };
 
 export type ItemSalesStore = { id: number; name: string };
 export type ItemSalesBootstrap = {
+  canManageGroups?: boolean;
+  canExport?: boolean;
   groups: ItemGroup[];
   stores: ItemSalesStore[];
   availableThrough: string | null;

@@ -403,7 +403,12 @@ async function mutateGroup(
       );
     }
     if (input) {
-      await validateStoreDefaults(client, input.defaultStoreIds);
+      await validateStoreDefaults(
+        client,
+        input.defaultStoreIds.filter(
+          (id) => !before.defaultStoreIds.includes(id),
+        ),
+      );
       if (describeChanges(before, { ...before, ...input }).length === 0) {
         await client.query("COMMIT");
         return before;

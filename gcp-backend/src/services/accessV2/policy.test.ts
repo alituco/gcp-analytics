@@ -366,6 +366,69 @@ test("corporate preset remains explicit read/export; no write or unknown wildcar
   );
 });
 
+test("only corporate viewers with both Dunn Item Sales grants can build reports or edit shared item groups", () => {
+  const brandKey = "dunn_brothers";
+  const moduleId = "item-sales";
+  const grantedActions = ["catalog.search", "groups.create", "groups.update"];
+  for (const profileKind of ["corporate_viewer", "custom_staff"] as const) {
+    for (const actions of [[], ["read"], ["export"], ["read", "export"]]) {
+      const source = snapshot({
+        platformAdmin: null,
+        staffProfiles: snapshot().staffProfiles.map((profile) => ({
+          ...profile,
+          profileKind,
+          brandMode: "selected",
+          brandKeys: [brandKey],
+          moduleGrants: actions.map((action) => ({ moduleId, action })),
+        })),
+      });
+      for (const kind of ["staff", "account"] as const) {
+        const actor = context({ kind }, source);
+        for (const action of grantedActions) {
+          assert.equal(
+            authorizeModuleOperation(actor, { moduleId, brandKey, action }).ok,
+            actions.length === 2 && profileKind === "corporate_viewer",
+          );
+          assert.equal(
+            authorizeModuleOperation(actor, {
+              moduleId,
+              brandKey: "rusty_taco",
+              action,
+            }).ok,
+            false,
+          );
+        }
+        assert.equal(
+          authorizeModuleOperation(actor, {
+            moduleId,
+            brandKey,
+            action: "groups.archive",
+          }).ok,
+          false,
+        );
+      }
+    }
+  }
+  for (const action of grantedActions) {
+    assert.equal(
+      authorizeModuleOperation(organizationContext(), {
+        moduleId,
+        brandKey,
+        action,
+      }).ok,
+      false,
+    );
+    assert.equal(
+      authorizeModuleOperation(context({ kind: "dbac" }), {
+        moduleId,
+        brandKey,
+        action,
+      }).ok,
+      false,
+    );
+  }
+});
+
 test("SiteZeus denies corporate and custom staff even with older explicit grants", () => {
   assert.equal(CORPORATE_MODULE_IDS.includes("site-zeus"), false);
   for (const profileKind of ["corporate_viewer", "custom_staff"] as const) {
