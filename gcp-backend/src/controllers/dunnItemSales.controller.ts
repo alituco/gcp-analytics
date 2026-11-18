@@ -253,7 +253,7 @@ export async function putDunnItemSalesGroup(
     const group = await updateDunnItemSalesGroup(
       id,
       version,
-      { ...req.body, defaultStoreIds },
+      reporting ? { ...req.body, defaultStoreIds } : req.body,
       { id: actorId, email },
     );
     res.json({ group: readableGroups([group], allowed)[0] });
