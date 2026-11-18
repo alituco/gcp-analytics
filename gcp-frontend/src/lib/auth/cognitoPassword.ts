@@ -53,19 +53,25 @@ export function passwordAuthError(error: unknown): PasswordAuthError {
     : new PasswordAuthError("TEMPORARILY_UNAVAILABLE");
 }
 
+export function newPasswordRequirements(password: string) {
+  return [
+    { label: "12+ characters", met: password.length >= 12 },
+    {
+      label: "Upper & lowercase",
+      met: /[A-Z]/.test(password) && /[a-z]/.test(password),
+    },
+    { label: "A number", met: /[0-9]/.test(password) },
+    { label: "A symbol", met: /[^A-Za-z0-9\s]/.test(password) },
+  ];
+}
+
 export function newPasswordError(
   password: string,
-  confirmation: string,
+  confirmation?: string,
 ): string | null {
-  if (
-    password.length < 12 ||
-    !/[A-Z]/.test(password) ||
-    !/[a-z]/.test(password) ||
-    !/[0-9]/.test(password) ||
-    !/[^A-Za-z0-9\s]/.test(password)
-  )
+  if (newPasswordRequirements(password).some((rule) => !rule.met))
     return errorMessages.PASSWORD_POLICY;
-  if (password !== confirmation)
+  if (confirmation !== undefined && password !== confirmation)
     return "The passwords don't match. Enter the same password in both fields.";
   return null;
 }

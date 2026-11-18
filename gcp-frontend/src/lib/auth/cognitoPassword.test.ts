@@ -5,6 +5,7 @@ import {
   cancelPasswordChallenge,
   isEmailVerificationCode,
   newPasswordError,
+  newPasswordRequirements,
   parsePasswordAuthResult,
   PasswordAuthError,
   passwordAuthError,
@@ -189,7 +190,14 @@ test("password confirmation and six-digit email code validation reject incomplet
     "NoSymbolsHere123",
   ]) {
     assert.match(newPasswordError(weak, weak) ?? "", /12 characters/);
+    assert.ok(newPasswordError(weak));
   }
+  assert.equal(newPasswordError("A-valid-password-1!"), null);
+  assert.deepEqual(
+    newPasswordRequirements("Hello world!").map((rule) => rule.met),
+    [true, true, false, true],
+  );
+  assert.ok(newPasswordError("Password 12345"));
   assert.match(
     newPasswordError("A-valid-password-1!", "Different-password-2!") ?? "",
     /don't match/,
