@@ -257,6 +257,18 @@ for (const suffix of ["bootstrap", "groups"])
     "item-sales-groups",
     "dunn_brothers",
   );
+for (const [method, suffix, action] of [
+  ["POST", "catalog", "catalog.search"],
+  ["POST", "groups", "groups.create"],
+  ["PUT", "groups/:id", "groups.update"],
+] as const)
+  bind(method, `/dunn/item-sales/${suffix}`, {
+    kind: "module",
+    moduleId: "item-sales",
+    action,
+    brandKey: "dunn_brothers",
+    scopeAdapter: "item-sales-groups",
+  });
 bind("POST", "/dunn/item-sales/export", {
   kind: "module",
   moduleId: "item-sales",
@@ -489,8 +501,6 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/dunn/admin/lto-campaigns/:campaignKey/publish",
     "/dunn/admin/lto-campaigns/:campaignKey/archive",
     "/dunn/plum/manual-send",
-    "/dunn/item-sales/groups",
-    "/dunn/item-sales/catalog",
     "/:brand/cogs/mappings",
     "/:brand/cogs/mappings/link-items",
     "/:brand/cogs/mapping-notes",
@@ -514,7 +524,6 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/dunn/admin/lto-campaigns/:campaignKey/draft",
     "/dunn/plum/report-settings",
     "/dunn/plum/report-store-options",
-    "/dunn/item-sales/groups/:id",
     "/:brand/cogs/sync-admin",
   ],
   DELETE: [

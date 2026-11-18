@@ -81,10 +81,12 @@ function timestamp(value: string) {
 export default function ItemSalesDashboard({
   brand,
   availableBrands,
+  hasAdminTools,
   onBrandChange,
 }: {
   brand: ItemSalesBrand;
   availableBrands: ItemSalesBrand[];
+  hasAdminTools: boolean;
   onBrandChange: (brand: ItemSalesBrand) => void;
 }) {
   const brandConfig = ITEM_SALES_BRANDS[brand];
@@ -97,6 +99,8 @@ export default function ItemSalesDashboard({
     fetchItemGroupAudit,
     downloadItemSalesCsv,
   } = api;
+  const [canManageGroups, setCanManageGroups] = useState(hasAdminTools);
+  const [canExport, setCanExport] = useState(hasAdminTools);
   const [groups, setGroups] = useState<ItemGroup[]>([]);
   const [stores, setStores] = useState<ItemSalesStore[]>([]);
   const [availableThrough, setAvailableThrough] = useState<string | null>(null);
@@ -152,11 +156,13 @@ export default function ItemSalesDashboard({
     group?.defaultStoreIds.filter((id) => allowedStoreIds.has(id)) ?? [];
   const hiddenDefaults =
     group?.defaultStoreIds.filter((id) => !allowedStoreIds.has(id)) ?? [];
-  const dirty = group
-    ? !sameItems(items, group.items) ||
-      (group.defaultStoreIds.length > 0 &&
-        !sameStores(selectedStores, visibleDefaults))
-    : items.length > 0;
+  const dirty =
+    canManageGroups &&
+    (group
+      ? !sameItems(items, group.items) ||
+        (group.defaultStoreIds.length > 0 &&
+          !sameStores(selectedStores, visibleDefaults))
+      : items.length > 0);
   const dayCount = rangeDays(dates.start, dates.end);
   const busy = saving || exporting || loading || pasting;
   const selectedKeys = new Set(items.map(itemKey));
@@ -186,6 +192,8 @@ export default function ItemSalesDashboard({
       const response = await fetchItemSalesBootstrap();
       if (!mounted.current || requestId !== loadRequest.current) return;
       setGroups(response.groups);
+      setCanManageGroups(hasAdminTools || response.canManageGroups === true);
+      setCanExport(hasAdminTools || response.canExport === true);
       setStores(response.stores);
       setSelectedStores(response.stores.map((store) => store.id));
       setAvailableThrough(response.availableThrough);
@@ -201,7 +209,7 @@ export default function ItemSalesDashboard({
       if (mounted.current && requestId === loadRequest.current)
         setLoading(false);
     }
-  }, [fetchItemSalesBootstrap]);
+  }, [fetchItemSalesBootstrap, hasAdminTools]);
 
   useEffect(() => {
     mounted.current = true;
@@ -261,7 +269,7 @@ export default function ItemSalesDashboard({
     setSearchError(null);
     setResults([]);
     setTruncated(false);
-    if (query.length < 2 || !storesKey) {
+    if (!canManageGroups || query.length < 2 || !storesKey) {
       setSearching(false);
       return;
     }
@@ -288,14 +296,20 @@ export default function ItemSalesDashboard({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [search, storesKey, rememberCatalog, searchItemSalesCatalog]);
+  }, [
+    canManageGroups,
+    search,
+    storesKey,
+    rememberCatalog,
+    searchItemSalesCatalog,
+  ]);
 
   // Fetch last-sold metadata for saved selections without changing their saved identity.
   const itemIdsKey = [...new Set(items.map((item) => item.itemId))]
     .sort()
     .join(",");
   useEffect(() => {
-    if (!itemIdsKey || !storesKey) return;
+    if (!canManageGroups || !itemIdsKey || !storesKey) return;
     const controller = new AbortController();
     void searchItemSalesCatalog(
       {
@@ -311,10 +325,17 @@ export default function ItemSalesDashboard({
         /* Last-sold dates are optional; export still validates the source. */
       });
     return () => controller.abort();
-  }, [itemIdsKey, storesKey, rememberCatalog, searchItemSalesCatalog]);
+  }, [
+    canManageGroups,
+    itemIdsKey,
+    storesKey,
+    rememberCatalog,
+    searchItemSalesCatalog,
+  ]);
 
   const loadAudit = useCallback(
     async (cursor?: number) => {
+      if (!hasAdminTools) return;
       const requestId = ++auditRequest.current;
       setAuditLoading(true);
       setAuditError(null);
@@ -333,7 +354,7 @@ export default function ItemSalesDashboard({
         if (requestId === auditRequest.current) setAuditLoading(false);
       }
     },
-    [auditGroupId, fetchItemGroupAudit],
+    [auditGroupId, fetchItemGroupAudit, hasAdminTools],
   );
 
   useEffect(() => {
@@ -520,6 +541,7 @@ export default function ItemSalesDashboard({
 
   const persist = async (options?: GroupModal) => {
     const mode = options?.mode ?? "edit";
+    if (!canManageGroups || (mode === "archive" && !hasAdminTools)) return;
     const name = (options?.name ?? group?.name ?? "").trim();
     if (mode !== "archive" && !name) {
       setModalError("Give the group a name.");
@@ -574,7 +596,7 @@ export default function ItemSalesDashboard({
         setItems(saved.items);
         setNotice({
           tone: "success",
-          text: `Saved “${saved.name}”. ${brandConfig.label} users with Item Sales access can use and edit this group.`,
+          text: `Saved “${saved.name}”.`,
         });
       }
       setModal(null);
@@ -617,6 +639,7 @@ export default function ItemSalesDashboard({
   };
 
   const runExport = async () => {
+    if (!canExport || (!canManageGroups && !group)) return;
     if (!dayCount) {
       setError(
         "Choose a valid start and end date, with the start on or before the end.",
@@ -642,12 +665,22 @@ export default function ItemSalesDashboard({
     setExportResult(null);
     setMenu(null);
     try {
+      const savedGroup = group && {
+        groupId: group.id,
+        groupVersion: group.version,
+      };
+      const useSavedItems =
+        group && (!canManageGroups || sameItems(items, group.items));
+      const selection = hasAdminTools
+        ? { ...savedGroup, items }
+        : savedGroup && useSavedItems
+          ? savedGroup
+          : { items };
       const result = await downloadItemSalesCsv({
         startDate: dates.start,
         endDate: dates.end,
         storeIds: selectedStores,
-        items,
-        ...(group ? { groupId: group.id, groupVersion: group.version } : {}),
+        ...selection,
       });
       setExportResult(result);
       if (result.availableThrough) setAvailableThrough(result.availableThrough);
@@ -778,23 +811,26 @@ export default function ItemSalesDashboard({
                   onClick={(event) => toggleMenu("group", event.currentTarget)}
                 >
                   <span id="item-group-value">
-                    {group?.name ?? "No saved group"}
+                    {group?.name ??
+                      (canManageGroups ? "No saved group" : "Choose a group")}
                   </span>
                   <Icon name="arrow-down-s-line" />
                 </button>
                 {menu === "group" && (
                   <div id="item-group-menu" className={styles.menu}>
-                    <button
-                      type="button"
-                      className={styles.menuItem}
-                      aria-pressed={!group}
-                      onClick={() => selectGroup(null)}
-                    >
-                      <span>
-                        No saved group<small>Keep the current items</small>
-                      </span>
-                      {!group && <Icon name="check-line" />}
-                    </button>
+                    {canManageGroups && (
+                      <button
+                        type="button"
+                        className={styles.menuItem}
+                        aria-pressed={!group}
+                        onClick={() => selectGroup(null)}
+                      >
+                        <span>
+                          No saved group<small>Keep the current items</small>
+                        </span>
+                        {!group && <Icon name="check-line" />}
+                      </button>
+                    )}
                     {groups.map((entry) => (
                       <button
                         type="button"
@@ -955,17 +991,23 @@ export default function ItemSalesDashboard({
                   </div>
                 )}
               </div>
-              <div className={`${styles.field} ${styles.exportField}`}>
-                <button
-                  type="button"
-                  className={styles.primaryButton}
-                  onClick={() => void runExport()}
-                  disabled={!stores.length || !items.length}
-                >
-                  <Icon name="download-2-line" />
-                  {exporting ? "Exporting…" : "Export CSV"}
-                </button>
-              </div>
+              {canExport && (
+                <div className={`${styles.field} ${styles.exportField}`}>
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    onClick={() => void runExport()}
+                    disabled={
+                      !selectedStores.length ||
+                      !items.length ||
+                      (!canManageGroups && !group)
+                    }
+                  >
+                    <Icon name="download-2-line" />
+                    {exporting ? "Exporting…" : "Export CSV"}
+                  </button>
+                </div>
+              )}
             </div>
             {error && (
               <div
@@ -1020,102 +1062,112 @@ export default function ItemSalesDashboard({
                       ? `From “${group.name}” · Shared group`
                       : items.length
                         ? "Not saved as a group"
-                        : "Pick a saved group or add items below"}
+                        : canManageGroups
+                          ? "Pick a saved group or add items below"
+                          : "Pick a saved group"}
                   </span>
                 </div>
-                <div className={styles.toolbar}>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={!items.length}
-                    onClick={() => openModal("create")}
-                  >
-                    <Icon name="add-line" />
-                    New group
-                  </button>
-                  {group && (
-                    <>
-                      <button
-                        type="button"
-                        className={styles.button}
-                        disabled={!items.length}
-                        onClick={() => openModal("copy")}
-                      >
-                        Save as copy
-                      </button>
-                      <button
-                        type="button"
-                        className={`${styles.button} ${styles.greenButton}`}
-                        disabled={!dirty || !items.length || conflict}
-                        onClick={() => void persist()}
-                      >
-                        {saving ? "Saving…" : "Save changes"}
-                      </button>
-                      <div className={styles.moreWrap} data-item-sales-menu>
+                {canManageGroups && (
+                  <div className={styles.toolbar}>
+                    <button
+                      type="button"
+                      className={styles.button}
+                      disabled={!items.length}
+                      onClick={() => openModal("create")}
+                    >
+                      <Icon name="add-line" />
+                      New group
+                    </button>
+                    {group && (
+                      <>
                         <button
                           type="button"
-                          className={`${styles.button} ${styles.iconButton}`}
-                          aria-label="More group options"
-                          aria-expanded={menu === "more"}
-                          onClick={(event) =>
-                            toggleMenu("more", event.currentTarget)
-                          }
+                          className={styles.button}
+                          disabled={!items.length}
+                          onClick={() => openModal("copy")}
                         >
-                          <Icon name="more-2-fill" />
+                          Save as copy
                         </button>
-                        {menu === "more" && (
-                          <div className={`${styles.menu} ${styles.moreMenu}`}>
-                            <button
-                              type="button"
-                              className={styles.menuItem}
-                              onClick={() => openModal("edit")}
+                        <button
+                          type="button"
+                          className={`${styles.button} ${styles.greenButton}`}
+                          disabled={!dirty || !items.length || conflict}
+                          onClick={() => void persist()}
+                        >
+                          {saving ? "Saving…" : "Save changes"}
+                        </button>
+                        <div className={styles.moreWrap} data-item-sales-menu>
+                          <button
+                            type="button"
+                            className={`${styles.button} ${styles.iconButton}`}
+                            aria-label="More group options"
+                            aria-expanded={menu === "more"}
+                            onClick={(event) =>
+                              toggleMenu("more", event.currentTarget)
+                            }
+                          >
+                            <Icon name="more-2-fill" />
+                          </button>
+                          {menu === "more" && (
+                            <div
+                              className={`${styles.menu} ${styles.moreMenu}`}
                             >
-                              Rename or change default stores…
-                            </button>
-                            <button
-                              type="button"
-                              className={`${styles.menuItem} ${styles.dangerText}`}
-                              onClick={() => openModal("archive")}
-                            >
-                              Archive group…
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
+                              <button
+                                type="button"
+                                className={styles.menuItem}
+                                onClick={() => openModal("edit")}
+                              >
+                                Rename or change default stores…
+                              </button>
+                              {hasAdminTools && (
+                                <button
+                                  type="button"
+                                  className={`${styles.menuItem} ${styles.dangerText}`}
+                                  onClick={() => openModal("archive")}
+                                >
+                                  Archive group…
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
               </header>
               <div className={`${styles.cardPad} ${styles.stack}`}>
-                <div className={styles.searchBar}>
-                  <label className={styles.search}>
-                    <span className={styles.srOnly}>
-                      Search products by name or POS item ID
-                    </span>
-                    <Icon name="search-line" />
-                    <input
-                      className={styles.input}
-                      type="search"
-                      autoComplete="off"
-                      placeholder="Search by product name or POS item ID"
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className={`${styles.button} ${styles.tallButton}`}
-                    aria-expanded={pasteOpen}
-                    onClick={() => {
-                      setPasteOpen((value) => !value);
-                      setPasteText("");
-                    }}
-                  >
-                    <Icon name="clipboard-line" />
-                    Paste IDs
-                  </button>
-                </div>
-                {pasteOpen && (
+                {canManageGroups && (
+                  <div className={styles.searchBar}>
+                    <label className={styles.search}>
+                      <span className={styles.srOnly}>
+                        Search products by name or POS item ID
+                      </span>
+                      <Icon name="search-line" />
+                      <input
+                        className={styles.input}
+                        type="search"
+                        autoComplete="off"
+                        placeholder="Search by product name or POS item ID"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className={`${styles.button} ${styles.tallButton}`}
+                      aria-expanded={pasteOpen}
+                      onClick={() => {
+                        setPasteOpen((value) => !value);
+                        setPasteText("");
+                      }}
+                    >
+                      <Icon name="clipboard-line" />
+                      Paste IDs
+                    </button>
+                  </div>
+                )}
+                {canManageGroups && pasteOpen && (
                   <div className={styles.pasteBox}>
                     <label className={styles.label} htmlFor="pasted-item-ids">
                       Paste item IDs
@@ -1218,8 +1270,9 @@ export default function ItemSalesDashboard({
                     <Icon name="shopping-bag-line" />
                     <strong>No items selected yet</strong>
                     <span>
-                      Search for a product, paste item IDs, or choose a saved
-                      item group.
+                      {canManageGroups
+                        ? "Search for a product, paste item IDs, or choose a saved item group."
+                        : "Choose a saved item group to see its items."}
                     </span>
                   </div>
                 ) : (
@@ -1230,10 +1283,14 @@ export default function ItemSalesDashboard({
                           <tr>
                             <th>Item ID</th>
                             <th>Name</th>
-                            <th className={styles.lastSold}>Last sold</th>
-                            <th>
-                              <span className={styles.srOnly}>Actions</span>
-                            </th>
+                            {canManageGroups && (
+                              <th className={styles.lastSold}>Last sold</th>
+                            )}
+                            {canManageGroups && (
+                              <th>
+                                <span className={styles.srOnly}>Actions</span>
+                              </th>
+                            )}
                           </tr>
                         </thead>
                         <tbody>
@@ -1292,47 +1349,53 @@ export default function ItemSalesDashboard({
                                     )}
                                   </div>
                                 </td>
-                                <td className={styles.lastSold}>
-                                  {metadata?.lastSeen
-                                    ? displayDate(metadata.lastSeen)
-                                    : "—"}
-                                </td>
-                                <td>
-                                  <button
-                                    type="button"
-                                    className={styles.removeButton}
-                                    aria-label={`Remove ${item.itemName}, item ${item.itemId}`}
-                                    onClick={() => {
-                                      setItems((current) =>
-                                        current.filter(
-                                          (entry) =>
-                                            itemKey(entry) !== itemKey(item),
-                                        ),
-                                      );
-                                      changed();
-                                    }}
-                                  >
-                                    Remove
-                                  </button>
-                                </td>
+                                {canManageGroups && (
+                                  <td className={styles.lastSold}>
+                                    {metadata?.lastSeen
+                                      ? displayDate(metadata.lastSeen)
+                                      : "—"}
+                                  </td>
+                                )}
+                                {canManageGroups && (
+                                  <td>
+                                    <button
+                                      type="button"
+                                      className={styles.removeButton}
+                                      aria-label={`Remove ${item.itemName}, item ${item.itemId}`}
+                                      onClick={() => {
+                                        setItems((current) =>
+                                          current.filter(
+                                            (entry) =>
+                                              itemKey(entry) !== itemKey(item),
+                                          ),
+                                        );
+                                        changed();
+                                      }}
+                                    >
+                                      Remove
+                                    </button>
+                                  </td>
+                                )}
                               </tr>
                             );
                           })}
                         </tbody>
                       </table>
                     </div>
-                    <div className={styles.clearRow}>
-                      <button
-                        type="button"
-                        className={styles.linkButton}
-                        onClick={() => {
-                          setItems([]);
-                          changed();
-                        }}
-                      >
-                        Clear all items
-                      </button>
-                    </div>
+                    {canManageGroups && (
+                      <div className={styles.clearRow}>
+                        <button
+                          type="button"
+                          className={styles.linkButton}
+                          onClick={() => {
+                            setItems([]);
+                            changed();
+                          }}
+                        >
+                          Clear all items
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -1469,134 +1532,138 @@ export default function ItemSalesDashboard({
             </section>
           </div>
         </fieldset>
-        <section
-          className={`${styles.card} ${styles.auditCard}`}
-          aria-label="Group change history"
-        >
-          <button
-            type="button"
-            className={styles.auditToggle}
-            aria-expanded={auditOpen}
-            aria-controls="group-change-history"
-            onClick={() => setAuditOpen((value) => !value)}
+        {hasAdminTools && (
+          <section
+            className={`${styles.card} ${styles.auditCard}`}
+            aria-label="Group change history"
           >
-            <span>
-              <Icon name="history-line" />
-              <strong>Group change history</strong>
-              <small>Who changed a group and what changed</small>
-            </span>
-            <Icon name={auditOpen ? "arrow-up-s-line" : "arrow-down-s-line"} />
-          </button>
-          {auditOpen && (
-            <div id="group-change-history" className={styles.auditBody}>
-              <div className={styles.auditToolbar}>
-                <label>
-                  <span className={styles.srOnly}>
-                    Filter group change history
-                  </span>
-                  <select
-                    className={styles.input}
-                    value={auditGroupId ?? ""}
-                    onChange={(event) =>
-                      setAuditGroupId(
-                        event.target.value
-                          ? Number(event.target.value)
-                          : undefined,
-                      )
-                    }
-                  >
-                    <option value="">All groups, including archived</option>
-                    {groups.map((entry) => (
-                      <option value={entry.id} key={entry.id}>
-                        {entry.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className={styles.button}
-                  disabled={auditLoading}
-                  onClick={() => void loadAudit()}
-                >
-                  <Icon name="refresh-line" />
-                  Refresh
-                </button>
-              </div>
-              {auditError && (
-                <div
-                  className={`${styles.alert} ${styles.danger}`}
-                  role="alert"
-                >
-                  {auditError}
-                </div>
-              )}
-              {auditEntries.length > 0 && (
-                <div className={styles.tableWrap}>
-                  <table className={styles.auditTable}>
-                    <thead>
-                      <tr>
-                        <th>When</th>
-                        <th>Group</th>
-                        <th>Changed by</th>
-                        <th>Changes</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {auditEntries.map((entry) => (
-                        <tr key={entry.id}>
-                          <td>
-                            <time dateTime={entry.createdAt}>
-                              {timestamp(entry.createdAt)}
-                            </time>
-                            <small>Version {entry.version}</small>
-                          </td>
-                          <td>
-                            {entry.after?.name ??
-                              entry.groupName ??
-                              `Group ${entry.groupId}`}
-                            {entry.action === "archived" && (
-                              <small>Archived</small>
-                            )}
-                          </td>
-                          <td>{entry.actorEmail}</td>
-                          <td>
-                            {entry.changes.map((change, index) => (
-                              <div key={index} className={styles.auditChange}>
-                                {change}
-                              </div>
-                            ))}
-                          </td>
-                        </tr>
+            <button
+              type="button"
+              className={styles.auditToggle}
+              aria-expanded={auditOpen}
+              aria-controls="group-change-history"
+              onClick={() => setAuditOpen((value) => !value)}
+            >
+              <span>
+                <Icon name="history-line" />
+                <strong>Group change history</strong>
+                <small>Who changed a group and what changed</small>
+              </span>
+              <Icon
+                name={auditOpen ? "arrow-up-s-line" : "arrow-down-s-line"}
+              />
+            </button>
+            {auditOpen && (
+              <div id="group-change-history" className={styles.auditBody}>
+                <div className={styles.auditToolbar}>
+                  <label>
+                    <span className={styles.srOnly}>
+                      Filter group change history
+                    </span>
+                    <select
+                      className={styles.input}
+                      value={auditGroupId ?? ""}
+                      onChange={(event) =>
+                        setAuditGroupId(
+                          event.target.value
+                            ? Number(event.target.value)
+                            : undefined,
+                        )
+                      }
+                    >
+                      <option value="">All groups, including archived</option>
+                      {groups.map((entry) => (
+                        <option value={entry.id} key={entry.id}>
+                          {entry.name}
+                        </option>
                       ))}
-                    </tbody>
-                  </table>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className={styles.button}
+                    disabled={auditLoading}
+                    onClick={() => void loadAudit()}
+                  >
+                    <Icon name="refresh-line" />
+                    Refresh
+                  </button>
                 </div>
-              )}
-              {auditLoading && (
-                <p className={styles.caption} role="status">
-                  Loading history…
-                </p>
-              )}
-              {!auditLoading && !auditError && !auditEntries.length && (
-                <p className={styles.caption}>No saved group changes yet.</p>
-              )}
-              {auditCursor != null && (
-                <button
-                  type="button"
-                  className={styles.button}
-                  disabled={auditLoading}
-                  onClick={() => void loadAudit(auditCursor)}
-                >
-                  Show older changes
-                </button>
-              )}
-            </div>
-          )}
-        </section>
+                {auditError && (
+                  <div
+                    className={`${styles.alert} ${styles.danger}`}
+                    role="alert"
+                  >
+                    {auditError}
+                  </div>
+                )}
+                {auditEntries.length > 0 && (
+                  <div className={styles.tableWrap}>
+                    <table className={styles.auditTable}>
+                      <thead>
+                        <tr>
+                          <th>When</th>
+                          <th>Group</th>
+                          <th>Changed by</th>
+                          <th>Changes</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {auditEntries.map((entry) => (
+                          <tr key={entry.id}>
+                            <td>
+                              <time dateTime={entry.createdAt}>
+                                {timestamp(entry.createdAt)}
+                              </time>
+                              <small>Version {entry.version}</small>
+                            </td>
+                            <td>
+                              {entry.after?.name ??
+                                entry.groupName ??
+                                `Group ${entry.groupId}`}
+                              {entry.action === "archived" && (
+                                <small>Archived</small>
+                              )}
+                            </td>
+                            <td>{entry.actorEmail}</td>
+                            <td>
+                              {entry.changes.map((change, index) => (
+                                <div key={index} className={styles.auditChange}>
+                                  {change}
+                                </div>
+                              ))}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {auditLoading && (
+                  <p className={styles.caption} role="status">
+                    Loading history…
+                  </p>
+                )}
+                {!auditLoading && !auditError && !auditEntries.length && (
+                  <p className={styles.caption}>No saved group changes yet.</p>
+                )}
+                {auditCursor != null && (
+                  <button
+                    type="button"
+                    className={styles.button}
+                    disabled={auditLoading}
+                    onClick={() => void loadAudit(auditCursor)}
+                  >
+                    Show older changes
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        )}
       </main>
       <Modal
-        show={Boolean(modal)}
+        show={canManageGroups && Boolean(modal)}
         onHide={() => {
           if (!saving) setModal(null);
         }}
@@ -1690,9 +1757,9 @@ export default function ItemSalesDashboard({
                   </span>
                 )}
               <p className={styles.caption}>
-                {brandConfig.label} users with Item Sales access can use and
-                edit this group. Every saved change is recorded with the person
-                who made it.
+                This group is shared with people who have {brandConfig.label}{" "}
+                Item Sales access. Every saved change is recorded with the
+                person who made it.
               </p>
             </div>
           )}

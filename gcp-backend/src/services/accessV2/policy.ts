@@ -258,13 +258,30 @@ export function authorizeModuleOperation(
     return deny("module_unavailable");
   if (context.kind === "platform") return allow(definition);
   if (context.kind === "dbac") return deny("context_forbidden");
-  if (!readAction(operation.action)) return deny("action_forbidden");
   if (context.kind === "staff") {
     if (
       context.profile.brandMode !== "all" &&
       !context.profile.brandKeys.includes(operation.brandKey)
     )
       return deny("brand_forbidden");
+    if (!readAction(operation.action)) {
+      // Only corporate Dunn Item Sales reporters can build custom reports and
+      // maintain the shared item lists those reports use.
+      const allowed =
+        operation.moduleId === "item-sales" &&
+        operation.brandKey === "dunn_brothers" &&
+        definition.corporateEligible &&
+        context.profile.profileKind === "corporate_viewer" &&
+        ["catalog.search", "groups.create", "groups.update"].includes(
+          operation.action,
+        ) &&
+        ["read", "export"].every((action) =>
+          context.profile.moduleGrants.some(
+            (g) => g.moduleId === "item-sales" && g.action === action,
+          ),
+        );
+      return allowed ? allow(definition) : deny("action_forbidden");
+    }
     if (
       !definition.corporateEligible ||
       !context.profile.moduleGrants.some(
@@ -275,6 +292,7 @@ export function authorizeModuleOperation(
       return deny("module_forbidden");
     return allow(definition);
   }
+  if (!readAction(operation.action)) return deny("action_forbidden");
   if (!definition.franchiseeEligible) return deny("module_forbidden");
   if (
     !context.moduleApprovals.some(

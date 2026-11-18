@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { createRequire } from "node:module";
 import { before, after, describe, test } from "node:test";
 import type { Server } from "node:http";
@@ -118,10 +120,16 @@ describe(
         [profileId],
       );
       await db.query(
-        `CREATE TABLE dunn_item_sales_groups(id bigint PRIMARY KEY,brand_key text,name text,version integer,items jsonb,default_store_ids jsonb,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),created_by_email text,updated_by_email text,archived_at timestamptz)`,
+        await readFile(
+          path.resolve(
+            __dirname,
+            "../../migrations/0069_dunn_item_sales_groups.sql",
+          ),
+          "utf8",
+        ),
       );
       await db.query(
-        "INSERT INTO dunn_item_sales_groups(id,brand_key,name,version,items,default_store_ids,created_by_email,updated_by_email) VALUES(1,'dunn_brothers','Approved group',3,$1,$2,'private-actor@example.invalid','private-actor@example.invalid')",
+        "INSERT INTO dunn_item_sales_groups(name,version,items,default_store_ids,created_by_user_id,updated_by_user_id,created_by_email,updated_by_email) VALUES('Approved group',3,$1,$2,$3,$3,'private-actor@example.invalid','private-actor@example.invalid')",
         [
           JSON.stringify([
             {
@@ -130,7 +138,8 @@ describe(
               buttonNames: ["Coffee"],
             },
           ]),
-          JSON.stringify([109, 999]),
+          [109, 999],
+          userId,
         ],
       );
       for (const adapter of adapters) IMPLEMENTED_ACCESS_ADAPTERS.add(adapter);
@@ -214,6 +223,7 @@ describe(
           })),
       });
       replaceLeaf("../dunn/itemSales/itemSales.service", {
+        searchDunnItemSalesCatalog: async (input: unknown) => input,
         getDunnItemSalesAvailability: async () => ({
           availableThrough: "2026-11-01",
         }),
@@ -454,7 +464,7 @@ describe(
       assert.equal(defaults.status, 200);
       assert.deepEqual((await defaults.json()).storeIds, [109]);
     });
-    test("every editing, settings, send, arbitrary export and unknown route stays denied", async () => {
+    test("administrative edits, settings, sending and unknown routes stay denied", async () => {
       for (const [method, path] of [
         ["PUT", "/store-site-profiles/1"],
         ["PUT", "/store-site-profiles/1/tags"],
@@ -464,10 +474,8 @@ describe(
         ["GET", "/dunn/plum/report-settings"],
         ["PUT", "/dunn/plum/report-settings"],
         ["POST", "/dunn/plum/manual-send"],
-        ["POST", "/dunn/item-sales/groups"],
-        ["PUT", "/dunn/item-sales/groups/1"],
         ["DELETE", "/dunn/item-sales/groups/1"],
-        ["POST", "/dunn/item-sales/catalog"],
+        ["GET", "/dunn/item-sales/groups/1/audit"],
         ["PUT", "/dunn/reciprofity/recipes/1/tags"],
         ["POST", "/rusty/cogs/sync-admin/runs"],
         ["GET", "/rusty/cogs/mappings"],
@@ -549,6 +557,122 @@ describe(
         409,
       );
       assert.equal(exportCalls, 1);
+    });
+    test("corporate Item Sales supports scoped search, ad hoc exports, and audited shared group edits", async () => {
+      const items = [{ itemId: "15", itemName: "Tea", buttonNames: ["Tea"] }];
+      const group = { name: "Team group", items, defaultStoreIds: [109] };
+      const dates = { startDate: "2026-10-01", endDate: "2026-10-02" };
+      const bootstrap = await request("/dunn/item-sales/bootstrap");
+      const permissions = await bootstrap.json();
+      assert.equal(permissions.canManageGroups, true);
+      assert.equal(permissions.canExport, true);
+      const search = await request("/dunn/item-sales/catalog", "POST", {
+        search: "Tea",
+      });
+      assert.equal(search.status, 200);
+      assert.deepEqual((await search.json()).storeIds, [109]);
+      const report = await request("/dunn/item-sales/export", "POST", {
+        ...dates,
+        items,
+        storeIds: [109],
+      });
+      assert.equal(report.status, 200, await report.text());
+      assert.deepEqual(
+        (observations.at(-1) as { items: unknown }).items,
+        items,
+      );
+      const created = await request("/dunn/item-sales/groups", "POST", group);
+      assert.equal(created.status, 201);
+      const { group: saved } = await created.json();
+      assert.equal(saved.createdByEmail, undefined);
+      assert.deepEqual(saved.defaultStoreIds, [109]);
+      // A previously saved default can be out of this editor's current scope.
+      await db.query(
+        "UPDATE dunn_item_sales_groups SET default_store_ids=ARRAY[109,999] WHERE id=$1",
+        [saved.id],
+      );
+      const editUrl = `/dunn/item-sales/groups/${saved.id}`;
+      const edits = {
+        ...group,
+        name: "Updated group",
+        version: saved.version,
+        defaultStoreIds: [],
+      };
+      const updated = await request(editUrl, "PUT", edits);
+      assert.equal(updated.status, 200);
+      const after = (await updated.json()).group;
+      assert.equal(after.version, saved.version + 1);
+      assert.deepEqual(after.defaultStoreIds, []);
+      assert.equal(after.updatedByEmail, undefined);
+      const persisted = await db.query(
+        "SELECT default_store_ids FROM dunn_item_sales_groups WHERE id=$1",
+        [saved.id],
+      );
+      assert.deepEqual(persisted.rows[0].default_store_ids, [999]);
+      const history = await db.query(
+        "SELECT actor_user_id,action FROM dunn_item_sales_group_audit WHERE group_id=$1 ORDER BY version",
+        [saved.id],
+      );
+      assert.deepEqual(
+        history.rows.map((row) => [Number(row.actor_user_id), row.action]),
+        [
+          [userId, "created"],
+          [userId, "updated"],
+        ],
+      );
+      assert.equal((await request(editUrl, "PUT", edits)).status, 409);
+      for (const [method, url, body] of [
+        ["POST", "/dunn/item-sales/catalog", { ids: ["15"], storeIds: [999] }],
+        [
+          "POST",
+          "/dunn/item-sales/export",
+          { ...dates, items, storeIds: [999] },
+        ],
+        [
+          "POST",
+          "/dunn/item-sales/groups",
+          { ...group, defaultStoreIds: [999] },
+        ],
+        [
+          "PUT",
+          editUrl,
+          { ...edits, version: after.version, defaultStoreIds: [999] },
+        ],
+      ] as const)
+        assert.equal((await request(url, method, body)).status, 403);
+
+      await db.query(
+        "DELETE FROM staff_module_grants WHERE profile_id=$1 AND module_id='item-sales' AND action='export'",
+        [profileId],
+      );
+      try {
+        const readonly = await (
+          await request("/dunn/item-sales/bootstrap")
+        ).json();
+        assert.equal(readonly.canManageGroups, false);
+        assert.equal(readonly.canExport, false);
+        assert.equal((await request(editUrl, "PUT", edits)).status, 403);
+        assert.equal(
+          (await request("/dunn/item-sales/catalog", "POST", { search: "Tea" }))
+            .status,
+          403,
+        );
+        assert.equal(
+          (
+            await request("/dunn/item-sales/export", "POST", {
+              ...dates,
+              items,
+              storeIds: [109],
+            })
+          ).status,
+          403,
+        );
+      } finally {
+        await db.query(
+          "INSERT INTO staff_module_grants VALUES($1,'item-sales','export')",
+          [profileId],
+        );
+      }
     });
     test("brand removal and module revocation take effect on the same existing cookie", async () => {
       await db.query(

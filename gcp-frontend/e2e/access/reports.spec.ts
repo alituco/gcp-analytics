@@ -45,67 +45,238 @@ test("corporate PDF controls use selected stores without scheduling or recipient
   });
 });
 
-test("corporate item groups are viewable and exportable without group editing [report fixtures]", async ({
-  page,
-}, info) => {
-  await page.route(/\/api\/dunn\/item-sales\/bootstrap$/, (route) =>
-    route.fulfill({
-      json: {
-        availableThrough: "2026-11-10",
-        stores: [{ id: 9001, name: "Synthetic report store" }],
-        groups: [
-          {
-            id: 81,
-            name: "Synthetic coffee group",
-            version: 3,
-            items: [
-              {
-                itemId: "coffee-1",
-                itemName: "Synthetic coffee",
-                buttonNames: [],
-              },
-            ],
-            defaultStoreIds: [9001],
-            createdAt: "2026-11-01",
-            updatedAt: "2026-11-01",
-            createdByEmail: "fixture@access-preview.example.invalid",
-            updatedByEmail: "fixture@access-preview.example.invalid",
-            archivedAt: null,
+for (const account of ["corporate", "platform"] as const) {
+  test(`${account} uses the standard Dunn Item Sales report with role-appropriate controls [report fixtures]`, async ({
+    page,
+  }, info) => {
+    let canManageGroups = true;
+    let catalogRequests = 0;
+    const coffee = {
+      itemId: "3470",
+      itemName: "Synthetic coffee",
+      buttonNames: ["Synthetic coffee"],
+    };
+    const espresso = {
+      itemId: "1234",
+      itemName: "Synthetic espresso",
+      buttonNames: ["Synthetic espresso"],
+    };
+    const group = {
+      id: 81,
+      name: "Synthetic coffee group",
+      version: 3,
+      items: [coffee],
+      defaultStoreIds: [9001, 9002],
+      createdAt: "2026-11-01",
+      updatedAt: "2026-11-01",
+      archivedAt: null,
+    };
+    await page.route("**/api/dunn/item-sales/bootstrap", (route) =>
+      route.fulfill({
+        json: {
+          availableThrough: "2026-11-10",
+          stores: [
+            { id: 9001, name: "Coffee Central" },
+            { id: 9002, name: "Coffee East" },
+          ],
+          groups: [group],
+          canManageGroups,
+          canExport: true,
+        },
+      }),
+    );
+    await page.route("**/api/dunn/item-sales/catalog", (route) => {
+      catalogRequests++;
+      const input = route.request().postDataJSON();
+      const items = [coffee, espresso].filter((item) =>
+        input.search
+          ? item.itemName.includes(input.search)
+          : input.ids.includes(item.itemId),
+      );
+      return route.fulfill({
+        json: {
+          items: items.map((item) => ({
+            ...item,
+            firstSeen: null,
+            lastSeen: "2026-11-10",
+          })),
+          availableThrough: "2026-11-10",
+          truncated: false,
+        },
+      });
+    });
+    await page.route("**/api/dunn/item-sales/groups/81", (route) =>
+      route.fulfill({
+        json: {
+          group: { ...group, ...route.request().postDataJSON(), version: 4 },
+        },
+      }),
+    );
+    await page.route("**/api/dunn/item-sales/groups", (route) =>
+      route.fulfill({
+        json: {
+          group: {
+            ...group,
+            ...route.request().postDataJSON(),
+            id: 82,
+            version: 1,
           },
-        ],
-      },
-    }),
-  );
-  await login(page, "corporate", "Corporate reporting");
-  await page
-    .getByRole("tablist", { name: "Filter by brand" })
-    .getByRole("tab", { name: /^Dunn Brothers\b/ })
-    .click();
-  await page.goto("/app/analytics/item-sales");
-  await expect(
-    page.getByRole("heading", { name: "Item Sales", exact: true }),
-  ).toBeVisible();
-  await page.getByLabel("Saved group", { exact: true }).selectOption("81");
-  await expect(
-    page.getByRole("cell", { name: "Synthetic coffee", exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Download CSV", exact: true }),
-  ).toBeEnabled();
-  await expect(
-    page.getByRole("button", {
-      name: /create|save|edit|archive|delete|audit/i,
-    }),
-  ).toHaveCount(0);
-  await page.getByLabel("All accessible stores", { exact: true }).uncheck();
-  await expect(
-    page.getByRole("button", { name: "Download CSV", exact: true }),
-  ).toBeDisabled();
-  await page.screenshot({
-    path: info.outputPath("corporate-item-groups.png"),
-    fullPage: true,
+        },
+      }),
+    );
+    await page.route("**/api/dunn/item-sales/export", (route) =>
+      route.fulfill({
+        contentType: "text/csv",
+        headers: { "content-disposition": 'attachment; filename="items.csv"' },
+        body: "store_id,item_id,quantity\n9001,3470,2\n",
+      }),
+    );
+    await login(page, account);
+    if (account === "platform") await page.goto("/app/analytics");
+    await page
+      .getByRole("tablist", { name: "Filter by brand" })
+      .getByRole("tab", { name: /^Dunn Brothers\b/ })
+      .click();
+    const modes =
+      account === "corporate"
+        ? ["group editing", "saved groups only"]
+        : ["group editing"];
+    for (const mode of modes) {
+      await test.step(mode, async () => {
+        canManageGroups = mode === "group editing";
+        catalogRequests = 0;
+        await page.goto("/app/analytics/item-sales");
+
+        const controls = page.getByRole("region", { name: "Report controls" });
+        await controls
+          .getByRole("button", { name: /^Saved item group/ })
+          .click();
+        await controls
+          .getByRole("button", { name: /^Synthetic coffee group/ })
+          .click();
+        await expect(
+          page.getByRole("heading", { name: "Export summary" }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("row").filter({ hasText: coffee.itemName }),
+        ).toBeVisible();
+        const stores = controls.getByRole("button", { name: /^Stores / });
+        await expect(stores).toHaveAttribute("aria-expanded", "false");
+        await expect(page.getByLabel("Search stores")).toBeHidden();
+        await stores.click();
+        await page.getByLabel("Search stores").fill("East");
+        await expect(page.getByLabel(/9001.*Coffee Central/)).toBeHidden();
+        await page.getByLabel(/9002.*Coffee East/).uncheck();
+        await stores.click();
+        await expect(stores).toContainText("#9001 Coffee Central");
+
+        const manage = page.getByRole("button", { name: "More group options" });
+        if (canManageGroups) {
+          await manage.click();
+          await expect(
+            page.getByRole("button", {
+              name: "Rename or change default stores…",
+            }),
+          ).toBeVisible();
+          const archive = page.getByRole("button", { name: "Archive group…" });
+          const history = page.getByRole("button", {
+            name: /Group change history/,
+          });
+          if (account === "platform") {
+            await expect(archive).toBeVisible();
+            await expect(history).toBeVisible();
+          } else {
+            await expect(archive).toHaveCount(0);
+            await expect(history).toHaveCount(0);
+          }
+          await manage.click();
+        } else {
+          await expect(
+            page.getByRole("button", {
+              name: /New group|Save changes|Save as copy|More group options|Archive group|Group change history|Paste IDs|Remove Synthetic coffee/,
+            }),
+          ).toHaveCount(0);
+          await expect(
+            page.getByRole("searchbox", {
+              name: "Search products by name or POS item ID",
+            }),
+          ).toHaveCount(0);
+        }
+
+        const request = page.waitForRequest(
+          (req) =>
+            new URL(req.url()).pathname === "/api/dunn/item-sales/export" &&
+            req.method() === "POST",
+        );
+        const download = page.waitForEvent("download");
+        await controls.getByRole("button", { name: "Export CSV" }).click();
+        const savedExport = (await request).postDataJSON();
+        const savedParameters = {
+          groupId: 81,
+          groupVersion: 3,
+          startDate: "2026-11-04",
+          endDate: "2026-11-10",
+          storeIds: [9001],
+        };
+        expect(savedExport).toMatchObject(savedParameters);
+        expect((await download).suggestedFilename()).toEqual("items.csv");
+        if (!canManageGroups) {
+          expect(savedExport).toEqual(savedParameters);
+          expect(catalogRequests).toBe(0);
+          return;
+        }
+        await page
+          .getByRole("searchbox", {
+            name: "Search products by name or POS item ID",
+          })
+          .fill("espresso");
+        await page
+          .getByRole("button", { name: "Add Synthetic espresso, item 1234" })
+          .click();
+        const itemExport = page.waitForRequest("**/api/dunn/item-sales/export");
+        const itemDownload = page.waitForEvent("download");
+        await controls.getByRole("button", { name: "Export CSV" }).click();
+        expect((await itemExport).postDataJSON()).toMatchObject({
+          items: [coffee, espresso],
+          storeIds: [9001],
+        });
+        expect((await itemDownload).suggestedFilename()).toBe("items.csv");
+
+        const update = page.waitForRequest("**/api/dunn/item-sales/groups/81");
+        await page
+          .getByRole("button", { name: "Save changes", exact: true })
+          .click();
+        expect((await update).postDataJSON()).toMatchObject({
+          version: 3,
+          name: group.name,
+          items: [coffee, espresso],
+          defaultStoreIds: [9001],
+        });
+        await expect(
+          page.getByText(/Saved “Synthetic coffee group”/),
+        ).toBeVisible();
+
+        await page.getByRole("button", { name: "New group" }).click();
+        const dialog = page.getByRole("dialog");
+        await dialog.getByLabel("Group name").fill("Morning drinks");
+        const create = page.waitForRequest("**/api/dunn/item-sales/groups");
+        await dialog.getByRole("button", { name: "Save group" }).click();
+        expect((await create).postDataJSON()).toMatchObject({
+          name: "Morning drinks",
+          items: [coffee, espresso],
+        });
+        await expect(dialog).toBeHidden();
+        await expect(
+          controls.getByRole("button", { name: /^Saved item group/ }),
+        ).toContainText("Morning drinks");
+        await page.screenshot({
+          path: info.outputPath(`${account}-item-sales.png`),
+          fullPage: true,
+        });
+      });
+    }
   });
-});
+}
 
 test("corporate recipes retain drill-down but omit tag editing [report fixtures]", async ({
   page,

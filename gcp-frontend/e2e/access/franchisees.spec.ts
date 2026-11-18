@@ -239,14 +239,14 @@ test("existing franchisee roster needs no setup; explicit grants distinguish fut
       ]);
     }
 
+    // Resume the admin workflow in the foreground after visiting both viewers.
+    await page.bringToFront();
     await page
       .getByRole("button", { name: "Refresh access", exact: true })
       .click();
-    if (!(await roster.isVisible()))
-      await page
-        .locator("summary")
-        .filter({ hasText: /^View stores/ })
-        .click();
+    const updatedStores = page.getByText("View stores · 2", { exact: true });
+    await expect(updatedStores).toBeVisible();
+    if (!(await roster.isVisible())) await updatedStores.click();
     await expect(
       roster.getByText("Preview Ridge Future · 9005", { exact: true }),
     ).toBeVisible();

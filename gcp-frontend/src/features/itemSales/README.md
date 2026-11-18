@@ -13,7 +13,7 @@ The registry's `beta` flag controls grouping, independently of permissions. Item
 
 ## Access and shared groups
 
-Standard Dunn users with `analytics.read` can use this page and create, edit or archive shared Dunn groups. Restricted DBAC reporting accounts cannot. Existing store permissions limit catalog searches and exports; saving a store as a group default never grants access to its sales. Beta uses the same persistent groups and history as the deployed feature.
+Corporate Viewers with Dunn Item Sales read and export access can search items, download one-off reports, and create, copy or edit shared Dunn groups. Platform Admins can also archive groups and view their change history. Store permissions apply to both catalog searches and exports. Saving a store as a group default does not grant access to its sales.
 
 Groups store item IDs, exact observed POS names and optional default store numbers. IDs with different names stay separate. A pasted ID that has not sold yet can be saved as pending; select its catalog match after sales arrive before exporting its values. No pilot store roster or SKU list is prefilled.
 

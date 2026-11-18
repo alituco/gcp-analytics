@@ -1,6 +1,7 @@
 import { auditUser } from "../services/auth/impersonation";
 import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
 import type { Request, Response } from "express";
+import { authorizeModuleOperation } from "../services/accessV2/policy";
 import { isAccessReportingContext } from "../services/accessV2/readBoundary";
 import { ItemCatalogUnavailableError } from "../services/itemCatalog/errors";
 import {
@@ -124,6 +125,22 @@ function scopeStores(
   return scope.storeIds;
 }
 
+function canPerformItemSalesAction(
+  authz: RequestAuthContext,
+  action: "export" | "catalog.search" | "groups.create",
+): boolean {
+  if (!authz.accessV2) return true;
+  const context = authz.accessV2.context;
+  return Boolean(
+    context &&
+    authorizeModuleOperation(context, {
+      moduleId: "item-sales",
+      brandKey: BRAND,
+      action,
+    }).ok,
+  );
+}
+
 function readableGroups(
   groups: DunnItemSalesGroup[],
   storeIds: readonly number[],
@@ -160,6 +177,8 @@ export async function getDunnItemSalesBootstrap(
     );
     res.json({
       groups: readableGroups(groups, storeIds),
+      canManageGroups: canPerformItemSalesAction(authz, "groups.create"),
+      canExport: canPerformItemSalesAction(authz, "export"),
       stores,
       availableThrough: availability.availableThrough,
     });
@@ -194,11 +213,9 @@ export async function postDunnItemSalesGroup(
   try {
     const defaults = defaultStoreSelection(req.body?.defaultStoreIds);
     if (defaults.length && !scopeStores(authz, res, defaults)) return;
-    const group = await createDunnItemSalesGroup(req.body, {
-      id: auditUser(req, authz.user).id,
-      email: auditUser(req, authz.user).email,
-    });
-    res.status(201).json({ group });
+    const { id, email } = auditUser(req, authz.user);
+    const group = await createDunnItemSalesGroup(req.body, { id, email });
+    res.status(201).json({ group: readableGroups([group], defaults)[0] });
   } catch (error) {
     fail(res, error);
   }
@@ -215,17 +232,31 @@ export async function putDunnItemSalesGroup(
     const version = positiveInteger(req.body?.version, "Version");
     const defaults = defaultStoreSelection(req.body?.defaultStoreIds);
     const existing = await getDunnItemSalesGroup(id);
-    // Shared defaults can include stores outside this editor's access. Keep
-    // those existing defaults, but do not let the editor add unauthorized ones.
+    const reporting = isAccessReportingContext();
+    const allowed = reporting
+      ? (authz.accessibleStoreIdNumsByBrand[BRAND] ?? [])
+      : [];
     const added = defaults.filter(
       (storeId) => !existing.defaultStoreIds.includes(storeId),
     );
-    if (added.length && !scopeStores(authz, res, added)) return;
-    const group = await updateDunnItemSalesGroup(id, version, req.body, {
-      id: auditUser(req, authz.user).id,
-      email: auditUser(req, authz.user).email,
-    });
-    res.json({ group });
+    const toCheck = reporting ? defaults : added;
+    if (toCheck.length && !scopeStores(authz, res, toCheck)) return;
+    // A reporting user only receives defaults for their own stores. Saving the
+    // visible form must retain the other defaults, even when they remove all visible ones.
+    const defaultStoreIds = reporting
+      ? [
+          ...defaults,
+          ...existing.defaultStoreIds.filter((id) => !allowed.includes(id)),
+        ]
+      : defaults;
+    const { id: actorId, email } = auditUser(req, authz.user);
+    const group = await updateDunnItemSalesGroup(
+      id,
+      version,
+      reporting ? { ...req.body, defaultStoreIds } : req.body,
+      { id: actorId, email },
+    );
+    res.json({ group: readableGroups([group], allowed)[0] });
   } catch (error) {
     fail(res, error);
   }
@@ -337,7 +368,12 @@ export async function postDunnItemSalesExport(
     if (!storeIds) return;
     let items;
     let savedGroup: { id: number; version: number } | undefined;
-    if (isAccessReportingContext()) {
+    const referencesGroup =
+      req.body?.groupId !== undefined || req.body?.groupVersion !== undefined;
+    if (
+      isAccessReportingContext() &&
+      (referencesGroup || !canPerformItemSalesAction(authz, "catalog.search"))
+    ) {
       if (req.body?.items !== undefined) {
         throw new DunnItemSalesRepositoryError(
           "bad_request",
