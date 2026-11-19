@@ -1,3 +1,4 @@
+import { hourlyDayCount } from "../../utils/hourlyWeekday";
 /**
  * Rusty Taco service layer.
  *
@@ -1320,7 +1321,7 @@ type RustyHourlyRow = {
   orders_count: number;
 };
 
-export type RustyHourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
+export type RustyHourlyPeriod = "DAY" | "WTD" | "PTD" | "QTD" | "YTD";
 
 type RustyHourlyTotals = {
   net_sales: number;
@@ -1433,6 +1434,7 @@ SELECT
   COALESCE(SUM(net_sales_cents), 0) AS net_sales_cents,
   COALESCE(SUM(orders_count), 0)    AS orders_count
 FROM selected_hourly
+WHERE ($6::int IS NULL OR EXTRACT(DOW FROM business_date) = $6::int)
 GROUP BY hour_index
 ORDER BY hour_index ASC
   `.trim();
@@ -1457,6 +1459,7 @@ async function queryHourlyAgg(input: {
   endDate: string;
   allowedStoreIdNums: number[];
   selectedStoreIdNum: number | null;
+  weekday?: number;
 }): Promise<{ hourly: RustyHourlyRow[]; totals: RustyHourlyTotals }> {
   if (input.allowedStoreIdNums.length === 0) {
     return {
@@ -1471,6 +1474,7 @@ async function queryHourlyAgg(input: {
     input.endDate,
     storeIdsParam(input.allowedStoreIdNums),
     input.selectedStoreIdNum,
+    input.weekday ?? null,
   ]);
 
   const hourly = (rows as Array<Record<string, string | number | null>>).map(
@@ -1685,8 +1689,8 @@ async function resolveHourlyPeriodWindow(
   lyStartDate: string;
   lyEndDate: string;
 }> {
-  if (period === "WTD") {
-    const startDate = startOfWeekMonday(asOf);
+  if (period === "DAY" || period === "WTD") {
+    const startDate = period === "DAY" ? asOf : startOfWeekMonday(asOf);
     const endDate = asOf;
     return {
       startDate,
@@ -1726,6 +1730,7 @@ export async function getRustyHourlySales(input: {
   period: RustyHourlyPeriod;
   allowedStoreIdNums: number[];
   selectedStoreIdNum: number | null;
+  weekday?: number;
 }) {
   const { startDate, endDate, lyStartDate, lyEndDate } =
     await resolveHourlyPeriodWindow(input.asOf, input.period);
@@ -1734,25 +1739,31 @@ export async function getRustyHourlySales(input: {
     queryHourlyAgg({
       startDate,
       endDate,
+      weekday: input.weekday,
       allowedStoreIdNums: input.allowedStoreIdNums,
       selectedStoreIdNum: input.selectedStoreIdNum,
     }),
     queryHourlyAgg({
       startDate: lyStartDate,
       endDate: lyEndDate,
+      weekday: input.weekday,
       allowedStoreIdNums: input.allowedStoreIdNums,
       selectedStoreIdNum: input.selectedStoreIdNum,
     }),
   ]);
 
-  const daySpanMs =
-    new Date(`${endDate}T00:00:00Z`).getTime() -
-    new Date(`${startDate}T00:00:00Z`).getTime();
-  const days = Math.max(1, Math.floor(daySpanMs / 86400000) + 1);
+  const days = hourlyDayCount(startDate, endDate, input.weekday);
+  const lastYearDays = hourlyDayCount(lyStartDate, lyEndDate, input.weekday);
 
   return {
     brand: BRAND_KEY,
-    range: { period: input.period, start: startDate, end: endDate, days },
+    range: {
+      period: input.period,
+      start: startDate,
+      end: endDate,
+      days,
+      lastYearDays,
+    },
     current,
     last_year: lastYear,
   };
