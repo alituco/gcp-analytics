@@ -1,3 +1,4 @@
+import { validHourlyWeekday } from "../utils/hourlyWeekday";
 /**
  * Rusty Taco controller — Express request handlers.
  *
@@ -271,6 +272,7 @@ function parseRustyHourlyPeriod(raw: unknown): RustyHourlyPeriod | null {
     .toUpperCase();
   const value = valueRaw === "YD" ? "YTD" : valueRaw;
   if (
+    value === "DAY" ||
     value === "WTD" ||
     value === "PTD" ||
     value === "QTD" ||
@@ -1635,13 +1637,21 @@ export async function getHourlySales(req: Request, res: Response) {
     if (!period) {
       return res.status(400).json({
         error: "bad_request",
-        detail: "period must be one of: WTD, PTD, QTD, YTD",
+        detail: "period must be one of: DAY, WTD, PTD, QTD, YTD",
       });
     }
 
+    const weekday = req.query.weekday;
+    if (weekday !== undefined && !validHourlyWeekday(weekday)) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "weekday must be 0 (Sunday) through 6 (Saturday)",
+      });
+    }
     const payload = await getRustyHourlySales({
       asOf,
       period,
+      ...(weekday === undefined ? {} : { weekday: Number(weekday) }),
       allowedStoreIdNums: scoped.storeIds,
       selectedStoreIdNum,
     });

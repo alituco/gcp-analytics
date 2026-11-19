@@ -1,6 +1,6 @@
 import type { NumLike } from "@/src/lib/format/number";
 
-export type HourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
+export type HourlyPeriod = "DAY" | "WTD" | "PTD" | "QTD" | "YTD";
 
 export type HourlyRow = {
   hour: number | string;
@@ -16,7 +16,13 @@ export type Totals = {
 export type DashboardResponse = {
   brand: string;
   store: string;
-  range: { period?: HourlyPeriod; start: string; end: string; days: number };
+  range: {
+    period?: HourlyPeriod;
+    start: string;
+    end: string;
+    days: number;
+    lastYearDays?: number;
+  };
   current: { hourly: HourlyRow[]; totals?: Totals };
   last_year: { hourly: HourlyRow[]; totals?: Totals };
 };

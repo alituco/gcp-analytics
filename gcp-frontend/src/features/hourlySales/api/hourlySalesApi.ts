@@ -30,6 +30,7 @@ export async function fetchDashboard(params: {
   store: string;
   period: HourlyPeriod;
   asOf: string;
+  weekday: string;
 }): Promise<DashboardResponse> {
   const qs = new URLSearchParams({
     store: params.store,
@@ -37,6 +38,7 @@ export async function fetchDashboard(params: {
     asOf: params.asOf,
   });
 
+  if (params.weekday !== "ALL") qs.set("weekday", params.weekday);
   const path = params.brand === "dunn_brothers" ? "dunn" : "rusty";
   return apiGet<DashboardResponse>(
     `/api/${path}/hourly-sales?${qs.toString()}`,
