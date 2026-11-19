@@ -258,6 +258,7 @@ export function useRequireAuth(options: UseRequireAuthOptions = {}) {
         const nextSelectedBrand = selectAuthenticationBrand(
           nextUser,
           nextUser.access && requiredBrand ? requiredBrand : storedBrand,
+          pathname === "/app",
         );
         if (nextSelectedBrand) {
           storeSelectedBrand(nextSelectedBrand);

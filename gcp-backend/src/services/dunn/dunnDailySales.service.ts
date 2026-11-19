@@ -1,3 +1,4 @@
+import { hourlyDayCount } from "../../utils/hourlyWeekday";
 import {
   postgresAccessPredicate,
   queryWithAccessScope,
@@ -306,6 +307,7 @@ WHERE h.brand_key = $1
       AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
     )
   )
+  AND ($5::int IS NULL OR EXTRACT(DOW FROM h.business_date) = $5::int)
 GROUP BY h.hour_of_day
 ORDER BY h.hour_of_day ASC
   `.trim();
@@ -432,12 +434,14 @@ async function queryHourlyAgg(
   startDate: string,
   endDate: string,
   storeIds?: number[],
+  weekday?: number,
 ): Promise<HourlyRow[]> {
   const { rows } = await queryWithAccessScope(pool, BRAND_KEY, hourlyAggSql(), [
     BRAND_KEY,
     startDate,
     endDate,
     storeIdsParam(storeIds),
+    weekday ?? null,
   ]);
   return (rows as Array<Record<string, string | number | null>>).map((r) => ({
     hour: num(r.hour),
@@ -705,6 +709,7 @@ export async function getDunnHourlySales(input: {
   period: DunnHourlyPeriod;
   allowedStoreIdNums: number[];
   selectedStoreIdNum: number | null;
+  weekday?: number;
 }) {
   const { startDate, endDate, lyStartDate, lyEndDate } =
     await resolveHourlyPeriodWindow(input.asOf, input.period);
@@ -718,8 +723,13 @@ export async function getDunnHourlySales(input: {
     selectedStoreIds.length === 0
       ? [[], []]
       : await Promise.all([
-          queryHourlyAgg(startDate, endDate, selectedStoreIds),
-          queryHourlyAgg(lyStartDate, lyEndDate, selectedStoreIds),
+          queryHourlyAgg(startDate, endDate, selectedStoreIds, input.weekday),
+          queryHourlyAgg(
+            lyStartDate,
+            lyEndDate,
+            selectedStoreIds,
+            input.weekday,
+          ),
         ]);
 
   const toPayload = (rows: HourlyRow[]) => ({
@@ -731,9 +741,8 @@ export async function getDunnHourlySales(input: {
     totals: sumHourlyRows(rows),
   });
 
-  const daySpanMs =
-    new Date(`${endDate}T00:00:00Z`).getTime() -
-    new Date(`${startDate}T00:00:00Z`).getTime();
+  const days = hourlyDayCount(startDate, endDate, input.weekday);
+  const lastYearDays = hourlyDayCount(lyStartDate, lyEndDate, input.weekday);
 
   return {
     brand: BRAND_KEY,
@@ -741,7 +750,8 @@ export async function getDunnHourlySales(input: {
       period: input.period,
       start: startDate,
       end: endDate,
-      days: Math.max(1, Math.floor(daySpanMs / 86_400_000) + 1),
+      days,
+      lastYearDays,
     },
     current:
       selectedStoreIds.length === 0 ? emptyResult : toPayload(currentRows),

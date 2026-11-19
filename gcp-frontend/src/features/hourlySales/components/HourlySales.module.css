@@ -1,0 +1,227 @@
+.page {
+  padding: 1.25rem 0 2rem;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.3rem;
+}
+.header nav,
+.flat,
+.heading span,
+.legend {
+  color: var(--text-muted, #8396aa);
+  font-size: 0.77rem;
+}
+.header h1 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 0.35rem 0 0;
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.controls select,
+.controls input {
+  width: auto;
+  min-width: 0;
+  max-width: 21rem;
+  min-height: 40px;
+  font-size: 0.84rem;
+  border-radius: 11px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 36%);
+  gap: 1.6rem;
+  align-items: start;
+}
+.sum {
+  padding: 1.05rem;
+  border: 1px solid rgba(140, 164, 187, 0.24);
+  border-radius: 16px;
+  background: linear-gradient(
+    150deg,
+    rgba(91, 153, 205, 0.13),
+    rgba(62, 100, 150, 0.05)
+  );
+}
+.k {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+.num {
+  font-size: 2.4rem;
+  line-height: 1.1;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  margin: 0.25rem 0 0.4rem;
+}
+.say {
+  font-size: 0.88rem;
+}
+.pos {
+  color: var(--success, #00bd58);
+}
+.neg {
+  color: var(--danger, #e75151);
+}
+.chart {
+  margin-top: 1.4rem;
+}
+.heading,
+.info,
+.legend {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+}
+.heading {
+  justify-content: space-between;
+  margin-bottom: 0.55rem;
+}
+.heading h2 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+}
+.info {
+  padding: 0.65rem 0.8rem;
+  background: rgba(135, 150, 165, 0.09);
+  border-radius: 12px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+}
+.info span:last-child {
+  margin-left: auto;
+  font-weight: 600;
+}
+.plot {
+  display: flex;
+  height: clamp(145px, 22vw, 270px);
+  margin: 0.9rem 0 1.6rem;
+  border-bottom: 1px solid rgba(135, 150, 165, 0.25);
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0 calc(25% - 1px),
+    rgba(135, 150, 165, 0.12) calc(25% - 1px) 25%
+  );
+}
+.slot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+.slot small {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--text-muted);
+}
+.bar,
+.priorBar {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 3px;
+}
+.priorBar {
+  left: 6%;
+  width: 88%;
+  background: rgba(135, 150, 165, 0.32);
+}
+.bar {
+  left: 22%;
+  width: 56%;
+  background: #149853;
+}
+.slot[aria-pressed="true"] .bar {
+  background: #00dc5a;
+}
+.legend {
+  gap: 1rem;
+}
+.legend span:before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  background: #149853;
+  border-radius: 3px;
+  margin-right: 0.35rem;
+}
+.legend span + span:before {
+  background: rgba(135, 150, 165, 0.5);
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 0.5rem;
+}
+.table td,
+.table th {
+  font-size: 0.82rem;
+  padding: 0.55rem 0.25rem;
+  text-align: right;
+  border-bottom: 1px solid rgba(135, 150, 165, 0.16);
+}
+.table th:first-child {
+  text-align: left;
+}
+.table thead th,
+.table tbody th,
+.table tbody td:nth-child(3) {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.table tbody tr {
+  cursor: pointer;
+}
+.table tr[data-selected="true"] {
+  background: rgba(0, 190, 90, 0.09);
+}
+.table button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+.table tr[data-selected="true"] button {
+  color: var(--success, #00bd58);
+}
+.table tfoot {
+  font-weight: 600;
+}
+@container (max-width:780px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .header {
+    display: block;
+  }
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-top: 0.9rem;
+  }
+  .controls select,
+  .controls input {
+    width: 100%;
+    max-width: none;
+  }
+  .full {
+    grid-column: 1/-1;
+  }
+}

@@ -280,7 +280,7 @@ export default function InvitationPage() {
     rememberInvitation(null);
     window.sessionStorage.removeItem(ENROLLMENT_KEY);
     storeAccessContext(null);
-    window.location.assign("/app/analytics");
+    window.location.assign("/app");
   }
   async function beginPassword(
     id: string,
