@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import time
@@ -132,14 +133,88 @@ def client_name(packet):
     return info.get("clientName") if isinstance(info, dict) else None
 
 
+def has_fields(value, fields):
+    return isinstance(value, dict) and all(field in value for field in fields)
+
+
+def scalar_fields(value, fields):
+    """Require populated scalar headers without coercing the retained payload."""
+    if not has_fields(value, fields):
+        return False
+    return all((isinstance(value[field], str) and bool(value[field].strip()))
+               or type(value[field]) is int
+               or (type(value[field]) is float and math.isfinite(value[field]))
+               for field in fields)
+
+
+def native_folder(packet):
+    """Recognize observed native envelopes only; never guess from generic rows.
+
+    Family markers are checked before shape validation so a malformed second
+    envelope cannot silently be ignored in favor of another recognized family.
+    Credit evidence is deliberately not inferred without a confirmed native
+    contract, and must never be mistaken for an invoice.
+    """
+    markers = {
+        "schedules": ("cbEmpData",),
+        "inventory": ("invObjData",),
+        "invoices": ("invoiceNum", "totalInvAmt", "dvlInvDetailArray"),
+        "payroll": ("empDetailArray", "payRollStartDate", "payRollEndDate", "payPeriodID", "jobCodeDetails"),
+        "waste": ("wstVitDetails",),
+        "credit_memos": ("creditID", "totalCreditAmt", "creditMemoDetail"),
+    }
+    families = [folder for folder, keys in markers.items() if any(key in packet for key in keys)]
+    if len(families) != 1:
+        return None
+    family = families[0]
+    if family == "schedules":
+        data = packet.get("cbEmpData")
+        if not scalar_fields(data, ("busiDate", "partnerSiteID", "siteIdenNo")):
+            return None
+        employees = data.get("empDetailArray")
+        if isinstance(employees, list) and all(
+                isinstance(employee, dict) and isinstance(employee.get("shiftArray"), list)
+                for employee in employees):
+            return family
+    elif family == "inventory":
+        data = packet.get("invObjData")
+        rows = data.get("packetDataArray") if isinstance(data, dict) else None
+        if isinstance(rows, list) and rows and all(
+                has_fields(row, ("countFreq", "isFinalized", "itemDetail", "busiDate", "siteIdenNo"))
+                and scalar_fields(row, ("countFreq", "busiDate", "siteIdenNo"))
+                and isinstance(row["itemDetail"], list) for row in rows):
+            return family
+    elif family == "invoices":
+        if (scalar_fields(packet, ("invoiceNum", "supplierID", "totalInvAmt", "receiveDate", "siteIdenNo"))
+                and ("dvlInvDetailArray" not in packet or isinstance(packet["dvlInvDetailArray"], list))):
+            return family
+    elif family == "payroll":
+        if (has_fields(packet, ("empDetailArray", "jobCodeDetails", "payRollStartDate",
+                               "payRollEndDate", "payPeriodID", "siteIdenNo"))
+                and scalar_fields(packet, ("payRollStartDate", "payRollEndDate", "payPeriodID", "siteIdenNo"))
+                and isinstance(packet["empDetailArray"], list)
+                and isinstance(packet["jobCodeDetails"], list)):
+            return family
+    elif family == "waste":
+        rows = packet.get("wstVitDetails")
+        if (scalar_fields(packet, ("busiDate", "siteIdenNo")) and isinstance(rows, list)
+                and rows and all(has_fields(row, ("cost", "itemID", "reason")) for row in rows)):
+            return family
+    return None
+
+
 def classify(packet, brand):
     """Return (folder, reason); exactly one of them is None."""
     client = client_name(packet)
     if isinstance(client, str) and client.strip().upper() not in CLIENT_NAMES[brand]:
         return None, "brand_mismatch"
-    packet_type = packet.get("packetType")
-    name = re.sub(r"[^a-z0-9]", "", packet_type.lower()) if isinstance(packet_type, str) else ""
-    folder = FOLDERS.get(name)
+    if "packetType" in packet:
+        # An explicit type, even blank/unknown/malformed, always takes priority.
+        packet_type = packet["packetType"]
+        name = re.sub(r"[^a-z0-9]", "", packet_type.lower()) if isinstance(packet_type, str) else ""
+        folder = FOLDERS.get(name)
+    else:
+        folder = native_folder(packet)
     return (folder, None) if folder else (None, "unknown_packet_type")
 
 

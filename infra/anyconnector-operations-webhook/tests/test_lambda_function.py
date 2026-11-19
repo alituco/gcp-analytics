@@ -1,11 +1,13 @@
 import base64
 import contextlib
+import copy
 from datetime import datetime, timezone
 import gzip
 import hashlib
 import hmac
 import importlib.util
 import io
+import itertools
 import json
 from pathlib import Path
 import unittest
@@ -260,6 +262,133 @@ class RoutingTests(unittest.TestCase):
                 self.assertEqual(first[1]["status"], "stored")
                 self.assertEqual((second[0]["statusCode"], second[1]["status"]), (200, "duplicate"))
                 self.assertEqual(len(s3.objects), 1)
+
+
+def native_packets():
+    """Synthetic versions of observed native envelopes, without vendor data."""
+    invoice = {"invoiceNum": "INV-1", "supplierID": 1, "totalInvAmt": "12.50",
+               "receiveDate": "2026-09-25", "siteIdenNo": "1001"}
+    schedule = {"cbEmpData": {"busiDate": "2026-09-25", "partnerSiteID": "fixture",
+                              "siteIdenNo": "1001", "empDetailArray": [
+                                  {"note": SENSITIVE, "shiftArray": []}]}}
+    return {
+        "schedules": schedule,
+        "inventory": {"invObjData": {"packetDataArray": [
+            {"countFreq": "DAILY", "isFinalized": True, "itemDetail": [],
+             "busiDate": "2026-09-25", "siteIdenNo": "1001"}]}},
+        "invoices": invoice,
+        "payroll": {"empDetailArray": [{"note": SENSITIVE}], "jobCodeDetails": [],
+                    "payRollStartDate": "2026-09-01", "payRollEndDate": "2026-09-14",
+                    "payPeriodID": "1", "siteIdenNo": "1001"},
+        "waste": {"busiDate": "2026-09-25", "siteIdenNo": "1001", "wstVitDetails": [
+            {"cost": "1.25", "itemID": "1", "reason": "fixture"}]},
+    }
+
+
+class NativeRoutingTests(unittest.TestCase):
+    def assert_unknown(self, body):
+        response, result, s3, logs = call(request(body=body))
+        self.assertEqual((response["statusCode"], result["status"], result["reason"]),
+                         (200, "quarantined", "unknown_packet_type"))
+        self.assertIn("/operational/unknown_packet_type/", next(iter(s3.objects)))
+        self.assertNotIn(SENSITIVE, logs + response["body"])
+
+    def test_observed_native_shapes_land_for_all_brands_and_preserve_wire_bytes(self):
+        cases = list(native_packets().items())
+        empty_schedule = native_packets()["schedules"]
+        empty_schedule["cbEmpData"]["empDetailArray"] = []
+        detailed_invoice = native_packets()["invoices"]
+        detailed_invoice["dvlInvDetailArray"] = [{"note": SENSITIVE}]
+        cases.extend((("schedules", empty_schedule), ("invoices", detailed_invoice)))
+        for brand, client in CLIENTS.items():
+            for folder, native in cases:
+                for compressed in (False, True):
+                    with self.subTest(brand=brand, folder=folder, compressed=compressed, native=native.keys()):
+                        body = {**native, "schemaInfo": {"clientName": client}}
+                        raw = json.dumps(body, indent=2).encode() + b"\n"
+                        event = partner_request(brand, raw=raw, compress=compressed)
+                        response, result, s3, logs = call(event)
+                        digest = hashlib.sha256(raw).hexdigest()
+                        key = (f"raw/landing/{brand}/operational/{folder}/"
+                               f"received_date=2026-09-25/{digest}.json" + (".gz" if compressed else ""))
+                        self.assertEqual((response["statusCode"], result),
+                                         (200, {"status": "stored", "receiptId": digest}))
+                        self.assertEqual(list(s3.objects), [key])
+                        self.assertEqual(s3.objects[key]["Body"],
+                                         base64.b64decode(event["body"]) if compressed else raw)
+                        self.assertNotIn(SENSITIVE, logs + response["body"])
+
+    def test_explicit_packet_type_is_authoritative_and_never_falls_back(self):
+        for body in native_packets().values():
+            for unknown in ("POSTRANS", "", None, {}, 123):
+                with self.subTest(packet_type=unknown, native=body.keys()):
+                    self.assert_unknown({**body, "packetType": unknown})
+            response, result, s3, _ = call(request(body={**body, "packetType": "CREDIT"}))
+            self.assertEqual((response["statusCode"], result["status"]), (200, "stored"))
+            self.assertIn("/operational/credit_memos/", next(iter(s3.objects)))
+
+    def test_mixed_or_partial_second_family_and_native_credit_are_not_guessed(self):
+        for left, right in itertools.combinations(native_packets().values(), 2):
+            with self.subTest(left=left.keys(), right=right.keys()):
+                self.assert_unknown({**left, **right})
+        invoice = native_packets()["invoices"]
+        for partial in ({"cbEmpData": None}, {"empDetailArray": []}, {"wstVitDetails": None},
+                        {"creditID": "C-1"}, {"totalCreditAmt": "12.50"}, {"creditMemoDetail": []}):
+            self.assert_unknown({**invoice, **partial})
+        self.assert_unknown({"creditID": "C-1", "totalCreditAmt": "12.50",
+                             "creditMemoDetail": [], "invoiceNumber": "INV-1"})
+
+    def test_malformed_native_envelopes_stay_quarantined(self):
+        cases = []
+        for field in ("busiDate", "partnerSiteID", "siteIdenNo", "empDetailArray"):
+            body = native_packets()["schedules"]
+            del body["cbEmpData"][field]
+            cases.append(body)
+        for employees in (None, {}, [{}], [{"shiftArray": {}}]):
+            body = native_packets()["schedules"]
+            body["cbEmpData"]["empDetailArray"] = employees
+            cases.append(body)
+        for rows in ([], {}, [{}], [{"countFreq": "D", "isFinalized": True,
+                                     "itemDetail": {}, "busiDate": "2026-09-25", "siteIdenNo": "1"}]):
+            body = native_packets()["inventory"]
+            body["invObjData"]["packetDataArray"] = rows
+            cases.append(body)
+        for field in ("invoiceNum", "supplierID", "totalInvAmt", "receiveDate", "siteIdenNo"):
+            body = native_packets()["invoices"]
+            del body[field]
+            cases.append(body)
+        for field, value in (("totalInvAmt", None), ("receiveDate", {}), ("dvlInvDetailArray", {})):
+            body = native_packets()["invoices"]
+            body[field] = value
+            cases.append(body)
+        for field in ("jobCodeDetails", "empDetailArray"):
+            body = native_packets()["payroll"]
+            body[field] = {}
+            cases.append(body)
+        for rows in ([], None, {}, [{"cost": "1.25"}]):
+            body = native_packets()["waste"]
+            body["wstVitDetails"] = rows
+            cases.append(body)
+        for body in cases:
+            with self.subTest(body=body):
+                self.assert_unknown(body)
+
+    def test_native_shapes_still_obey_brand_mismatch_before_routing(self):
+        for native in native_packets().values():
+            body = {**native, "schemaInfo": {"clientName": "RUSTYTACO"}}
+            response, result, s3, _ = call(request("dunn_brothers", body))
+            self.assertEqual((response["statusCode"], result["status"], result["reason"]),
+                             (200, "quarantined", "brand_mismatch"))
+            self.assertIn("/operational/brand_mismatch/", next(iter(s3.objects)))
+
+    def test_native_retry_uses_existing_content_deduplication(self):
+        body = native_packets()["schedules"]
+        original = copy.deepcopy(body)
+        s3 = FakeS3()
+        self.assertEqual(call(request(body=body), s3)[1]["status"], "stored")
+        self.assertEqual(call(partner_request(body=body), s3)[1]["status"], "duplicate")
+        self.assertEqual(len(s3.objects), 1)
+        self.assertEqual(body, original)
 
 
 class QuarantineTests(unittest.TestCase):

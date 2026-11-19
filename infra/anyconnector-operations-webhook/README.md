@@ -1,10 +1,15 @@
 # AnyConnector operations webhook
 
-**Vendor compatibility update deployed (2026-09-30):** accepts `X-Partner-Key`
+**November 19, 2026 production release.** Routes five native payload shapes for
+Dunn Brothers, Rusty Taco and Mooyah. All 52 package tests passed. The deployed
+ZIP SHA-256 is `YelWuXEA8dXgaW1OMPFyyWF7SVb8HC1wRgJXr5R+l0o=`.
+See [Native operations payloads](#native-operations-payloads) for the mapping.
+
+**September 30 vendor compatibility release:** accepts `X-Partner-Key`
 using the existing shared secret, retains HMAC, and routes `packetType: CREDIT`
 to `credit_memos`. All **46 offline tests** and compilation passed. The full
 live suite passed **98 cases / 160 requests**, including **25 cases / 41 requests
-per operations endpoint**. Current ZIP SHA-256:
+per operations endpoint**. September 30 ZIP SHA-256:
 `dqWSCrxoS7iDBYkypEY7B1cDiHsT059y0k2+ibBb6Uo=`. Existing URLs, roles, secret,
 environment, storage paths, and schedules were preserved. See the
 [latest validation](../anyconnector-api-endpoints/E2E_VALIDATION.md).
@@ -160,6 +165,28 @@ with a real sender sample. Dunn/Rusty routing is unchanged.
 The vendor operations specification documents `CREDIT` for credit memos. Any
 other unrecognized value is kept in `unknown_packet_type` quarantine; to route it, add it to
 `FOLDERS` in `src/lambda_function.py` and deploy.
+
+### Native operations payloads
+
+Some live AnyConnector deliveries omit the documented `packetType` envelope.
+When the field is absent, the operations Lambda recognizes the following
+record structures. The URL identifies the brand. A conflicting client name
+still goes to brand-mismatch quarantine. An explicitly unknown type or an
+unrecognized or ambiguous native record goes to unknown-packet-type quarantine.
+
+| Native payload | Folder under `raw/landing/<brand>/operational/` |
+| --- | --- |
+| `cbEmpData` with dated employee shifts, including an empty employee list | `schedules/` |
+| `invObjData.packetDataArray` with inventory-count records | `inventory/` |
+| Invoice header with invoice number, supplier, receipt date and invoice total | `invoices/` |
+| Payroll period with employee and job-code lists | `payroll/` |
+| Store and business date with `wstVitDetails` waste lines | `waste/` |
+
+The code-only release uses the existing Lambda, API endpoints, S3 prefixes and
+execution role. Writes still use the original bytes and the receipt hash, with
+one conditional S3 PUT per delivery. There is no new recurring job. To roll
+back this routing change, deploy the September 30 handler from commit
+`34a741c` with the code deployment script and the currently deployed hash.
 
 ## Storage layout
 
@@ -351,8 +378,15 @@ AnyConnector controls retries after non-200 responses; there is no Lambda
 asynchronous retry schedule for these synchronous API requests. Quarantine
 returns 200 after durable storage, so its remediation requires deliberate replay.
 No backfill is included. A separately authorized replay must use the normal
-signed endpoint and account for date-based deduplication; a replay on another UTC
-day can produce a second object with the same content hash.
+authenticated endpoint and account for date-based deduplication; a replay on another UTC
+day can produce a second object with the same content hash. For the November
+native-packet recovery, read the original bytes and brand metadata from
+`unknown_packet_type`, validate the hash against the source key, and replay to
+the matching authenticated operations endpoint. Verify the destination bytes
+and brand/folder for each receipt. Keep the original quarantine object and its
+original receipt date. Replayed objects partition under the replay date in UTC.
+A backfill incurs one-time S3 reads, API requests, Lambda invocations and S3
+writes; retries can deduplicate within the same receipt day.
 
 ### Rollback
 
