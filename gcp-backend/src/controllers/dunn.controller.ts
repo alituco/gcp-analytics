@@ -1074,17 +1074,15 @@ export async function getHourlySales(req: Request, res: Response) {
 
     const weekday = req.query.weekday;
     if (weekday !== undefined && !validHourlyWeekday(weekday)) {
-      return res
-        .status(400)
-        .json({
-          error: "bad_request",
-          detail: "weekday must be 0 (Sunday) through 6 (Saturday)",
-        });
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "weekday must be 0 (Sunday) through 6 (Saturday)",
+      });
     }
     const payload = await getDunnHourlySales({
       asOf,
       period,
-      weekday: weekday === undefined ? undefined : Number(weekday),
+      ...(weekday === undefined ? {} : { weekday: Number(weekday) }),
       allowedStoreIdNums: allowedStoreIds,
       selectedStoreIdNum: selectedStoreId,
     });
