@@ -1348,7 +1348,7 @@ type RustyHourlyRow = {
   orders_count: number;
 };
 
-export type RustyHourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
+export type RustyHourlyPeriod = "DAY" | "WTD" | "PTD" | "QTD" | "YTD";
 
 type RustyHourlyTotals = {
   net_sales: number;
@@ -1723,8 +1723,8 @@ async function resolveHourlyPeriodWindow(
   lyStartDate: string;
   lyEndDate: string;
 }> {
-  if (period === "WTD") {
-    const startDate = startOfWeekMonday(asOf);
+  if (period === "DAY" || period === "WTD") {
+    const startDate = period === "DAY" ? asOf : startOfWeekMonday(asOf);
     const endDate = asOf;
     return {
       startDate,

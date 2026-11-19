@@ -204,9 +204,12 @@
 .table tfoot {
   font-weight: 600;
 }
+.step {
+  display: none;
+}
 @container (max-width:780px) {
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .header {
     display: block;
@@ -223,5 +226,98 @@
   }
   .full {
     grid-column: 1/-1;
+  }
+}
+
+@container (max-width: 580px) {
+  .controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .header .controls input,
+  .page .header .controls select {
+    min-height: 46px;
+    font-size: 1rem;
+    padding-inline-start: 0.75rem;
+  }
+  :global([data-theme-variant="robinhood"])
+    .controls
+    input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: none;
+  }
+  .controls select {
+    text-overflow: ellipsis;
+    padding-inline-end: 1.9rem;
+  }
+  .hourDetail {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border-radius: 12px;
+    background: rgba(135, 150, 165, 0.09);
+  }
+  .step {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 9px;
+    background: rgba(135, 150, 165, 0.12);
+    color: inherit;
+    font-size: 1.25rem;
+  }
+  .step:disabled {
+    opacity: 0.35;
+  }
+  .info {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.1rem 0.5rem;
+    padding: 0.3rem 0;
+    background: none;
+    font-size: 0.875rem;
+  }
+  .info span {
+    font-size: 0.78rem;
+  }
+  .info span:last-child {
+    margin-left: 0;
+    text-align: right;
+  }
+  .info b:nth-child(2) {
+    text-align: right;
+  }
+  .table tbody tr {
+    height: 46px;
+  }
+  .table tbody th {
+    padding-block: 0;
+  }
+  .table button {
+    min-height: 44px;
+    min-width: 44px;
+    text-align: left;
+  }
+  .table td,
+  .table th {
+    font-size: 0.875rem;
+  }
+}
+@container (max-width: 325px) {
+  .controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .info {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .info span:nth-child(3) {
+    grid-column: 1/-1;
+  }
+  .info span:last-child {
+    grid-column: 1/-1;
+    text-align: left;
   }
 }

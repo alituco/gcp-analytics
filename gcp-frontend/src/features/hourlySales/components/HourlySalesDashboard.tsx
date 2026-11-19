@@ -17,6 +17,7 @@ import { useHourlySales } from "../hooks/useHourlySales";
 import styles from "./HourlySales.module.css";
 
 const periods = {
+  DAY: "Single day",
   WTD: "This week",
   PTD: "This period",
   QTD: "This quarter",
@@ -74,6 +75,7 @@ function Report(props: ReportProps) {
   const [selection, select] = useState<string | null>(null);
   if (err) return <p role="alert">{err}</p>;
   if (!dash) return <p role="status">Loading hourly sales…</p>;
+  const singleDay = props.period === "DAY";
   const day = props.weekday === "ALL" ? "day" : weekdays[Number(props.weekday)];
   if (!days)
     return (
@@ -91,6 +93,7 @@ function Report(props: ReportProps) {
   const selected =
     rows.find((row) => row.hourLabel === selection) ??
     rows.reduce((best, row) => (row.curSales > best.curSales ? row : best));
+  const selectedIndex = rows.indexOf(selected);
   const values = rows.flatMap((row) => [row.curSales, row.lySales]);
   const low = Math.min(0, ...values),
     high = Math.max(0, ...values);
@@ -103,22 +106,30 @@ function Report(props: ReportProps) {
   return (
     <div className={styles.grid}>
       <div>
-        <section className={styles.sum} aria-label="Average sales">
+        <section
+          className={styles.sum}
+          aria-label={singleDay ? "Daily sales" : "Average sales"}
+        >
           <div className={styles.k}>
-            Average {day} · {shortDate(dash.range.start)} –{" "}
-            {shortDate(dash.range.end)}
+            {singleDay
+              ? `Sales · ${shortDate(props.asOf)}`
+              : `Average ${day} · ${shortDate(dash.range.start)} – ${shortDate(dash.range.end)}`}
           </div>
           <div className={styles.num}>{money(curAvg)}</div>
           <div className={styles.say}>
             {netPct === null || netPct === 0 ? (
-              <>Last year averaged {money(lyAvg)}.</>
+              <>
+                {singleDay ? "Same weekday last year" : "Last year averaged"}{" "}
+                {money(lyAvg)}.
+              </>
             ) : (
               <>
                 That’s{" "}
                 <b className={changeClass(netPct)}>
                   {Math.abs(netPct).toFixed(1)}% {netPct > 0 ? "more" : "less"}
                 </b>{" "}
-                than last year ({money(lyAvg)}).
+                than {singleDay ? "the same weekday last year" : "last year"} (
+                {money(lyAvg)}).
               </>
             )}
           </div>
@@ -128,11 +139,31 @@ function Report(props: ReportProps) {
             <h2>Sales by hour</h2>
             <span>Select a bar</span>
           </div>
-          <div className={styles.info} aria-live="polite">
-            <b>{selected.hourLabel}</b>
-            <b>{money(selected.curSales)}</b>
-            <span>vs {money(selected.lySales)} last year</span>
-            <Change value={selected.pct} />
+          <div className={styles.hourDetail}>
+            <button
+              type="button"
+              className={styles.step}
+              aria-label="Previous hour with activity"
+              disabled={selectedIndex === 0}
+              onClick={() => select(rows[selectedIndex - 1].hourLabel)}
+            >
+              <i aria-hidden="true" className="ri-arrow-left-s-line" />
+            </button>
+            <div className={styles.info} aria-live="polite">
+              <b>{selected.hourLabel}</b>
+              <b>{money(selected.curSales)}</b>
+              <span>vs {money(selected.lySales)} last year</span>
+              <Change value={selected.pct} />
+            </div>
+            <button
+              type="button"
+              className={styles.step}
+              aria-label="Next hour with activity"
+              disabled={selectedIndex === rows.length - 1}
+              onClick={() => select(rows[selectedIndex + 1].hourLabel)}
+            >
+              <i aria-hidden="true" className="ri-arrow-right-s-line" />
+            </button>
           </div>
           <div className={styles.plot}>
             {rows.map((row, index) => (
@@ -167,7 +198,7 @@ function Report(props: ReportProps) {
       <section>
         <div className={styles.heading}>
           <h2>Every hour</h2>
-          <span>average {day}</span>
+          <span>{singleDay ? shortDate(props.asOf) : `average ${day}`}</span>
         </div>
         <table className={styles.table}>
           <thead>
@@ -213,10 +244,12 @@ function Report(props: ReportProps) {
             </tr>
           </tfoot>
         </table>
-        <small className={styles.flat}>
-          {days} {day}
-          {days === 1 ? "" : "s"} averaged
-        </small>
+        {!singleDay && (
+          <small className={styles.flat}>
+            {days} {day}
+            {days === 1 ? "" : "s"} averaged
+          </small>
+        )}
       </section>
     </div>
   );
@@ -320,45 +353,60 @@ export default function HourlySalesDashboard() {
             aria-label="Period"
             className="form-select"
             value={period}
-            onChange={(e) => setPeriod(e.target.value as HourlyPeriod)}
+            onChange={(e) => {
+              const next = e.target.value as HourlyPeriod;
+              if (next === "DAY") {
+                setCustom(reportDate);
+                setThrough("custom");
+              }
+              setPeriod(next);
+            }}
           >
             {Object.entries(periods).map(([p, label]) => (
               <option key={p} value={p}>
-                {label} ({p})
+                {p === "DAY" ? label : `${label} (${p})`}
               </option>
             ))}
           </select>
-          <select
-            aria-label="Days"
-            className="form-select"
-            value={weekday}
-            onChange={(e) => setWeekday(e.target.value)}
-          >
-            <option value="ALL">Every day</option>
-            {weekdays.map((d, i) => (
-              <option key={d} value={i}>
-                {d}s
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Through"
-            className={"form-select " + styles.full}
-            value={through}
-            onChange={(e) => setThrough(e.target.value)}
-          >
-            <option value="yesterday">
-              Through yesterday ({shortDate(yesterday)})
-            </option>
-            <option value="before">
-              Through the day before ({shortDate(before)})
-            </option>
-            <option value="custom">Pick a date…</option>
-          </select>
-          {through === "custom" && (
+          {period !== "DAY" && (
+            <>
+              <select
+                aria-label="Days"
+                className="form-select"
+                value={weekday}
+                onChange={(e) => setWeekday(e.target.value)}
+              >
+                <option value="ALL">Every day</option>
+                {weekdays.map((d, i) => (
+                  <option key={d} value={i}>
+                    {d}s
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Through"
+                className={"form-select " + styles.full}
+                value={through}
+                onChange={(e) => setThrough(e.target.value)}
+              >
+                <option value="yesterday">
+                  Through yesterday ({shortDate(yesterday)})
+                </option>
+                <option value="before">
+                  Through the day before ({shortDate(before)})
+                </option>
+                <option value="custom">Pick a date…</option>
+              </select>
+            </>
+          )}
+          {(period === "DAY" || through === "custom") && (
             <input
-              aria-label="As of date"
-              className={"form-control " + styles.full}
+              aria-label={period === "DAY" ? "Sales date" : "As of date"}
+              className={
+                period === "DAY"
+                  ? "form-control"
+                  : "form-control " + styles.full
+              }
               type="date"
               value={reportDate}
               min={min}
@@ -385,7 +433,7 @@ export default function HourlySalesDashboard() {
           selectedStoreId={store}
           period={period}
           asOf={reportDate}
-          weekday={weekday}
+          weekday={period === "DAY" ? "ALL" : weekday}
           refreshKey={refreshKey}
         />
       ) : (

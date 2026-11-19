@@ -516,7 +516,8 @@ function parseDunnHourlyPeriod(raw: unknown): DunnHourlyPeriod | null {
   const value = String(Array.isArray(raw) ? raw[0] : (raw ?? "WTD"))
     .trim()
     .toUpperCase();
-  return value === "WTD" ||
+  return value === "DAY" ||
+    value === "WTD" ||
     value === "PTD" ||
     value === "QTD" ||
     value === "YTD"
@@ -1068,7 +1069,7 @@ export async function getHourlySales(req: Request, res: Response) {
     if (!period) {
       return res.status(400).json({
         error: "bad_request",
-        detail: "period must be one of: WTD, PTD, QTD, YTD",
+        detail: "period must be one of: DAY, WTD, PTD, QTD, YTD",
       });
     }
 

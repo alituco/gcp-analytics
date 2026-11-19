@@ -1,6 +1,6 @@
 import type { NumLike } from "@/src/lib/format/number";
 
-export type HourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
+export type HourlyPeriod = "DAY" | "WTD" | "PTD" | "QTD" | "YTD";
 
 export type HourlyRow = {
   hour: number | string;
