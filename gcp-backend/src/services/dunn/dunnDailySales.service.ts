@@ -638,7 +638,7 @@ export async function getDunnDaypartSalesWithCoverage(
   return { daypartSales, daypartCoverage };
 }
 
-export type DunnHourlyPeriod = "WTD" | "PTD" | "QTD" | "YTD";
+export type DunnHourlyPeriod = "DAY" | "WTD" | "PTD" | "QTD" | "YTD";
 
 function startOfWeekMonday(ymd: string): string {
   const d = new Date(`${ymd}T00:00:00Z`);
@@ -656,8 +656,8 @@ async function resolveHourlyPeriodWindow(
   lyStartDate: string;
   lyEndDate: string;
 }> {
-  if (period === "WTD") {
-    const startDate = startOfWeekMonday(asOf);
+  if (period === "DAY" || period === "WTD") {
+    const startDate = period === "DAY" ? asOf : startOfWeekMonday(asOf);
     return {
       startDate,
       endDate: asOf,
