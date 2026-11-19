@@ -16,7 +16,13 @@ export type Totals = {
 export type DashboardResponse = {
   brand: string;
   store: string;
-  range: { period?: HourlyPeriod; start: string; end: string; days: number };
+  range: {
+    period?: HourlyPeriod;
+    start: string;
+    end: string;
+    days: number;
+    lastYearDays?: number;
+  };
   current: { hourly: HourlyRow[]; totals?: Totals };
   last_year: { hourly: HourlyRow[]; totals?: Totals };
 };

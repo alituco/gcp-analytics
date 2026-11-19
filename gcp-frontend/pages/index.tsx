@@ -221,7 +221,7 @@ const Page = () => {
         user?: AuthLandingUser;
       };
       const user = payload.user ?? {};
-      const selectedBrand = selectAuthenticationBrand(user, existing);
+      const selectedBrand = selectAuthenticationBrand(user, existing, true);
       if (selectedBrand) storeSelectedBrand(selectedBrand);
       else storeSelectedBrand(null);
       return user;
@@ -274,6 +274,7 @@ const Page = () => {
           const selectedBrand = selectAuthenticationBrand(
             user,
             readSelectedBrand(),
+            true,
           );
           if (selectedBrand) storeSelectedBrand(selectedBrand);
           else storeSelectedBrand(null);

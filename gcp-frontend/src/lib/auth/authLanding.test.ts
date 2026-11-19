@@ -89,3 +89,58 @@ test("account reporting lands on authorized modules without assuming Daily Sales
   assert.equal(selectAuthenticationBrand(user, "rusty_taco"), "rusty_taco");
   assert.equal(isAuthProfileRouteAllowed(user, "/app/analytics"), true);
 });
+
+test("franchisee login selects a permitted hourly brand and respects limited or mixed roles", () => {
+  const access = {
+    version: 2 as const,
+    selectedContext: "account",
+    canManagePlatform: false,
+    canManageTeam: false,
+    contexts: [
+      {
+        key: "organization:1",
+        kind: "organization" as const,
+        label: "Excelsior",
+        role: "viewer",
+      },
+    ],
+    effectiveModulesByBrand: {
+      dunn_brothers: ["hourly-sales"],
+      rusty_taco: ["weekly-sales"],
+    },
+  };
+  const user = { access, accessibleBrands: ["rusty_taco", "dunn_brothers"] };
+  for (const role of ["owner", "admin", "viewer"]) {
+    assert.equal(
+      getAuthLandingPath({
+        ...user,
+        access: { ...access, contexts: [{ ...access.contexts[0], role }] },
+      }),
+      "/app/analytics/hourly-sales",
+    );
+  }
+  assert.equal(
+    selectAuthenticationBrand(user, "rusty_taco", true),
+    "dunn_brothers",
+  );
+  assert.equal(selectAuthenticationBrand(user, "rusty_taco"), "rusty_taco");
+  assert.equal(
+    getAuthLandingPath({ ...user, accessibleBrands: ["rusty_taco"] }),
+    "/app/analytics",
+  );
+  for (const kind of ["platform", "staff", "dbac"] as const) {
+    assert.equal(
+      getAuthLandingPath({
+        ...user,
+        access: {
+          ...access,
+          contexts: [
+            ...access.contexts,
+            { key: kind, label: kind, kind, role: kind },
+          ],
+        },
+      }),
+      "/app/analytics",
+    );
+  }
+});

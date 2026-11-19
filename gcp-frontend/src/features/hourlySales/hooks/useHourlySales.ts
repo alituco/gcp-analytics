@@ -3,15 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import type {
   DashboardResponse,
   HourlyPeriod,
-  HourlyStore,
   HourlyRow,
   Totals,
 } from "../api/types";
-import { fetchDashboard, fetchStores } from "../api/hourlySalesApi";
+import { fetchDashboard } from "../api/hourlySalesApi";
 import { num, pct } from "@/src/lib/format/number";
 import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
-
-export type CardMode = "week" | "day";
 
 export type HourlyTableRow = {
   hourLabel: string;
@@ -39,39 +36,13 @@ export function useHourlySales(params: {
   asOf: string; // YYYY-MM-DD
   period: HourlyPeriod;
   refreshKey: number;
+  selectedStoreId: string;
+  weekday: string;
 }) {
-  const [stores, setStores] = useState<HourlyStore[]>([]);
-  const [selectedStoreId, setSelectedStoreId] = useState<string>("ALL");
+  const { selectedStoreId } = params;
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [dash, setDash] = useState<DashboardResponse | null>(null);
-
-  // Load stores for the selected brand.
-  useEffect(() => {
-    const brand = params.brand;
-    if (!brand) {
-      setStores([]);
-      setSelectedStoreId("ALL");
-      setDash(null);
-      return;
-    }
-
-    let cancelled = false;
-    (async () => {
-      try {
-        setErr(null);
-        const s = await fetchStores(brand);
-        if (cancelled) return;
-        setStores(s);
-        setSelectedStoreId("ALL");
-      } catch (e: any) {
-        if (!cancelled) setErr(e?.message ?? "Failed to load stores");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [params.brand]);
 
   // load dashboard when params change
   useEffect(() => {
@@ -85,6 +56,7 @@ export function useHourlySales(params: {
         const d = await fetchDashboard({
           brand,
           store: selectedStoreId,
+          weekday: params.weekday,
           period: params.period,
           asOf: params.asOf,
         });
@@ -107,6 +79,7 @@ export function useHourlySales(params: {
     params.period,
     params.asOf,
     params.refreshKey,
+    params.weekday,
   ]);
 
   const curHourly = useMemo(
@@ -118,17 +91,9 @@ export function useHourlySales(params: {
     [dash],
   );
 
-  const selectedStore = useMemo(
-    () =>
-      stores.find((s) => s.id === selectedStoreId) ?? {
-        id: selectedStoreId,
-        name: selectedStoreId,
-      },
-    [stores, selectedStoreId],
-  );
-
-  const days = useMemo(() => Math.max(1, dash?.range?.days ?? 1), [dash]);
-  const avgDivisor = useMemo(() => days, [days]);
+  const days = dash?.range.days ?? 0;
+  const avgDivisor = Math.max(1, days);
+  const priorDivisor = Math.max(1, dash?.range.lastYearDays ?? days);
 
   const cardTotals = useMemo(() => {
     const curTotals: Partial<Totals> | null = dash?.current?.totals ?? null;
@@ -140,14 +105,14 @@ export function useHourlySales(params: {
     const lyNetTotal =
       lyTotals?.net_sales ?? lyHourly.reduce((a, r) => a + salesValue(r), 0);
 
-    const curAvg = num(curNetTotal as any) / avgDivisor;
-    const lyAvg = num(lyNetTotal as any) / avgDivisor;
+    const curAvg = num(curNetTotal) / avgDivisor;
+    const lyAvg = num(lyNetTotal) / priorDivisor;
 
     const deltaNet = curAvg - lyAvg;
     const netPct = pct(deltaNet, lyAvg);
 
     return { curAvg, lyAvg, deltaNet, netPct, days };
-  }, [dash, curHourly, lyHourly, avgDivisor, days]);
+  }, [dash, curHourly, lyHourly, avgDivisor, priorDivisor, days]);
 
   const tableRows: HourlyTableRow[] = useMemo(() => {
     // Ensure we always render 24 rows (0-23)
@@ -171,7 +136,7 @@ export function useHourlySales(params: {
       const ly = lyMap.get(h);
 
       const curSales = (cur ? salesValue(cur) : 0) / avgDivisor;
-      const lySales = (ly ? salesValue(ly) : 0) / avgDivisor;
+      const lySales = (ly ? salesValue(ly) : 0) / priorDivisor;
 
       const delta = curSales - lySales;
       const p = pct(delta, lySales);
@@ -186,14 +151,9 @@ export function useHourlySales(params: {
     }
 
     return rows;
-  }, [curHourly, lyHourly, avgDivisor]);
+  }, [curHourly, lyHourly, avgDivisor, priorDivisor]);
 
   return {
-    stores,
-    selectedStore,
-    selectedStoreId,
-    setSelectedStoreId,
-
     loading,
     err,
     dash,
