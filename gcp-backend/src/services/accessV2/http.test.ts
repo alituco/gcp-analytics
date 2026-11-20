@@ -215,3 +215,93 @@ test("revoked explicit context is rejected; account bootstrap retains only remai
     ["dbac"],
   );
 });
+
+test("published Dunn LTO campaigns follow the viewer's Dunn Export Data access", () => {
+  const brand = "dunn_brothers";
+  const accounts = (
+    staffBrand?: string,
+    actions: string[] = ["read", "export"],
+  ) => {
+    const value = loaded();
+    value.stores = [{ ...value.stores[0], brandKey: brand }, value.stores[1]];
+    value.snapshot = {
+      ...value.snapshot,
+      dbacGrant: null,
+      memberships: staffBrand ? [] : value.snapshot.memberships,
+      brandModuleApprovals: [
+        {
+          brandKey: brand,
+          moduleId: "daily-sales",
+          enabled: true,
+          revision: 1,
+        },
+      ],
+      staffProfiles: staffBrand
+        ? [
+            {
+              id: "corporate-reviewer",
+              userId: value.user.id,
+              isActive: true,
+              revision: 1,
+              profileKind: "corporate_viewer",
+              brandMode: "selected",
+              brandKeys: [staffBrand],
+              moduleGrants: actions.map((action) => ({
+                moduleId: "daily-sales",
+                action,
+              })),
+            },
+          ]
+        : [],
+    };
+    return value;
+  };
+  const permitted = accounts(brand);
+  const platform = loaded();
+  platform.stores = permitted.stores;
+  platform.snapshot = {
+    ...platform.snapshot,
+    platformAdmin: { isActive: true, revision: 1 },
+  };
+  const denied = [
+    accounts("rusty_taco"),
+    accounts(brand, ["read"]),
+    accounts(brand, ["export"]),
+    accounts(),
+  ];
+  for (const [method, path] of [
+    ["GET", "/dunn/export/lto-campaigns"],
+    ["GET", "/dunn/export/lto-daily-frequency/readiness"],
+    ["POST", "/dunn/export/lto-daily-frequency"],
+  ]) {
+    const req = request(path, undefined, method);
+    for (const account of [permitted, platform]) {
+      const result = buildV2RequestAuthContext(account, req);
+      const operation = result.accessV2?.operation;
+      assert(operation?.kind === "module", path);
+      assert.equal(operation.moduleId, "export-data", path);
+      assert.equal(
+        operation.action,
+        method === "GET" ? "read" : "export",
+        path,
+      );
+      assert.equal(result.hasBrandAccess(brand), true, path);
+      assert.equal(result.hasCapability("dunn.lto.export"), true, path);
+      assert.deepEqual(result.accessibleStoreIdNumsByBrand[brand], [1], path);
+    }
+    for (const account of denied)
+      assert.throws(
+        () => buildV2RequestAuthContext(account, req),
+        /cannot access/,
+        path,
+      );
+  }
+  assert.throws(
+    () =>
+      buildV2RequestAuthContext(
+        permitted,
+        request("/dunn/admin/lto-campaigns"),
+      ),
+    /cannot access/,
+  );
+});

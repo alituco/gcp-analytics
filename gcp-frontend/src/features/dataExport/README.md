@@ -23,14 +23,14 @@
   PDF reports. Dunn exports use the same authoritative metric repository as the
   Dunn daily sales and traffic reports, including audited historical overrides.
 - Both brands expose the same daily sales and traffic CSV columns.
-- The capability-gated Dunn LTO export caps its end date at the latest complete
+- The Dunn LTO export caps its end date at the latest complete
   business date. Readiness requires at least 75% of normal same-weekday store
   coverage and 50% of normal same-weekday checks/items volume, using the prior
   eight matching weekdays as its baseline.
 - The Dunn LTO POST body includes the key returned by
   `GET /api/dunn/export/lto-campaigns`. A missing campaign still defaults to
-  `summer_2026` for backward compatibility. Download access continues to use
-  `dunn.lto.export`.
+  `summer_2026` for backward compatibility. Published LTO campaign downloads use
+  the same Dunn Export Data access as the daily sales and traffic CSV.
 - Published Dunn campaign revisions are the runtime source of truth. The
   database migration seeds Summer with its 14 existing approved pairs and Fall
   with 30 workbook items: 24 approved exact pairs cover 20 IDs, while ten

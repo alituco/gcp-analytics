@@ -58,7 +58,13 @@ class StubValidationError extends Error {
   }
 }
 
-type AuthMode = "allowed" | "unauthenticated" | "forbidden" | "wrong_brand";
+type AuthMode =
+  | "allowed"
+  | "unauthenticated"
+  | "forbidden"
+  | "wrong_brand"
+  | "legacy_viewer"
+  | "corporate";
 
 let authMode: AuthMode = "allowed";
 let publishedCampaign: DunnLtoCampaignDetail | null;
@@ -79,7 +85,15 @@ let discoveryInputs: DiscoveryInput[];
 let preflightInputs: PreflightInput[];
 
 const authContext = {
-  user: { id: 42, email: "dunn.admin@example.com" },
+  hasCapability: (capability: string) =>
+    capability === "dunn.lto.manage" && authMode === "allowed",
+  user: {
+    id: 42,
+    email: "dunn.admin@example.com",
+    get authorization_version() {
+      return authMode === "corporate" ? 2 : 1;
+    },
+  },
   hasBrandAccess: (brandKey: string) =>
     authMode !== "wrong_brand" && brandKey === "dunn_brothers",
 };
@@ -187,6 +201,7 @@ installModuleStub("../services/auth/authorization.service", {
     }
     return authContext;
   },
+  resolveScopedStoreIdNums: () => ({ ok: true, storeIds: [31] }),
   requireCapability: () =>
     authMode === "forbidden"
       ? {
@@ -517,6 +532,7 @@ test("export uses the published DB revision and preserves the exact source pair"
   ]);
   assert.deepEqual(exportInputs, [
     {
+      storeScope: "all",
       definition: {
         campaignKey: "fall_2026",
         revisionId: 314,
@@ -552,6 +568,29 @@ test("export uses the published DB revision and preserves the exact source pair"
   );
   assert.equal(result.header("x-export-row-count"), "2");
   assert.equal(result.header("x-dunn-lto-revision"), "3");
+});
+
+test("viewer exports use the server-selected store scope", async () => {
+  for (const [mode, expectedScope] of [
+    ["legacy_viewer", [31]],
+    ["corporate", "v2"],
+  ] as const) {
+    authMode = mode;
+    const result = recordedResponse();
+    await dunnController.exportDunnLtoDailyFrequencyCsv(
+      request({
+        body: {
+          campaign: "fall_2026",
+          startDate: "2026-08-01",
+          endDate: "2026-08-02",
+          storeScope: "all",
+        },
+      }),
+      result.response,
+    );
+    assert.equal(result.statusCode(), 200);
+    assert.deepEqual(exportInputs.at(-1)?.storeScope, expectedScope);
+  }
 });
 
 test("export query failure completes the audit run as failed", async (t: TestContext) => {

@@ -261,7 +261,6 @@ export function buildV2RequestAuthContext(
       "dbac.sales.read",
       "dbac.sales.manage",
       "data_validation.admin",
-      "dunn.lto.export",
       "dunn.lto.manage",
       "dunn.plum.admin",
       "rusty.plum.admin",
@@ -282,6 +281,9 @@ export function buildV2RequestAuthContext(
     )
       capabilities.add("analytics.read");
   }
+  // Existing LTO clients consume this capability as a projection of Export Data.
+  if (view.effectiveModulesByBrand.dunn_brothers?.includes("export-data"))
+    capabilities.add("dunn.lto.export");
   const attachScope = (brandKey: string, moduleId: string, action: string) => {
     if (!context) throw new AccessHttpError("CONTEXT_REQUIRED");
     const scoped = resolveStoreScope(
