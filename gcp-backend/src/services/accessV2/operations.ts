@@ -200,6 +200,19 @@ for (const [prefix, brandKey] of [
     });
 }
 
+for (const path of [
+  "/dunn/export/lto-campaigns",
+  "/dunn/export/lto-daily-frequency/readiness",
+])
+  moduleRead(path, "export-data", "daily-sales", "dunn_brothers");
+bind("POST", "/dunn/export/lto-daily-frequency", {
+  kind: "module",
+  moduleId: "export-data",
+  action: "export",
+  scopeAdapter: "daily-sales",
+  brandKey: "dunn_brothers",
+});
+
 bind("GET", "/stores", {
   kind: "store-options",
   action: "read",
@@ -454,8 +467,6 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/rusty/copilot/sessions",
     "/rusty/copilot/sessions/:sessionId",
     "/dunn/hot-cold-analysis/status",
-    "/dunn/export/lto-daily-frequency/readiness",
-    "/dunn/export/lto-campaigns",
     "/dunn/admin/lto-campaigns",
     "/dunn/admin/lto-campaigns/:campaignKey",
     "/dunn/plum/report-settings",
@@ -494,7 +505,6 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/rusty/franchisee-invoices/admin/stores/:storeId/rates",
     "/rusty/copilot/query",
     "/dunn/hot-cold-analysis/refresh",
-    "/dunn/export/lto-daily-frequency",
     "/dunn/admin/lto-campaigns",
     "/dunn/admin/lto-campaigns/:campaignKey/discover",
     "/dunn/admin/lto-campaigns/:campaignKey/preflight",

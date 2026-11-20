@@ -155,7 +155,7 @@ export const ANALYTICS_REGISTRY = [
     status: "ready",
     category: "analytics",
     brandAvailability: BOTH_READY,
-    requiredAnyCapabilities: ["analytics.read", "dunn.lto.export"],
+    requiredCapability: "analytics.read",
   },
   {
     id: "item-sales",

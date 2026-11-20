@@ -118,7 +118,7 @@ function queryBrand(value: string | string[] | undefined): ExportBrand | null {
 export default function DataExportDashboard() {
   const router = useRouter();
   const defaultRange = useMemo(() => getDefaultDateRange(), []);
-  const { checking, user, hasBrandAccess, hasCapability } = useRequireAuth({
+  const { checking, user, hasBrandAccess } = useRequireAuth({
     redirectIfNoBrand: false,
   });
   const canExportBrand = (brand: ExportBrand) =>
@@ -129,7 +129,6 @@ export default function DataExportDashboard() {
       : hasBrandAccess(brand);
   const canExportRusty = canExportBrand("rusty_taco");
   const canExportDunn = canExportBrand("dunn_brothers");
-  const canExportDunnLto = canExportDunn && hasCapability("dunn.lto.export");
   const availableBrands = useMemo<ExportBrand[]>(() => {
     const brands: ExportBrand[] = [];
     if (canExportRusty) brands.push("rusty_taco");
@@ -241,7 +240,7 @@ export default function DataExportDashboard() {
   }, [activeBrand, endDate, selectedExportType]);
 
   useEffect(() => {
-    if (!canExportDunnLto || activeBrand !== "dunn_brothers") return;
+    if (!canExportDunn || activeBrand !== "dunn_brothers") return;
     let cancelled = false;
     setDunnCampaignsLoading(true);
     setDunnCampaignsError(null);
@@ -261,7 +260,7 @@ export default function DataExportDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [activeBrand, canExportDunnLto]);
+  }, [activeBrand, canExportDunn]);
 
   useEffect(() => {
     if (!dunnModalOpen) return;
@@ -737,7 +736,7 @@ export default function DataExportDashboard() {
         </Card>
       ) : null}
 
-      {activeBrand === "dunn_brothers" && canExportDunnLto ? (
+      {activeBrand === "dunn_brothers" && canExportDunn ? (
         <Card className="custom-card">
           <Card.Body>
             <div className="d-flex align-items-center gap-2 mb-3">
@@ -1143,8 +1142,8 @@ export default function DataExportDashboard() {
             </Alert>
           ) : null}
           <p className="text-muted fs-13">
-            {dunnCampaignOption?.description} Includes all Dunn Brothers stores
-            with closed Plum checks in the selected range.
+            {dunnCampaignOption?.description} Includes your accessible Dunn
+            Brothers stores with closed Plum checks in the selected range.
           </p>
           <Row className="g-3">
             <Col sm={6}>

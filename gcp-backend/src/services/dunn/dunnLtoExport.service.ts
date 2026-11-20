@@ -1,3 +1,5 @@
+import { getAccessScope } from "../accessV2/runtime";
+import { athenaAccessPredicate } from "../accessV2/sqlScope";
 import { runAthenaQuery } from "../athena/athena.service";
 
 type DunnLtoExportRow = {
@@ -24,7 +26,10 @@ export type DunnLtoExportDefinition = Readonly<{
   mappings: readonly DunnLtoExportMapping[];
 }>;
 
+export type DunnLtoStoreScope = "all" | "v2" | readonly number[];
+
 export type DunnLtoDailyFrequencyInput = Readonly<{
+  storeScope: DunnLtoStoreScope;
   definition: DunnLtoExportDefinition;
   startDate: string;
   endDate: string;
@@ -187,6 +192,25 @@ function buildItemValues(mappings: readonly DunnLtoExportMapping[]): string {
     .join(",\n")}`;
 }
 
+function storePredicate(scope: DunnLtoStoreScope): string {
+  if (scope === "all") return "TRUE";
+  if (scope === "v2") {
+    if (!getAccessScope("dunn_brothers"))
+      throw new Error("Missing Dunn LTO export scope");
+    return athenaAccessPredicate("dunn_brothers", {
+      store: "p.store_number",
+      identity: "number",
+      date: "p.busi_date",
+    });
+  }
+  if (
+    !Array.isArray(scope) ||
+    !scope.every((id) => Number.isSafeInteger(id) && id > 0)
+  )
+    throw new Error("Invalid Dunn LTO store numbers");
+  return scope.length ? `p.store_number IN (${scope.join(", ")})` : "FALSE";
+}
+
 export function buildDunnLtoDailyFrequencySql(
   input: DunnLtoDailyFrequencyInput,
 ): string {
@@ -204,6 +228,10 @@ normalized_items AS (
   WHERE p.restaurant = 'dunn_brothers'
     AND p.check_status = 'Closed'
     AND p.busi_date BETWEEN DATE '${input.startDate}' AND DATE '${input.endDate}'
+),
+scoped_items AS (
+  SELECT n.*, TRY_CAST(n.canonical_store_id AS BIGINT) AS store_number
+  FROM normalized_items AS n
 ),
 daily AS (
   SELECT
@@ -223,10 +251,11 @@ daily AS (
           0
         )
     ) AS net_sales_cents
-  FROM normalized_items AS p
+  FROM scoped_items AS p
   INNER JOIN item_map AS m
     ON CAST(p.item_id AS varchar) = m.item_id
    AND p.button_name = m.button_name
+  WHERE ${storePredicate(input.storeScope)}
   GROUP BY
     p.busi_date,
     p.canonical_store_id,

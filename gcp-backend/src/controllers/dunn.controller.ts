@@ -1,6 +1,7 @@
 import { validHourlyWeekday } from "../utils/hourlyWeekday";
 import { auditUser } from "../services/auth/impersonation";
 import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
+import { hasPlatformAccess } from "../services/accessV2/policy";
 import { getAccessExecution } from "../services/accessV2/runtime";
 import type { Request, Response } from "express";
 import { pool } from "../config/db";
@@ -31,6 +32,7 @@ import {
 import {
   buildDunnLtoDailyFrequencyCsv,
   type DunnLtoExportDefinition,
+  type DunnLtoStoreScope,
 } from "../services/dunn/dunnLtoExport.service";
 import {
   DUNN_DAILY_SALES_TRAFFIC_EXPORT_COLUMNS,
@@ -164,6 +166,21 @@ export async function exportDunnLtoDailyFrequencyCsv(
   if (!authz) return;
   if (!requireDunnLtoExportAccess(authz, res)) return;
 
+  let storeScope: DunnLtoStoreScope;
+  if (authz.accessV2 || authz.user.authorization_version === 2) {
+    storeScope = hasPlatformAccess(authz.accessV2?.context) ? "all" : "v2";
+  } else if (authz.hasCapability("dunn.lto.manage")) {
+    storeScope = "all";
+  } else {
+    const scoped = resolveScopedStoreIdNums(authz, DUNN_BRAND_KEY);
+    if (!scoped.ok) {
+      return res
+        .status(scoped.status)
+        .json({ error: scoped.error, detail: scoped.detail });
+    }
+    storeScope = scoped.storeIds;
+  }
+
   const body = (req.body ?? {}) as {
     campaign?: unknown;
     startDate?: unknown;
@@ -291,6 +308,7 @@ export async function exportDunnLtoDailyFrequencyCsv(
 
   try {
     const result = await buildDunnLtoDailyFrequencyCsv({
+      storeScope,
       definition,
       startDate,
       endDate,
