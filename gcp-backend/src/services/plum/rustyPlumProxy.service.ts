@@ -374,13 +374,16 @@ export const rustyPlumProxyTestUtils = {
   parsePayload,
 };
 
+type PlumReportEndpoint =
+  | "/rusty_plum_daily_sales_report"
+  | "/rusty_plum_daily_flash_report"
+  | "/rusty_plum_daily_labor_report"
+  | "/dunn_plum_daily_sales_report"
+  | "/dunn_plum_daily_labor_report"
+  | "/mooyah_plum_daily_sales_report";
+
 async function requestPlumReport(
-  endpointPath:
-    | "/rusty_plum_daily_sales_report"
-    | "/rusty_plum_daily_flash_report"
-    | "/rusty_plum_daily_labor_report"
-    | "/dunn_plum_daily_sales_report"
-    | "/dunn_plum_daily_labor_report",
+  endpointPath: PlumReportEndpoint,
   busiDate: string,
   storeIds?: number[],
   options: PlumReportOptions = {},
@@ -499,12 +502,7 @@ async function requestPlumReport(
 }
 
 async function runPlumReport(
-  endpointPath:
-    | "/rusty_plum_daily_sales_report"
-    | "/rusty_plum_daily_flash_report"
-    | "/rusty_plum_daily_labor_report"
-    | "/dunn_plum_daily_sales_report"
-    | "/dunn_plum_daily_labor_report",
+  endpointPath: PlumReportEndpoint,
   busiDate: string,
   storeIds?: number[],
   options: PlumReportOptions = {},
@@ -582,6 +580,19 @@ export async function runDunnPlumDailyLaborReport(
 ): Promise<PlumSessionPayload> {
   return runPlumReport(
     "/dunn_plum_daily_labor_report",
+    busiDate,
+    storeIds,
+    options,
+  );
+}
+
+export async function runMooyahPlumDailySalesReport(
+  busiDate: string,
+  storeIds?: number[],
+  options?: PlumReportOptions,
+): Promise<PlumSessionPayload> {
+  return runPlumReport(
+    "/mooyah_plum_daily_sales_report",
     busiDate,
     storeIds,
     options,

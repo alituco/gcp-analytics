@@ -5,7 +5,13 @@ export type PlumIngestionRunStatus =
   | "partial"
   | "failed";
 
-export type PlumIngestionBrandKey = "rusty_taco" | "dunn_brothers";
+export const PLUM_BRAND_LABELS = {
+  rusty_taco: "Rusty Taco",
+  dunn_brothers: "Dunn Brothers",
+  mooyah: "MOOYAH",
+} as const;
+
+export type PlumIngestionBrandKey = keyof typeof PLUM_BRAND_LABELS;
 
 export type PlumIngestionRunTrigger = "manual" | "scheduled";
 export type PlumIngestionRunTriggerWithDryRun =

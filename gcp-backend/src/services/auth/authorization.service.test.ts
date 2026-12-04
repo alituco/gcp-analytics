@@ -165,6 +165,22 @@ test("admin without Dunn brand access cannot export or manage LTO campaigns", as
   assert.equal(authz.hasCapability("dunn.lto.manage"), false);
 });
 
+test("MOOYAH Plum administration requires both its brand and an admin role", async (t) => {
+  for (const [role, brand, expected] of [
+    ["admin", "mooyah", true],
+    ["viewer", "mooyah", false],
+    ["admin", "rusty_taco", false],
+  ] as const) {
+    mockAuthorizationQueries(t, {
+      user: dbUser({ role }),
+      accessibleBrands: [brand],
+    });
+    const authz = await buildRequestAuthContext(100);
+    assert.equal(authz?.hasCapability("mooyah.plum.admin"), expected);
+    t.mock.restoreAll();
+  }
+});
+
 test("non-admin Dunn users receive export but not campaign management", async (t) => {
   mockAuthorizationQueries(t, {
     user: dbUser({

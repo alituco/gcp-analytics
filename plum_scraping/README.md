@@ -120,6 +120,43 @@ Endpoint:
 - `POST /toast_daily_metrics`
 - Returns `cookies`, `headers`, and `rawCookiesText` for debugging
 
+## MOOYAH sales roster and first run
+
+The browser host accepts `POST /mooyah_plum_daily_sales_report` with a
+business date and an explicit list of restaurant numbers. Set
+`MOOYAH_PLUM_USERNAME` and `MOOYAH_PLUM_PASSWORD` in the host environment
+for unattended sign-in. The host keeps the MOOYAH browser profile and session
+files separate from the other brands.
+
+Migration `0083_mooyah_plum_sales.sql` registers 17 candidate restaurants with
+sales ingestion and scheduling initially disabled. The October 23, 2026 Plum
+POS Dashboard roster supplies each site's franchise group, Plum site ID, and
+exact store code in `data/mooyah_sales_store_mapping.json`. Prosper and
+Riverton each had two source records for the same physical restaurant. Both
+pairs and all lab/test sites are excluded.
+
+For a first manual run, apply the migration to the local database and enable
+Rockwall as a target. Use restaurant number `356` in this query. Its Plum
+site ID is `402`.
+
+```sql
+UPDATE public.plum_ingestion_store_configs AS config
+SET enabled = true, updated_at = now()
+FROM public.stores AS store
+WHERE config.brand_key = 'mooyah'
+  AND store.brand_key = config.brand_key
+  AND store.id = config.store_id
+  AND store.store_key IN ('356')
+RETURNING store.store_key, config.enabled;
+```
+
+In **Plum Ingestion Settings**, select **MOOYAH**, choose a closed business
+date, and start a manual sales run. Check the stored transaction count, net
+sales, gross sales and tax against the same store and date in Plum. Add
+verified restaurant numbers to the query's `IN` list to expand the target
+roster. Set `enabled = false` in the same query to remove a target. The
+brand’s scheduled sales and dry-run switches can stay off during manual validation.
+
 ## Toast metrics for Rusty Taco #3959
 
 Toast runs through the same host-service queue after the Rusty Plum sales and

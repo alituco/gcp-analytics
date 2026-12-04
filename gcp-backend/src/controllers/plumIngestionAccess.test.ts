@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Request, Response } from "express";
+
+import { pool } from "../config/db";
+import {
+  getPlumIngestionSettings,
+  runPlumManualIngestion,
+} from "./rusty.controller";
+
+function request(brand: string, capability: string): Request {
+  return {
+    auth: { userId: 1 },
+    authz: {
+      user: { id: 1 },
+      hasBrandAccess: (key: string) => key === brand,
+      hasCapability: (key: string) => key === capability,
+      accessibleStoreIdNumsByBrand: { [brand]: [356] },
+    },
+    query: {},
+    body: {},
+  } as unknown as Request;
+}
+
+function response() {
+  let statusCode = 0;
+  let payload: unknown;
+  const res = {
+    status(value: number) {
+      statusCode = value;
+      return this;
+    },
+    json(value: unknown) {
+      payload = value;
+      return this;
+    },
+  } as Response;
+  return { res, status: () => statusCode, data: () => payload };
+}
+
+test("MOOYAH-only operator can read MOOYAH settings on the shared route", async (t) => {
+  t.mock.method(pool, "query", async () => ({ rows: [] }));
+  const req = request("mooyah", "mooyah.plum.admin");
+  req.query.brandKey = "mooyah";
+  const out = response();
+  await getPlumIngestionSettings(req, out.res);
+  assert.equal(out.status(), 200);
+  assert.equal((out.data() as { brandKey: string }).brandKey, "mooyah");
+});
+
+test("manual runs check the requested brand and its capability before creating a run", async (t) => {
+  const db = t.mock.method(pool, "query", () => {
+    throw new Error("unexpected write");
+  });
+  for (const [brand, capability, target] of [
+    ["rusty_taco", "rusty.plum.admin", "mooyah"],
+    ["mooyah", "rusty.plum.admin", "mooyah"],
+    ["mooyah", "mooyah.plum.admin", "rusty_taco"],
+  ]) {
+    const req = request(brand, capability);
+    req.body = { brandKey: target, targetDate: "2026-03-06" };
+    const out = response();
+    await runPlumManualIngestion(req, out.res);
+    assert.equal(out.status(), 403);
+  }
+  assert.equal(db.mock.callCount(), 0);
+});

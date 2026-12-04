@@ -21,5 +21,7 @@
 
 ## Notes
 
-- This is an admin feature.
+- Rusty Taco sets the shared schedule. Dunn Brothers runs next, followed by MOOYAH.
+- MOOYAH collects daily store sales (net, gross, tax, and transactions). Its manual run covers the selected business date. Scheduled primary and refresh runs cover seven days ending yesterday. Scheduled dry runs write two days ending today.
+- Access requires the selected brand’s Plum admin capability.
 - Scrape source can be `plum_pos` or `altametrics`.

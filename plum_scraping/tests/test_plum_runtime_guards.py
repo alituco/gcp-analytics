@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
+import os
 import sys
 import tempfile
 import threading
@@ -89,6 +92,71 @@ class HostRequestQueueTests(unittest.TestCase):
         queue.release(label="active")
         queue.acquire(label="next", priority=0, timeout_sec=1)
         queue.release(label="next")
+
+
+class MooyahHostTests(unittest.TestCase):
+    def test_http_requires_mapped_store_selection_before_entering_queue(self) -> None:
+        for selection in (None, [], ["other-356"], [-356], [999999]):
+            with self.subTest(selection=selection):
+                body = {"busi_date": "2026-03-06"}
+                if selection is not None:
+                    body["store_ids"] = selection
+                request = json.dumps(body).encode()
+                handler = mock.Mock()
+                handler.path = "/mooyah_plum_daily_sales_report"
+                handler.headers = {"Content-Length": str(len(request))}
+                handler.rfile = io.BytesIO(request)
+                with mock.patch.object(host_service._request_queue, "acquire") as acquire:
+                    host_service.Handler.do_POST(handler)
+                self.assertEqual(handler._write_json.call_args.args[0], 400)
+                acquire.assert_not_called()
+
+    def test_expired_session_refreshes_only_mooyah_once(self) -> None:
+        def expire(cmd, **kwargs):
+            Path(cmd[cmd.index("--output") + 1]).write_text('{"sessionExpired":true}')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for name in ("cookies.json", "headers.json"):
+                (base / name).touch()
+            with (
+                mock.patch.object(host_service, "MOOYAH_SESSION_DIR", base),
+                mock.patch.object(host_service, "_run_cmd", side_effect=expire) as fetch,
+                mock.patch.object(host_service, "_run_session_helper") as refresh,
+                self.assertRaisesRegex(RuntimeError, "one refresh"),
+            ):
+                host_service._run_mooyah_daily_sales_fetch("03/06/2026", [356], 1)
+            self.assertEqual(fetch.call_count, 2)
+            refresh.assert_called_once_with(
+                org="mooyah", cookies_file=base / "cookies.json", headers_file=base / "headers.json"
+            )
+
+    def test_credentials_are_scoped_to_mooyah_after_window_switch(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = "https://sso.plumpos.com/hwsso/#/login"
+        driver.execute_script.return_value = True
+        with (
+            mock.patch.dict(os.environ, {"PLUM_ALTAMETRICS_USERNAME": "other",
+                                         "PLUM_ALTAMETRICS_PASSWORD": "other"}, clear=True),
+            mock.patch.object(session_helper.time, "sleep"),
+        ):
+            self.assertTrue(session_helper.maybe_submit_sso_login(driver, org="mooyah"))
+            self.assertEqual(driver.execute_script.call_args.args[1:], ("", "", True))
+            for url in ("https://elsewhere.example/login", "http://sso.plumpos.com/hwsso/#/login"):
+                driver.current_url = "https://sso.plumpos.com/hwsso/#/login"
+                driver.execute_script.reset_mock()
+                with mock.patch.object(session_helper, "switch_to_latest_window",
+                                       side_effect=lambda d: setattr(d, "current_url", url)):
+                    self.assertFalse(session_helper.maybe_submit_sso_login(driver, org="mooyah"))
+                driver.execute_script.assert_not_called()
+
+    def test_app_context_requires_mooyah_origin_and_root(self) -> None:
+        for host in ("pmooyahu1.plumpos.com", "pmooyahu2.plumpos.com"):
+            self.assertTrue(session_helper.is_target_org_app_context(f"https://{host}/mooyah01/", "mooyah"))
+            self.assertFalse(session_helper.is_target_org_app_context(f"https://{host}/hwot007/", "mooyah"))
+        self.assertFalse(session_helper.is_target_org_app_context(
+            "https://gcpu1.plumpos.com/#/appRedirection?next=https://pmooyahu2.plumpos.com/mooyah01/", "mooyah"
+        ))
 
 
 class BrowserProfileGuardTests(unittest.TestCase):

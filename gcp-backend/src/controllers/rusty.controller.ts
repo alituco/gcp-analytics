@@ -93,6 +93,7 @@ import {
   listPlumIngestionRunsForBrand,
   listPlumIngestionSalesAnomaliesForBrand,
   parsePlumIngestionBrandKey,
+  type PlumIngestionBrandKey,
   queuePlumManualIngestion,
   queueRustyPlumManualDryRun,
   resolvePlumIngestionSalesAnomalyForBrand,
@@ -474,19 +475,16 @@ function parseStoreCompUpdates(
     .sort((a, b) => a.storeIdNum - b.storeIdNum);
 }
 
-async function resolveRustyScopedStoreIds(
+async function resolveBrandScopedStoreIds(
   req: Request,
   res: Response,
+  brandKey: string,
   requestedStoreIds?: number[],
 ): Promise<{ authz: RequestAuthContext; storeIds: number[] } | null> {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return null;
 
-  const scoped = resolveScopedStoreIdNums(
-    authz,
-    RUSTY_BRAND_KEY,
-    requestedStoreIds,
-  );
+  const scoped = resolveScopedStoreIdNums(authz, brandKey, requestedStoreIds);
   if (!scoped.ok) {
     res.status(scoped.status).json({
       error: scoped.error,
@@ -496,6 +494,19 @@ async function resolveRustyScopedStoreIds(
   }
 
   return { authz, storeIds: scoped.storeIds };
+}
+
+function resolveRustyScopedStoreIds(
+  req: Request,
+  res: Response,
+  requestedStoreIds?: number[],
+) {
+  return resolveBrandScopedStoreIds(
+    req,
+    res,
+    RUSTY_BRAND_KEY,
+    requestedStoreIds,
+  );
 }
 
 function sameStoreIdSet(first: number[], second: number[]): boolean {
@@ -591,16 +602,27 @@ async function resolveRustyDailySalesPopulations(
   };
 }
 
-async function resolveRustyPlumAdminScope(
+async function resolvePlumAdminScope(
   req: Request,
   res: Response,
+  brandKey: PlumIngestionBrandKey,
   requestedStoreIds?: number[],
 ): Promise<{ authz: RequestAuthContext; storeIds: number[] } | null> {
-  const scoped = await resolveRustyScopedStoreIds(req, res, requestedStoreIds);
+  const scoped = await resolveBrandScopedStoreIds(
+    req,
+    res,
+    brandKey,
+    requestedStoreIds,
+  );
   if (!scoped) return null;
 
-  const cap = requireCapability(scoped.authz, "rusty.plum.admin");
-  if (!cap.ok && !canReadAccessModule("daily-reports", RUSTY_BRAND_KEY)) {
+  const capabilities = {
+    rusty_taco: "rusty.plum.admin",
+    dunn_brothers: "dunn.plum.admin",
+    mooyah: "mooyah.plum.admin",
+  } as const;
+  const cap = requireCapability(scoped.authz, capabilities[brandKey]);
+  if (!cap.ok && !(brandKey === RUSTY_BRAND_KEY && canReadAccessModule("daily-reports", RUSTY_BRAND_KEY))) {
     res.status(cap.status).json({
       error: cap.error,
       detail: cap.detail,
@@ -609,6 +631,14 @@ async function resolveRustyPlumAdminScope(
   }
 
   return scoped;
+}
+
+function resolveRustyPlumAdminScope(
+  req: Request,
+  res: Response,
+  requestedStoreIds?: number[],
+) {
+  return resolvePlumAdminScope(req, res, RUSTY_BRAND_KEY, requestedStoreIds);
 }
 
 /** Reporting bootstrap deliberately excludes scheduler and recipient settings. */
@@ -2660,14 +2690,13 @@ export async function getPlumRuns(req: Request, res: Response) {
 /**
  * GET /rusty/plum/ingestion-settings
  *
- * Returns Rusty Plum ingestion scheduler settings.
+ * Returns Plum ingestion scheduler settings for the requested brand.
  */
 export async function getPlumIngestionSettings(req: Request, res: Response) {
-  const scoped = await resolveRustyPlumAdminScope(req, res);
-  if (!scoped) return;
-
   try {
     const brandKey = parsePlumIngestionBrandKey(req.query.brandKey);
+    const scoped = await resolvePlumAdminScope(req, res, brandKey);
+    if (!scoped) return;
     const settings = await getPlumIngestionSettingsForBrand(brandKey);
     return res.status(200).json(settings);
   } catch (err) {
@@ -2685,22 +2714,20 @@ export async function getPlumIngestionSettings(req: Request, res: Response) {
 /**
  * PUT /rusty/plum/ingestion-settings
  *
- * Upserts Rusty Plum ingestion scheduler settings.
+ * Upserts Plum ingestion scheduler settings for the requested brand.
  */
 export async function putPlumIngestionSettings(req: Request, res: Response) {
-  const scoped = await resolveRustyPlumAdminScope(req, res);
-  if (!scoped) return;
-  const updatedByUserId = auditUser(req, scoped.authz.user).id;
-
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const brandKey = parsePlumIngestionBrandKey(
       req.query.brandKey ?? body.brandKey,
     );
+    const scoped = await resolvePlumAdminScope(req, res, brandKey);
+    if (!scoped) return;
     const settings = await savePlumIngestionSettingsForBrand({
       brandKey,
       rawBody: req.body ?? {},
-      updatedByUserId,
+      updatedByUserId: auditUser(req, scoped.authz.user).id,
     });
     void refreshPlumIngestionScheduler("settings_saved");
     return res.status(200).json(settings);
@@ -2720,12 +2747,9 @@ export async function putPlumIngestionSettings(req: Request, res: Response) {
 /**
  * GET /rusty/plum/ingestion-runs
  *
- * Returns recent Rusty Plum ingestion runs.
+ * Returns recent Plum ingestion runs for the requested brand.
  */
 export async function getPlumIngestionRuns(req: Request, res: Response) {
-  const scoped = await resolveRustyPlumAdminScope(req, res);
-  if (!scoped) return;
-
   const rawLimit = req.query.limit;
   const limit =
     typeof rawLimit === "string" ? Number.parseInt(rawLimit, 10) : 10;
@@ -2744,6 +2768,8 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
 
   try {
     const brandKey = parsePlumIngestionBrandKey(req.query.brandKey);
+    const scoped = await resolvePlumAdminScope(req, res, brandKey);
+    if (!scoped) return;
     const [runs, invoiceRuns, salesAnomalies, laborSummaries] =
       await Promise.all([
         listPlumIngestionRunsForBrand(brandKey, safeLimit, triggerType),
@@ -2803,13 +2829,12 @@ export async function resolvePlumIngestionSalesAnomaly(
   req: Request,
   res: Response,
 ) {
-  const scoped = await resolveRustyPlumAdminScope(req, res);
-  if (!scoped) return;
-
   const anomalyId = Number.parseInt(String(req.params.id ?? ""), 10);
 
   try {
     const brandKey = parsePlumIngestionBrandKey(req.query.brandKey);
+    const scoped = await resolvePlumAdminScope(req, res, brandKey);
+    if (!scoped) return;
     const anomaly = await resolvePlumIngestionSalesAnomalyForBrand(
       brandKey,
       anomalyId,
@@ -2840,9 +2865,6 @@ export async function resolvePlumIngestionSalesAnomaly(
  * Creates a pending manual ingestion run for a specific business date.
  */
 export async function runPlumManualIngestion(req: Request, res: Response) {
-  const scoped = await resolveRustyPlumAdminScope(req, res);
-  if (!scoped) return;
-  const requestedByUserId = auditUser(req, scoped.authz.user).id;
   const body = (req.body || {}) as {
     brandKey?: unknown;
     targetDate?: unknown;
@@ -2854,10 +2876,12 @@ export async function runPlumManualIngestion(req: Request, res: Response) {
     const brandKey = parsePlumIngestionBrandKey(
       req.query.brandKey ?? body.brandKey,
     );
+    const scoped = await resolvePlumAdminScope(req, res, brandKey);
+    if (!scoped) return;
     const run = await queuePlumManualIngestion({
       brandKey,
       targetDate,
-      requestedByUserId,
+      requestedByUserId: auditUser(req, scoped.authz.user).id,
     });
     return res.status(200).json({ ok: true, run });
   } catch (err) {

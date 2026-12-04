@@ -1520,6 +1520,22 @@ export async function createPlumIngestionRun(input: {
   return mapIngestionRunRow(run);
 }
 
+/** Only the worker that claims this pending brand/date may ingest its response. */
+export async function claimPlumIngestionRun(
+  runId: number,
+  brandKey: string,
+  targetDate: string,
+): Promise<boolean> {
+  const result = await pool.query(
+    `UPDATE plum_ingestion_runs
+     SET status = 'running', started_at = now()
+     WHERE id = $1 AND brand_key = $2 AND target_busi_date = $3::date
+       AND status = 'pending' AND finished_at IS NULL`,
+    [runId, brandKey, targetDate],
+  );
+  return result.rowCount === 1;
+}
+
 /** Mark a run as "running" with started_at = now(). */
 export async function markPlumIngestionRunRunning(
   runId: number,
@@ -1543,6 +1559,7 @@ export async function updatePlumIngestionRunProgress(
     rowsUpserted: number;
     rowsFailed: number;
   },
+  onlyWhileRunning = false,
 ): Promise<void> {
   await pool.query(
     `
@@ -1550,7 +1567,7 @@ export async function updatePlumIngestionRunProgress(
       SET rows_attempted = $2,
           rows_upserted  = $3,
           rows_failed    = $4
-      WHERE id = $1
+      WHERE id = $1 ${onlyWhileRunning ? "AND status = 'running' AND finished_at IS NULL" : ""}
     `,
     [runId, counts.rowsAttempted, counts.rowsUpserted, counts.rowsFailed],
   );
@@ -1566,10 +1583,11 @@ export async function markPlumIngestionRunSucceeded(
   },
   sourceUsed?: DbPlumIngestionRunSource,
   details?: {
+    onlyWhileRunning?: boolean;
     failedRows?: DbPlumIngestionRunFailedRow[];
     upsertedRows?: DbPlumIngestionRunUpsertedRow[];
   },
-): Promise<void> {
+): Promise<boolean> {
   const columns = await getPlumIngestionRunsColumnPresence();
   const sets = [
     "status         = 'succeeded'",
@@ -1610,14 +1628,15 @@ export async function markPlumIngestionRunSucceeded(
     );
   }
 
-  await pool.query(
+  const result = await pool.query(
     `
       UPDATE plum_ingestion_runs
       SET ${sets.join(",\n          ")}
-      WHERE id = $1
+      WHERE id = $1 ${details?.onlyWhileRunning ? "AND status = 'running' AND finished_at IS NULL" : ""}
     `,
     values,
   );
+  return result.rowCount === 1;
 }
 
 /** Mark a run as partial after saving all valid rows. */
@@ -1630,11 +1649,12 @@ export async function markPlumIngestionRunPartial(
   },
   errorText: string,
   details?: {
+    onlyWhileRunning?: boolean;
     sourceUsed?: DbPlumIngestionRunSource;
     failedRows?: DbPlumIngestionRunFailedRow[];
     upsertedRows?: DbPlumIngestionRunUpsertedRow[];
   },
-): Promise<void> {
+): Promise<boolean> {
   const columns = await getPlumIngestionRunsColumnPresence();
   const sets = [
     "status         = 'partial'",
@@ -1674,14 +1694,15 @@ export async function markPlumIngestionRunPartial(
     );
   }
 
-  await pool.query(
+  const result = await pool.query(
     `
       UPDATE public.plum_ingestion_runs
       SET ${sets.join(",\n          ")}
-      WHERE id = $1
+      WHERE id = $1 ${details?.onlyWhileRunning ? "AND status = 'running' AND finished_at IS NULL" : ""}
     `,
     values,
   );
+  return result.rowCount === 1;
 }
 
 /** Mark a run as failed with error text. */
@@ -1694,10 +1715,11 @@ export async function markPlumIngestionRunFailed(
     rowsFailed: number;
   },
   details?: {
+    onlyWhileRunning?: boolean;
     failedRows?: DbPlumIngestionRunFailedRow[];
     upsertedRows?: DbPlumIngestionRunUpsertedRow[];
   },
-): Promise<void> {
+): Promise<boolean> {
   const columns = await getPlumIngestionRunsColumnPresence();
   const sets = [
     "status         = 'failed'",
@@ -1732,14 +1754,15 @@ export async function markPlumIngestionRunFailed(
     );
   }
 
-  await pool.query(
+  const result = await pool.query(
     `
       UPDATE plum_ingestion_runs
       SET ${sets.join(",\n          ")}
-      WHERE id = $1
+      WHERE id = $1 ${details?.onlyWhileRunning ? "AND status = 'running' AND finished_at IS NULL" : ""}
     `,
     values,
   );
+  return result.rowCount === 1;
 }
 
 /**
@@ -1816,6 +1839,7 @@ export async function upsertPlumDailyStoreSales(
     noData: boolean;
     source: DbPosDailySalesSource;
   }>,
+  activeRunId?: number,
 ): Promise<DbPlumDailySalesUpsertedRow[]> {
   if (rows.length === 0) return [];
 
@@ -1843,6 +1867,17 @@ export async function upsertPlumDailyStoreSales(
     idx += 10;
   }
 
+  // A timeout must win over a late host response. The row lock orders each batch
+  // against the timeout update, including runs dequeued by a second backend worker.
+  let runJoin = "";
+  if (activeRunId !== undefined) {
+    values.push(activeRunId);
+    runJoin = `JOIN (
+      SELECT brand_key FROM public.plum_ingestion_runs
+      WHERE id = $${values.length} AND status = 'running' AND finished_at IS NULL
+      FOR SHARE
+    ) active_run ON active_run.brand_key = incoming.brand_key`;
+  }
   const sql = `
     WITH incoming (
       brand_key,
@@ -1873,6 +1908,7 @@ export async function upsertPlumDailyStoreSales(
       incoming.no_data,
       incoming.source
     FROM incoming
+    ${runJoin}
     WHERE (
       incoming.source = 'toast_pos'
       AND EXISTS (
@@ -1916,9 +1952,10 @@ export async function upsertPlumDailyStoreSales(
       updated_at  = now()
     -- The source-period filter above protects inserts. This conflict rule also
     -- keeps an Altametrics fallback from replacing an existing Plum row.
-    WHERE EXCLUDED.source = 'toast_pos'
+    WHERE (EXCLUDED.source = 'toast_pos'
        OR EXCLUDED.source = 'plum_pos'
-       OR plum_daily_store_sales.source = 'altametrics'
+       OR plum_daily_store_sales.source = 'altametrics')
+    ${activeRunId === undefined ? "" : "AND EXCLUDED.scraped_at >= plum_daily_store_sales.scraped_at"}
     RETURNING
       store_id,
       business_date::text AS business_date,

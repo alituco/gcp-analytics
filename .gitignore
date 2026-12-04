@@ -43,6 +43,13 @@ plum_scraping/scripts/retry_401_failures.py
 !plum_scraping/scripts/
 plum_scraping/scripts/*
 !plum_scraping/scripts/fetch_toast_daily_metrics.py
+!plum_scraping/scripts/fetch_mooyah_daily_sales.py
+!plum_scraping/tests/
+plum_scraping/tests/*
+!plum_scraping/tests/test_mooyah_daily_sales.py
+!plum_scraping/data/
+plum_scraping/data/*
+!plum_scraping/data/mooyah_sales_store_mapping.json
 !plum_scraping/scripts/ezcater_browser_host.py
 !plum_scraping/scripts/test_ezcater_browser_host.py
 

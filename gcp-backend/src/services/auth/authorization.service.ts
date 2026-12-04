@@ -25,6 +25,7 @@ export type AuthCapability =
   | "dunn.lto.manage"
   | "dunn.plum.admin"
   | "features.preview"
+  | "mooyah.plum.admin"
   | "rusty.plum.admin"
   | "store_profiles.tags.edit"
   | "store_profiles.edit";
@@ -225,6 +226,9 @@ export async function buildRequestAuthContext(
   }
   if (ADMIN_ROLES.has(role) && accessibleBrands.includes(RUSTY_BRAND_KEY)) {
     capabilitySet.add("rusty.plum.admin");
+  }
+  if (ADMIN_ROLES.has(role) && accessibleBrands.includes("mooyah")) {
+    capabilitySet.add("mooyah.plum.admin");
   }
   if (ADMIN_ROLES.has(role) && accessibleBrands.includes(DUNN_BRAND_KEY)) {
     capabilitySet.add("dunn.plum.admin");

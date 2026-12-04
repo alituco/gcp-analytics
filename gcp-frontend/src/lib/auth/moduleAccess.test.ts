@@ -7,6 +7,23 @@ import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/na
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
+test("MOOYAH operators can open Plum ingestion with their own brand capability", () => {
+  const operator = {
+    role: "admin",
+    accessibleBrands: ["mooyah"],
+    capabilities: ["analytics.read", "mooyah.plum.admin"],
+    selectedBrand: "mooyah",
+    releaseChannel: "production" as const,
+  };
+  const access = getAnalyticsModuleAccess("plum-ingestion-settings", operator);
+  assert.equal(access.allowed, true);
+  assert.deepEqual(access.availableBrands, ["mooyah"]);
+  assert.equal(
+    getAnalyticsModuleAccess("daily-reports", operator).allowed,
+    false,
+  );
+});
+
 test("legacy SiteZeus navigation is restricted to administrators", () => {
   const context = {
     accessibleBrands: ["rusty_taco"],

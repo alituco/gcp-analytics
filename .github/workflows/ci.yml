@@ -131,6 +131,12 @@ jobs:
         run: npm run test:item-sales
       - name: DBAC sales and source metadata tests
         run: npm run test:dbac-sales
+      - name: Plum sales ingestion and brand access tests
+        run: node --import tsx --test src/controllers/plumIngestionAccess.test.ts src/services/plum/mooyahPlumIngestion.service.test.ts src/services/dunn/dunnPlumIngestionExecutor.service.test.ts src/migrations/0083_mooyah_plum_sales.test.ts
+      - name: Plum host sales and session tests
+        run: |
+          python -m pip install -r ../plum_scraping/requirements.txt
+          python -m unittest discover -s ../plum_scraping/tests
       - name: ezCater financials tests (TypeScript)
         env:
           EZCATER_TEST_DATABASE_URL: postgresql://ezcater_test:isolated-ci-test@127.0.0.1:5432/ezcater_test_idle?sslmode=disable
