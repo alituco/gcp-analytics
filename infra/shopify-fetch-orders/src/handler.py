@@ -81,6 +81,18 @@ def manual_test():
 
 
 def lambda_handler(event, context):
+    if (isinstance(event, dict) and event.get("mode") == "sync_customer_data"
+            and os.environ.get("DEPLOYMENT_STAGE") == "manual_ingestion"):
+        from customer_capture import run
+        try:
+            result = run(event, context)
+            print(json.dumps(result))
+            return result
+        except SafeTestError as error:
+            raise RuntimeError(f"SHOPIFY_CUSTOMER_CAPTURE_FAILED: {error.stage}: {error.code}") from None
+        except Exception:
+            # Customer PII and database credentials must never enter logs.
+            raise RuntimeError("SHOPIFY_CUSTOMER_CAPTURE_FAILED: UNEXPECTED_ERROR") from None
     if (isinstance(event, dict) and event.get("mode") == "backfill_orders"
             and os.environ.get("DEPLOYMENT_STAGE") == "manual_ingestion"):
         from historical_backfill import run_backfill
