@@ -1,6 +1,5 @@
 import React, { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/router";
 import {
   Alert,
   Badge,
@@ -18,13 +17,16 @@ import Seo from "@/shared/layouts-components/seo/seo";
 
 import type {
   PlumInvoiceIngestionRun,
-  PlumIngestionBrandKey,
   PlumIngestionRun,
   PlumIngestionSalesAnomaly,
   PlumIngestionSettingsPutBody,
 } from "../api/types";
 import { usePlumIngestionSettings } from "../hooks/usePlumIngestionSettings";
-import { usePlumIngestionBrandAccess } from "../hooks/usePlumIngestionBrandAccess";
+import { PLUM_BRAND_LABELS } from "../api/types";
+import {
+  usePlumIngestionBrandAccess,
+  type PlumIngestionBrandSelection,
+} from "../hooks/usePlumIngestionBrandAccess";
 
 const US_TIMEZONE_OPTIONS = [
   { value: "America/New_York", label: "America/New_York" },
@@ -115,13 +117,22 @@ function getYesterdayYmd(): string {
 }
 
 export default function PlumIngestionSettingsDashboard() {
-  const router = useRouter();
-  const {
-    checking: brandAccessLoading,
-    availableBrands,
-    selectedBrand,
-  } = usePlumIngestionBrandAccess();
-  const [brandKey, setBrandKey] = useState<PlumIngestionBrandKey>("rusty_taco");
+  const selection = usePlumIngestionBrandAccess();
+  if (!selection) {
+    return (
+      <div className="d-flex justify-content-center py-5">
+        <Spinner animation="border" variant="primary" />
+      </div>
+    );
+  }
+  return <BrandIngestionSettings key={selection.brandKey} {...selection} />;
+}
+
+function BrandIngestionSettings({
+  brandKey,
+  availableBrands,
+  selectBrand,
+}: PlumIngestionBrandSelection) {
   const {
     settings,
     runs,
@@ -142,13 +153,10 @@ export default function PlumIngestionSettingsDashboard() {
     runManualIngestion,
     runManualDryIngestion,
     resolveSalesAnomaly,
-  } = usePlumIngestionSettings(
-    brandKey,
-    !brandAccessLoading && availableBrands.includes(brandKey),
-  );
+  } = usePlumIngestionSettings(brandKey);
 
   const isRusty = brandKey === "rusty_taco";
-  const brandLabel = isRusty ? "Rusty Taco" : "Dunn Brothers";
+  const brandLabel = PLUM_BRAND_LABELS[brandKey];
 
   const [draftSettings, setDraftSettings] =
     useState<PlumIngestionSettingsPutBody>({
@@ -182,29 +190,6 @@ export default function PlumIngestionSettingsDashboard() {
       alertRecipients: settings.alertRecipients,
     });
   }, [settings]);
-
-  useEffect(() => {
-    if (!router.isReady || brandAccessLoading) return;
-    const requestedBrand = Array.isArray(router.query.brand)
-      ? router.query.brand[0]
-      : router.query.brand;
-    const normalizedRequested =
-      requestedBrand === "dunn_brothers" ? "dunn_brothers" : "rusty_taco";
-    const fallbackBrand =
-      availableBrands.find((brand) => brand === selectedBrand) ??
-      availableBrands[0];
-    setBrandKey(
-      availableBrands.includes(normalizedRequested)
-        ? normalizedRequested
-        : (fallbackBrand ?? "rusty_taco"),
-    );
-  }, [
-    availableBrands,
-    brandAccessLoading,
-    router.isReady,
-    router.query.brand,
-    selectedBrand,
-  ]);
 
   const isTimezoneValid = useMemo(
     () =>
@@ -377,32 +362,6 @@ export default function PlumIngestionSettingsDashboard() {
     }));
   }
 
-  function selectBrand(nextBrandKey: PlumIngestionBrandKey) {
-    if (!availableBrands.includes(nextBrandKey)) return;
-    if (nextBrandKey === brandKey) return;
-    setBrandKey(nextBrandKey);
-    setSettingsMessage(null);
-    setManualMessage(null);
-    setSelectedRun(null);
-    setSelectedInvoiceRun(null);
-    void router.replace(
-      {
-        pathname: router.pathname,
-        query: { ...router.query, brand: nextBrandKey },
-      },
-      undefined,
-      { shallow: true },
-    );
-  }
-
-  if (brandAccessLoading || availableBrands.length === 0) {
-    return (
-      <div className="d-flex justify-content-center py-5">
-        <Spinner animation="border" variant="primary" />
-      </div>
-    );
-  }
-
   return (
     <Fragment>
       <Seo title="POS Ingestion Settings" />
@@ -415,33 +374,35 @@ export default function PlumIngestionSettingsDashboard() {
           <div className="text-muted fs-13">
             {isRusty
               ? "Configure Plum and Toast ingestion, trigger manual runs, and track each source independently."
-              : "Configure Plum ingestion, trigger manual runs, and track sales and labor results."}
+              : brandKey === "mooyah"
+                ? "Schedule daily sales ingestion, run a business date, and review store totals."
+                : "Configure Plum ingestion, trigger manual runs, and track sales and labor results."}
           </div>
         </div>
         <ButtonGroup aria-label="POS ingestion brand">
-          {availableBrands.includes("rusty_taco") ? (
+          {availableBrands.map((brand) => (
             <Button
-              variant={isRusty ? "primary" : "outline-primary"}
-              onClick={() => selectBrand("rusty_taco")}
+              key={brand}
+              variant={brandKey === brand ? "primary" : "outline-primary"}
+              onClick={() => selectBrand(brand)}
             >
-              Rusty Taco
+              {PLUM_BRAND_LABELS[brand]}
             </Button>
-          ) : null}
-          {availableBrands.includes("dunn_brothers") ? (
-            <Button
-              variant={!isRusty ? "primary" : "outline-primary"}
-              onClick={() => selectBrand("dunn_brothers")}
-            >
-              Dunn Brothers
-            </Button>
-          ) : null}
+          ))}
         </ButtonGroup>
       </div>
 
-      {!isRusty ? (
+      {brandKey === "dunn_brothers" ? (
         <Alert variant="secondary" className="mb-3">
           Dunn sales and labor ingestion runs immediately after Rusty Taco. It
           captures sales, transactions, daily labor, and hourly labor.
+        </Alert>
+      ) : null}
+
+      {brandKey === "mooyah" ? (
+        <Alert variant="secondary" className="mb-3">
+          Each run collects sales for every restaurant in the MOOYAH Plum POS
+          Dashboard.
         </Alert>
       ) : null}
 
@@ -552,7 +513,11 @@ export default function PlumIngestionSettingsDashboard() {
 
       <Card className="custom-card">
         <Card.Header className="d-flex align-items-center justify-content-between">
-          <Card.Title className="mb-0">Last 10 Sales/Labor Runs</Card.Title>
+          <Card.Title className="mb-0">
+            {brandKey === "mooyah"
+              ? "Last 10 Sales Runs"
+              : "Last 10 Sales/Labor Runs"}
+          </Card.Title>
           <Button
             size="sm"
             variant="outline-secondary"
@@ -694,7 +659,7 @@ export default function PlumIngestionSettingsDashboard() {
         </Card.Body>
       </Card>
 
-      {!isRusty ? (
+      {brandKey === "dunn_brothers" ? (
         <Card className="custom-card mt-3">
           <Card.Header className="d-flex align-items-center justify-content-between">
             <div>

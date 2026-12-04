@@ -32,6 +32,7 @@ export type AnalyticsCapability =
   | "dunn.lto.manage"
   | "dunn.plum.admin"
   | "features.preview"
+  | "mooyah.plum.admin"
   | "rusty.plum.admin"
   | "store_profiles.tags.edit"
   | "store_profiles.edit";
@@ -254,8 +255,13 @@ export const ANALYTICS_REGISTRY = [
     href: "/app/analytics/plum-ingestion-settings",
     status: "ready",
     category: "plum_admin",
-    brandAvailability: BOTH_READY,
-    requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
+    accessScope: "capability",
+    brandAvailability: { ...BOTH_READY, mooyah: "ready" },
+    requiredAnyCapabilities: [
+      "rusty.plum.admin",
+      "dunn.plum.admin",
+      "mooyah.plum.admin",
+    ],
   },
   {
     id: "franchisee-invoices",

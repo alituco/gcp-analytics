@@ -1,4 +1,4 @@
-import { getModuleDefinition, type ModuleId } from "./manifest";
+import type { ModuleId } from "./manifest";
 import { authorizeModuleOperation, hasPlatformAccess } from "./policy";
 import { getAccessExecution } from "./runtime";
 
@@ -19,18 +19,16 @@ export function canReadAccessModule(
     return false;
   if (operation.brandKey !== undefined && operation.brandKey !== brandKey)
     return false;
+  const permission = authorizeModuleOperation(context, {
+    moduleId,
+    action: operation.action,
+    brandKey,
+  });
+  if (!permission.ok) return false;
+  const definition = permission.value;
   if (
-    !authorizeModuleOperation(context, {
-      moduleId,
-      action: operation.action,
-      brandKey,
-    }).ok
-  )
-    return false;
-  const definition = getModuleDefinition(moduleId);
-  if (
-    definition?.dataScope === "stores" ||
-    definition?.dataScope === "store_dates"
+    definition.dataScope === "stores" ||
+    definition.dataScope === "store_dates"
   ) {
     const scope = execution.scopes[brandKey];
     // These additional corporate modules have not implemented ownership-date

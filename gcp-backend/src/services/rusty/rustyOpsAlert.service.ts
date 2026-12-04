@@ -9,7 +9,7 @@ const DEFAULT_DEDUPE_WINDOW_MS = 30 * 60 * 1000;
 const lastSentByKey = new Map<string, number>();
 
 type PlumFailureAlertInput = {
-  brandKey: "rusty_taco" | "dunn_brothers";
+  brandKey: "rusty_taco" | "dunn_brothers" | "mooyah";
   source: string;
   summary: string;
   detail?: string;
@@ -32,8 +32,11 @@ function configuredAlertRecipients(
   brandKey: PlumFailureAlertInput["brandKey"],
 ): string[] {
   const raw =
-    (brandKey === "dunn_brothers" ? getEnvTrimmed("DUNN_OPS_ALERT_TO") : "") ||
-    getEnvTrimmed("RUSTY_OPS_ALERT_TO");
+    brandKey === "mooyah"
+      ? getEnvTrimmed("MOOYAH_OPS_ALERT_TO")
+      : (brandKey === "dunn_brothers"
+          ? getEnvTrimmed("DUNN_OPS_ALERT_TO")
+          : "") || getEnvTrimmed("RUSTY_OPS_ALERT_TO");
   const values = raw ? raw.split(",") : [DEFAULT_ALERT_TO];
   const seen = new Set<string>();
   const out: string[] = [];
@@ -77,7 +80,12 @@ function shouldSuppressByDedupe(key: string): boolean {
 }
 
 function brandLabel(brandKey: PlumFailureAlertInput["brandKey"]): string {
-  return brandKey === "dunn_brothers" ? "Dunn Brothers" : "Rusty Taco";
+  const labels = {
+    rusty_taco: "Rusty Taco",
+    dunn_brothers: "Dunn Brothers",
+    mooyah: "MOOYAH",
+  };
+  return labels[brandKey];
 }
 
 function buildBody(input: PlumFailureAlertInput): string {

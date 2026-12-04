@@ -237,7 +237,11 @@ export function authorizeModuleOperation(
     }
     return deny("module_forbidden");
   }
-  const definition = getModuleDefinition(operation.moduleId, manifest);
+  const definition = getModuleDefinition(
+    operation.moduleId,
+    manifest,
+    operation.brandKey,
+  );
   if (!definition) return deny("unknown_module");
   if (!(definition.actions as readonly string[]).includes(operation.action))
     return deny("action_forbidden");

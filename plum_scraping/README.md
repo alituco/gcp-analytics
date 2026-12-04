@@ -120,6 +120,22 @@ Endpoint:
 - `POST /toast_daily_metrics`
 - Returns `cookies`, `headers`, and `rawCookiesText` for debugging
 
+## MOOYAH daily sales
+
+In **Plum Ingestion Settings**, select **MOOYAH**, choose a business date and
+click **Run Manual Ingestion**. Each run asks Plum for the restaurants visible
+in the MOOYAH POS Dashboard and fetches their sales for the selected date.
+The same discovery runs for scheduled sales. Both scheduling switches can stay
+off for manual runs.
+
+The dashboard sends `POST /mooyah_plum_daily_sales_report` with
+`all_stores: true`, the business date and the lookback window. Set
+`MOOYAH_PLUM_USERNAME` and `MOOYAH_PLUM_PASSWORD` on the host for
+unattended sign-in. The browser keeps the MOOYAH profile and session separate
+from the other brands. On the first local run, you can also sign in through
+the Chrome window the host opens. Run history shows store results and any
+issues reported during discovery or sales collection.
+
 ## Toast metrics for Rusty Taco #3959
 
 Toast runs through the same host-service queue after the Rusty Plum sales and

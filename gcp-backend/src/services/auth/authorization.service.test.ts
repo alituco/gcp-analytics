@@ -11,6 +11,7 @@ type AuthScenario = {
   accessibleBrands: string[];
   dbacAccess?: "read" | "manage";
   dbacLookupError?: Error;
+  assignedPlatformAdmin?: boolean;
 };
 
 const priorRequireV2 = process.env.ACCESS_REQUIRE_V2;
@@ -55,7 +56,7 @@ function dbUser(overrides: Partial<DbUser>): DbUser {
 }
 
 function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
-  const queries = { dbac: 0, brands: 0, stores: 0 };
+  const queries = { dbac: 0, brands: 0, stores: 0, platformAdmin: 0 };
   t.mock.method(pool, "query", async (query: unknown, values?: unknown[]) => {
     const sql =
       typeof query === "string"
@@ -64,6 +65,13 @@ function mockAuthorizationQueries(t: TestContext, scenario: AuthScenario) {
 
     if (sql.includes(" AS brand_module_settings")) {
       return { rows: [{ account: scenario.user }] };
+    }
+
+    if (/FROM public\.platform_admin_assignments/i.test(sql)) {
+      queries.platformAdmin++;
+      return {
+        rows: scenario.assignedPlatformAdmin ? [{ assigned: true }] : [],
+      };
     }
 
     if (/FROM public\.dbac_access_grants/i.test(sql)) {
@@ -133,7 +141,12 @@ test("V2 is required by default and unknown legacy accounts never reach legacy g
         status: 403,
       });
     }
-    assert.deepEqual(lookups, { dbac: 0, brands: 0, stores: 0 });
+    assert.deepEqual(lookups, {
+      dbac: 0,
+      brands: 0,
+      stores: 0,
+      platformAdmin: 0,
+    });
     process.env.ACCESS_REQUIRE_V2 = "false";
     assert.equal((await buildRequestAuthContext(100))?.role, "admin");
   } finally {
@@ -163,6 +176,45 @@ test("admin without Dunn brand access cannot export or manage LTO campaigns", as
   assert.ok(authz);
   assert.equal(authz.hasCapability("dunn.lto.export"), false);
   assert.equal(authz.hasCapability("dunn.lto.manage"), false);
+});
+
+test("ordinary MOOYAH Plum administrators require both brand access and an admin role", async (t) => {
+  for (const [role, brand, expected] of [
+    ["admin", "mooyah", true],
+    ["viewer", "mooyah", false],
+    ["admin", "rusty_taco", false],
+  ] as const) {
+    mockAuthorizationQueries(t, {
+      user: dbUser({ role }),
+      accessibleBrands: [brand],
+    });
+    const authz = await buildRequestAuthContext(100);
+    assert.equal(authz?.hasCapability("mooyah.plum.admin"), expected);
+    t.mock.restoreAll();
+  }
+});
+
+test("only an assigned admin can operate MOOYAH ingestion before the brand has active stores", async (t) => {
+  for (const [role, assigned, expected] of [
+    ["admin", true, true],
+    ["admin", false, false],
+    ["viewer", true, false],
+  ] as const) {
+    const queries = mockAuthorizationQueries(t, {
+      user: dbUser({ role }),
+      accessibleBrands: [],
+      assignedPlatformAdmin: assigned,
+    });
+    const authz = await buildRequestAuthContext(100);
+    assert.ok(authz);
+    assert.equal(authz.hasCapability("mooyah.plum.admin"), expected);
+    assert.equal(authz.hasBrandAccess("mooyah"), false);
+    assert.equal(authz.hasCapability("rusty.plum.admin"), false);
+    assert.equal(authz.hasCapability("dunn.plum.admin"), false);
+    assert.equal(authz.hasCapability("analytics.read"), false);
+    assert.equal(queries.platformAdmin, role === "admin" ? 1 : 0);
+    t.mock.restoreAll();
+  }
 });
 
 test("non-admin Dunn users receive export but not campaign management", async (t) => {

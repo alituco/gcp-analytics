@@ -27,6 +27,7 @@ export type ModuleStage = "ready" | "beta" | "development" | "unavailable";
 export type ModuleDefinition = Readonly<{
   actions: readonly ModuleAction[];
   dataScope: DataScopeType;
+  dataScopeByBrand?: Readonly<Record<string, DataScopeType>>;
   franchiseeEligible: boolean;
   corporateEligible: boolean;
   readiness: Readonly<Record<string, ModuleStage>>;
@@ -100,11 +101,15 @@ export const ACCESS_MANIFEST = {
     ["read", "run", "settings.update", "send"],
     "brand",
   ),
-  "plum-ingestion-settings": administrative(BOTH, [
-    "read",
-    "run",
-    "settings.update",
-  ]),
+  "plum-ingestion-settings": {
+    ...administrative({ ...BOTH, mooyah: "ready" }, [
+      "read",
+      "run",
+      "settings.update",
+    ]),
+    // Live discovery can onboard MOOYAH before any restaurant exists in Analytics.
+    dataScopeByBrand: { mooyah: "brand" },
+  },
   "franchisee-invoices": administrative(RUSTY, [
     "read",
     "export",
@@ -166,6 +171,13 @@ export const CORPORATE_REPORTING_GRANTS = Object.freeze(
 export function getModuleDefinition(
   moduleId: string,
   manifest: AccessManifest = ACCESS_MANIFEST,
+  brandKey?: string,
 ): ModuleDefinition | null {
-  return Object.hasOwn(manifest, moduleId) ? manifest[moduleId] : null;
+  if (!Object.hasOwn(manifest, moduleId)) return null;
+  const definition = manifest[moduleId]!;
+  const scopes = definition.dataScopeByBrand;
+  if (brandKey && scopes && Object.hasOwn(scopes, brandKey)) {
+    return { ...definition, dataScope: scopes[brandKey]! };
+  }
+  return definition;
 }
