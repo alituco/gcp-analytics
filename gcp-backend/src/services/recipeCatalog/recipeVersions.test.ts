@@ -7,6 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { Pool } from "pg";
 
+import { listCatalogRecipeIndex } from "../../repositories/recipeCatalog.repo";
 import {
   loadRecipePriceContext,
   previewCatalogRecipeCost,
@@ -399,6 +400,17 @@ test(
         );
       }
       const date = "2026-11-24";
+      const nextEdit = async (recipeId: string, asOf: string) => {
+        const { recipes } = await listCatalogRecipeIndex(
+          "mooyah",
+          undefined,
+          true,
+          asOf,
+        );
+        const recipe = recipes.find((entry) => entry.recipeId === recipeId);
+        assert.ok(recipe);
+        return recipe.nextEffectiveDate;
+      };
       await t.test(
         "new and changed UNSWEET TEA yields use fl oz, including copies",
         async () => {
@@ -1224,7 +1236,8 @@ test(
               ["2", "fl oz"],
             ],
           );
-          // Model a whole-batch interpretation recorded by the previous review form.
+          // An older unscoped whole-batch interpretation cannot displace the
+          // measured volumes for those workbook entries in earlier reports.
           const before = "2026-11-23";
           await db.query(
             `INSERT INTO recipe_catalog.prep_batch_measurements
@@ -1232,11 +1245,11 @@ test(
               VALUES ('mooyah',$1,$2,$3,1,'batch',1)`,
             [batchPrep, before, first.expectedRevision],
           );
-          assert.equal(
-            (await listRecipeFlags("mooyah", before)).filter(
-              (f) => f.subRecipeId === batchPrep,
-            ).length,
-            0,
+          assert.deepEqual(
+            (await listRecipeFlags("mooyah", before))
+              .filter((f) => f.subRecipeId === batchPrep)
+              .map((f) => [f.kind, f.allowedUnits]),
+            [["prep_yield", ["fl oz"]]],
           );
           assert.deepEqual(
             (await getRecipeEditor(sauceItem, date))!.definition.lines.map(
@@ -1530,6 +1543,7 @@ test(
           );
           // A measured yield also applies when the same recipe is picked before the measurement.
           assert.equal((await effectiveBottle(date)).batchVolumeFlOz, 14);
+          assert.equal(await nextEdit(bottle, date), undefined);
           await saveRecipeVersion({
             ...bottleUpdate,
             expectedRevision: measured.revision,
@@ -1547,6 +1561,7 @@ test(
             16,
           );
           assert.equal((await effectiveBottle("2026-12-10")).batchWeightOz, 18);
+          assert.equal(await nextEdit(bottle, date), "2026-12-10");
         },
       );
       await t.test(
@@ -1863,6 +1878,21 @@ test(
             assert.equal(after?.definition.lines[0].unit, "oz");
             assert.ok(after?.definition.lines[0].portionConfirmationRevision);
           }
+          const recipeId = selected[0];
+          assert.equal(await nextEdit(recipeId, "2026-11-23"), undefined);
+          const confirmed = (await getRecipeEditor(recipeId, date))!;
+          await saveRecipeVersion({
+            recipeId,
+            actorId: 1,
+            effectiveDate: "2026-12-15",
+            expectedRevision: confirmed.revision,
+            acknowledgedImpactIds: [],
+            definition: {
+              ...confirmed.definition,
+              name: "Renamed onion menu item",
+            },
+          });
+          assert.equal(await nextEdit(recipeId, "2026-11-23"), "2026-12-15");
         },
       );
       await t.test(

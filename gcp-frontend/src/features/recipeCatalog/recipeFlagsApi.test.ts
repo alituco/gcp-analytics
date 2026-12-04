@@ -11,6 +11,7 @@ import {
   portionEstimate,
   portionReviewQuestion,
   coversQuestion,
+  nextScheduledMeasurement,
   queueAnswers,
 } from "./recipeFlagSubjects";
 import type { EditorState } from "./recipeEditorApi";
@@ -656,6 +657,29 @@ test("saved yields are recorded for their batch recipes even when viewing an ear
   const queue = queueAnswers([yieldAnswer, earlierBatch], "2026-09-01");
   assert.deepEqual(queue.scheduled, []);
   assert.deepEqual(queue.answered, [yieldAnswer, earlierBatch]);
+  const workbookAnswer: FlagAnswer = {
+    ...yieldAnswer,
+    questionId: "portion_group:onions:batch:oz",
+    category: "portion",
+    memberIds: ["portion:burger:onions"],
+  };
+  const ids = new Set([yieldAnswer.questionId, ...workbookAnswer.memberIds]);
+  const reviewed = [yieldAnswer, earlierBatch, workbookAnswer];
+  assert.equal(
+    nextScheduledMeasurement(reviewed, "2026-09-01", ids),
+    undefined,
+  );
+  const product: FlagAnswer = {
+    ...yieldAnswer,
+    questionId: "product_measurement:onions:sku:each",
+    category: "weight",
+    effectiveDate: "2026-12-01",
+  };
+  ids.add(product.questionId);
+  assert.equal(
+    nextScheduledMeasurement([...reviewed, product], "2026-09-01", ids),
+    product,
+  );
 });
 
 test("recipe row resolves the precise server-approved topping group without including a side that shares its workbook unit", () => {

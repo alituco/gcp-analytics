@@ -125,10 +125,11 @@ function AnswerList({
                 <strong>{answer.name}</strong>
                 <small>{answer.answer}</small>
               </div>
-              <span className={styles.queueScope}>
-                {isRecordedRecipeMeasurement(answer) && "Recipe as of "}
-                {dateLabel(answer.effectiveDate)}
-              </span>
+              {!isRecordedRecipeMeasurement(answer) && (
+                <span className={styles.queueScope}>
+                  {dateLabel(answer.effectiveDate)}
+                </span>
+              )}
             </Link>
           </li>
         ))}
@@ -380,30 +381,32 @@ export function RecipeFlags({
               </Link>
             )}
           </div>
-          <label className={styles.field}>
-            {referenceDate ? "Recipe as of" : "Effective date"}
-            <input
-              type="date"
-              value={date}
-              max={current && !current.canReview ? businessDate() : undefined}
-              onChange={(e) => {
-                if (!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) return;
-                setNotice("");
-                void router.replace(
-                  {
-                    pathname: router.pathname,
-                    query: {
-                      ...router.query,
-                      effectiveDate: e.target.value,
-                      asOf: e.target.value,
+          {(activeAnswer || portion) && !referenceDate && (
+            <label className={styles.field}>
+              Effective date
+              <input
+                type="date"
+                value={date}
+                max={current && !current.canReview ? businessDate() : undefined}
+                onChange={(e) => {
+                  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) return;
+                  setNotice("");
+                  void router.replace(
+                    {
+                      pathname: router.pathname,
+                      query: {
+                        ...router.query,
+                        effectiveDate: e.target.value,
+                        asOf: e.target.value,
+                      },
                     },
-                  },
-                  undefined,
-                  { shallow: true, scroll: false },
-                );
-              }}
-            />
-          </label>
+                    undefined,
+                    { shallow: true, scroll: false },
+                  );
+                }}
+              />
+            </label>
+          )}
         </header>
         {navigation}
         {notice && (
@@ -559,18 +562,24 @@ export function RecipeFlags({
                     </p>
                     <h2>{activeAnswer.name}</h2>
                     <p>{activeAnswer.answer}</p>
-                    <p className={styles.context}>
-                      {activeAnswer.category === "yield"
-                        ? `Recipe as of ${dateLabel(activeAnswer.effectiveDate)}. ${batchYieldHistoryNote}`
-                        : `${referenceDate ? "Recipe as of" : "Effective"} ${dateLabel(activeAnswer.effectiveDate)}`}
-                    </p>
+                    {activeAnswer.category === "yield" ? (
+                      <p className={styles.context}>{batchYieldHistoryNote}</p>
+                    ) : (
+                      !referenceDate && (
+                        <p className={styles.context}>
+                          Effective {dateLabel(activeAnswer.effectiveDate)}
+                        </p>
+                      )
+                    )}
                     {activeAnswer.recipeId && (
                       <Link
                         className={styles.recipeLink}
                         href={recipeCatalogTarget({
                           ...linkContext,
                           recipeId: activeAnswer.recipeId,
-                          asOf: activeAnswer.effectiveDate,
+                          asOf: referenceDate
+                            ? date
+                            : activeAnswer.effectiveDate,
                         })}
                         shallow
                       >
@@ -583,7 +592,9 @@ export function RecipeFlags({
                         href={recipeCatalogTarget({
                           ...linkContext,
                           ingredientId: activeAnswer.ingredientId,
-                          asOf: activeAnswer.effectiveDate,
+                          asOf: referenceDate
+                            ? date
+                            : activeAnswer.effectiveDate,
                         })}
                         shallow
                       >
