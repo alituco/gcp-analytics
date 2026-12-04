@@ -18,6 +18,7 @@ import {
 } from "../src/migration.mjs";
 import {
   GOOGLE_ADMISSION_QUERY,
+  MIGRATION_ADMISSION_QUERY,
   NATIVE_ADMISSION_QUERY,
 } from "../src/admission.mjs";
 
@@ -130,6 +131,34 @@ test("production password migration uses the pinned reader with read-only TLS", 
       `https://cognito-idp.${target.region}.amazonaws.com/${target.poolId}`,
       email,
     ],
+  });
+  const admission = harness(environment, [{ email, eligible: true }]);
+  const followup = await admission.handler(
+    {
+      triggerSource: "PreSignUp_AdminCreateUser",
+      userPoolId: target.poolId,
+      region: target.region,
+      callerContext: { clientId: "CLIENT_ID_NOT_APPLICABLE" },
+      userName: randomUUID(),
+      request: {
+        userAttributes: result.response.userAttributes,
+        validationData: null,
+      },
+    },
+    { invokedFunctionArn: arn },
+  );
+  assert.deepEqual(admission.calls[1].query, {
+    text: MIGRATION_ADMISSION_QUERY,
+    values: [
+      `https://cognito-idp.${target.region}.amazonaws.com/${target.poolId}`,
+      email,
+      migrationId,
+    ],
+  });
+  assert.deepEqual(followup.response, {
+    autoConfirmUser: false,
+    autoVerifyEmail: false,
+    autoVerifyPhone: false,
   });
 });
 
