@@ -41,6 +41,9 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
   // route registration and restaurant controllers real. Stub only data sources.
   t.mock.method(pool, "query", async (query: unknown, values?: unknown[]) => {
     const sql = String(query);
+    if (/FROM recipe_catalog\.access_grants/i.test(sql)) return { rows: [] };
+    if (/FROM public\.platform_admin_assignments/i.test(sql))
+      return { rows: [] };
     if (/FROM public\.dbac_access_grants/i.test(sql)) {
       grantQueries++;
       if (missingGrantTable)
