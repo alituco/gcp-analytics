@@ -314,6 +314,26 @@ function parseTimeoutEnv(name: string, fallbackMs: number): number {
   return Math.floor(n);
 }
 
+const connectionFailureCodes = new Set([
+  "ECONNREFUSED",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+// A report POST starts a real scrape. Replaying it against a host alias is
+// safe only when the original connection failed before the POST was sent.
+function failedBeforeConnect(cause: unknown): boolean {
+  if (cause instanceof AggregateError) {
+    return cause.errors.length > 0 && cause.errors.every(failedBeforeConnect);
+  }
+  if (!(cause instanceof Error)) return false;
+  const { code, syscall } = cause as NodeJS.ErrnoException;
+  return syscall === "connect" || connectionFailureCodes.has(code ?? "");
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -496,9 +516,25 @@ async function requestPlumReport(
           signal: AbortSignal.timeout(requestTimeoutMs),
         });
       } catch (err) {
-        const detail = err instanceof Error ? err.message : "unknown error";
+        const cause = err instanceof Error ? (err.cause ?? err) : err;
+        const code = (cause as NodeJS.ErrnoException | null)?.code;
+        const detail =
+          typeof code === "string"
+            ? code
+            : err instanceof Error
+              ? err.name
+              : "unknown error";
         networkErrors.push(`${url}: ${detail}`);
-        break;
+        if (failedBeforeConnect(cause)) break;
+        const timedOut =
+          detail === "TimeoutError" ||
+          detail === "UND_ERR_HEADERS_TIMEOUT" ||
+          detail === "UND_ERR_BODY_TIMEOUT";
+        throw new PlumProxyError(
+          "plum host service response unavailable (scrape may still be running)",
+          timedOut ? 504 : 502,
+          networkErrors.join(" | "),
+        );
       }
 
       if (response.status === 409) {
