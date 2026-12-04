@@ -1,0 +1,183 @@
+{
+  "version": "mooyah-accepted-recipe-assumptions-v1",
+  "sourceFile": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json",
+  "sourceSha256": "29bf266fcdda2ca25f7c9d6ffe4ea2941615571ec4ee154f837f0c86c073b476",
+  "scope": "Replay accepted portion and quantity assumptions only when the current prep definition still matches. No prices, cooking loss or new yields.",
+  "portionRules": [
+    {
+      "id": "diced-onions-2042-two-fl-oz-addon-v1",
+      "prepId": "2042",
+      "recipeUnitsPerAddon": "1",
+      "sourceRecipeUnit": "1/6 PAN",
+      "gramsPerWeightOz": "28.349523125",
+      "nominalBatchInputWeightOz": "32",
+      "addonWeightGrams": "40",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:01:50Z",
+      "operationsApproval": "Pending",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1080",
+          "quantity": "32",
+          "unit": "oz"
+        }
+      ]
+    },
+    {
+      "id": "grilled-onions-2043-two-fl-oz-addon-v1",
+      "prepId": "2043",
+      "recipeUnitsPerAddon": "1.5",
+      "sourceRecipeUnit": "1/6 PAN",
+      "gramsPerWeightOz": "28.349523125",
+      "nominalBatchInputWeightOz": "32",
+      "addonWeightGrams": "52.5",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:08:20Z",
+      "operationsApproval": "Pending",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1080",
+          "quantity": "32",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1104",
+          "quantity": "0.25",
+          "unit": "oz"
+        }
+      ]
+    },
+    {
+      "id": "queso-2047-one-weight-oz-per-unit-v1",
+      "prepId": "2047",
+      "sourceRecipeUnit": "1/6 PAN",
+      "weightOzPerRecipeUnit": "1",
+      "nominalBatchInputWeightOz": "40",
+      "portionDescription": "Inferred: 1 exported recipe unit = 1 oz by weight; preserve each recipe quantity",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:28:17.653786Z",
+      "operationsApproval": "Pending",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1016",
+          "quantity": "40",
+          "unit": "oz"
+        }
+      ]
+    },
+    {
+      "id": "creamy-mustard-2048-one-weight-oz-serving-v1",
+      "prepId": "2048",
+      "sourceRecipeUnit": "BOTTLE",
+      "recipeUnitsPerAddon": "1",
+      "weightOzPerRecipeUnit": "1",
+      "mayonnaiseVolumeFlOz": "8",
+      "tablespoonsPerFlOz": "2",
+      "mayonnaiseGramsPerTablespoon": "14",
+      "mustardWeightOz": "11",
+      "seasoningWeightOz": "0.25",
+      "gramsPerWeightOz": "28.349523125",
+      "portionDescription": "Inferred: 1 exported BOTTLE unit = one 1-oz serving by weight; not a whole bottle",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:34:15.135126Z",
+      "operationsApproval": "Pending",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1074",
+          "quantity": "8",
+          "unit": "fl oz"
+        },
+        {
+          "ingredientSourceId": "1078",
+          "quantity": "11",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1104",
+          "quantity": "0.25",
+          "unit": "oz"
+        }
+      ]
+    },
+    {
+      "id": "mushrooms-2018-two-fl-oz-addon-v1",
+      "prepId": "2018",
+      "sourceRecipeUnit": "1/6 PAN",
+      "recipeUnitsPerAddon": "1",
+      "addonWeightGrams": "39",
+      "nominalBatchInputWeightOz": "24",
+      "gramsPerWeightOz": "28.349523125",
+      "portionDescription": "Inferred: 1 exported mushroom prep unit = one 2-fl-oz portion, about 39 g; nominal 24-oz mushroom input with no cooking-loss adjustment",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T21:43:04.041160Z",
+      "operationsApproval": "Pending",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1076",
+          "quantity": "24",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1104",
+          "quantity": "0.25",
+          "unit": "oz"
+        }
+      ]
+    },
+    {
+      "id": "ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1",
+      "prepId": "2045",
+      "sourceRecipeUnit": "BATCH",
+      "flOzPerRecipeUnit": "1",
+      "nominalBatchVolumeFlOz": "128",
+      "portionDescription": "Inferred: 1 exported BATCH unit = 1 fl oz of ranch; nominal batch is 128 fl oz, not one serving",
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T22:23:05.149169Z",
+      "operationsApproval": "Pending",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1041",
+          "quantity": "1",
+          "unit": "ea"
+        },
+        {
+          "ingredientSourceId": "1074",
+          "quantity": "64",
+          "unit": "fl oz"
+        },
+        {
+          "ingredientSourceId": "1011",
+          "quantity": "64",
+          "unit": "fl oz"
+        }
+      ]
+    }
+  ],
+  "quantityRules": [
+    {
+      "id": "sweet-tea-2033-one-bag-inference-v1",
+      "prepId": "2033",
+      "ingredientId": "1132",
+      "sourceRecipeQuantity": "2.75",
+      "sourceRecipeUnit": "ea",
+      "inferredQuantity": "1",
+      "bagWeightOz": 2.75,
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T20:38:22Z",
+      "operationsApproval": "Pending",
+      "description": "Sweet tea uses one 2.75-oz tea bag; the source lists 2.75 ea. Brew volume remains unresolved.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1113",
+          "quantity": "35.270000000000003",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1132",
+          "quantity": "2.75",
+          "unit": "ea"
+        }
+      ]
+    }
+  ]
+}

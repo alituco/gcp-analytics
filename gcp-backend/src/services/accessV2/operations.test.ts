@@ -403,6 +403,13 @@ test("registered API inventory cannot silently inherit authority from broad path
     "GET /auth/cognito/callback",
   ]);
   const directory = resolve(__dirname, "../../routes");
+  const index = readFileSync(resolve(directory, "index.ts"), "utf8");
+  const mountByRouter = new Map(
+    Array.from(
+      index.matchAll(/routes\.use\(\s*"([^"]+)"\s*,\s*(\w+Routes)\s*\)/g),
+      ([, path, router]) => [router, path] as const,
+    ),
+  );
   let checked = 0;
   for (const filename of readdirSync(directory).filter((name) =>
     name.endsWith(".routes.ts"),
@@ -443,8 +450,18 @@ test("registered API inventory cannot silently inherit authority from broad path
         if (
           ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].includes(method)
         ) {
-          const path = stringValue(node.arguments[0]);
-          assert(path, `${filename}: route needs an explicit reviewable path`);
+          const localPath = stringValue(node.arguments[0]);
+          assert(
+            localPath,
+            `${filename}: route needs an explicit reviewable path`,
+          );
+          const router = node.expression.expression.getText(source);
+          // The recipe catalog router only handles the MOOYAH pilot in production.
+          const path =
+            (mountByRouter.get(router) ?? "") +
+            (router === "recipeCatalogRoutes"
+              ? localPath.replace(":brandKey", "mooyah")
+              : localPath);
           if (!publicOperations.has(`${method} ${path}`)) {
             const sample = path
               .replace(/:brand\b/g, "rusty_taco")
@@ -456,6 +473,8 @@ test("registered API inventory cannot silently inherit authority from broad path
               `${method} ${path}`,
               `${filename}: ${path} must not inherit a different parameterized route's permission`,
             );
+            if (router === "itradeRoutes" || router === "recipeCatalogRoutes")
+              assert.equal(result.kind, "platform-admin", `${method} ${path}`);
             checked++;
           }
         } else if (method === "ALL") {

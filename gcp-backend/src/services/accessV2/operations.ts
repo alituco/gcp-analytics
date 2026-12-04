@@ -435,6 +435,19 @@ for (const [method, path] of [
  * an explicit platform context and must not inherit from any business role. */
 const platformRoutes: Record<string, readonly string[]> = {
   GET: [
+    "/admin/itrade/access",
+    "/admin/itrade/coverage",
+    "/recipe-catalog/mooyah/flags",
+    "/recipe-catalog/mooyah/editor/options",
+    "/recipe-catalog/mooyah/recipes/:recipeId/editor",
+    "/recipe-catalog/mooyah/recipes/:recipeId/sales",
+    "/recipe-catalog/mooyah/product-matches",
+    "/recipe-catalog/mooyah/recipes/:recipeId/workbook",
+    "/recipe-catalog/mooyah/recipes/:recipeId/cost-history",
+    "/recipe-catalog/mooyah/recipes",
+    "/recipe-catalog/mooyah/recipes/:recipeId",
+    "/recipe-catalog/mooyah/ingredients/:ingredientId",
+    "/recipe-catalog/mooyah/products/:productId",
     "/rusty/hello",
     "/dunn/hello",
     "/rusty/dashboard",
@@ -493,6 +506,15 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/admin/data-validation/olo/pos-reconciliation",
   ],
   POST: [
+    "/admin/itrade/preview",
+    "/admin/itrade/import",
+    "/recipe-catalog/mooyah/editor/flag-cost-preview",
+    "/recipe-catalog/mooyah/editor/preview",
+    "/recipe-catalog/mooyah/editor/portion-groups",
+    "/recipe-catalog/mooyah/editor/serving-groups",
+    "/recipe-catalog/mooyah/editor/measurements",
+    "/recipe-catalog/mooyah/recipes",
+    "/recipe-catalog/mooyah/recipes/:recipeId/versions",
     "/rusty/plum/ingestion-sales-anomalies/:id/resolve",
     "/rusty/plum/manual-ingestion",
     "/rusty/plum/manual-dry-ingestion",
@@ -521,6 +543,7 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/:brand/cogs/sync-admin/runs",
   ],
   PUT: [
+    "/recipe-catalog/mooyah/product-matches/:ingredientId/:productId",
     "/store-site-profiles/:storeId",
     "/store-site-profiles/:storeId/tags",
     "/rusty/plum/settings",

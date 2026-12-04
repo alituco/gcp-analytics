@@ -63,6 +63,7 @@ const brandPresentation: Record<
   AnalyticsBrand,
   { initials: string; color: string }
 > = {
+  mooyah: { initials: "MY", color: "#c13f43" },
   dunn_brothers: { initials: "DB", color: "#e0a15e" },
   rusty_taco: { initials: "RT", color: "#ff6a4d" },
 };

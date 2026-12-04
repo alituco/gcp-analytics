@@ -1,0 +1,747 @@
+.field,
+.measurement label {
+  display: grid;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.field input,
+.measurement input,
+.measurement select,
+.kind select,
+.search {
+  min-height: 40px;
+  border: 1px solid var(--default-border);
+  border-radius: 8px;
+  background: var(--form-control-bg, var(--custom-white));
+  color: var(--default-text-color);
+  padding: 6px 11px;
+  font: inherit;
+}
+.list,
+.detailCard {
+  background: var(--custom-white);
+  color: var(--default-text-color);
+  border: 1px solid var(--default-border);
+  border-radius: 12px;
+}
+.filters,
+.scope,
+.count,
+.row,
+.more {
+  padding-inline: 18px;
+}
+.filters,
+.scope,
+.row,
+.measurement,
+.reviewFooter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.filters {
+  padding-block: 16px;
+  flex-wrap: wrap;
+}
+.search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.search i {
+  color: var(--text-muted);
+}
+.search input {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  outline: 0;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+.search:focus-within,
+.field input:focus-visible,
+.kind select:focus-visible,
+.measurement :is(select, input):focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+.kind select {
+  font-size: 0.84rem;
+}
+.count {
+  border-block: 1px solid var(--default-border);
+  color: var(--text-muted);
+  padding-block: 8px;
+  font-size: 0.8rem;
+  margin: 0;
+}
+.rows {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.row {
+  justify-content: space-between;
+  align-items: flex-start;
+  padding-block: 18px;
+}
+.row + .row,
+.more {
+  border-top: 1px solid var(--default-border);
+}
+.row > a {
+  flex-shrink: 0;
+}
+.body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.body h2,
+.empty h2 {
+  color: var(--default-text-color);
+  font-size: 1.04rem;
+  margin: 5px 0;
+}
+.rowMeta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.rowMeta {
+  gap: 6px 18px;
+}
+.rowMeta,
+.context,
+.scope {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.recipeLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.85rem;
+  color: var(--primary-color);
+}
+.prompt {
+  margin: 10px 0 6px;
+}
+.related {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-top: 8px;
+}
+.related summary {
+  cursor: pointer;
+}
+.related ul {
+  margin: 5px 0;
+  padding-inline-start: 20px;
+}
+.more,
+.empty {
+  text-align: center;
+  padding-block: 22px;
+}
+.empty {
+  padding-inline: 18px;
+  color: var(--text-muted);
+}
+.scope {
+  padding-bottom: 12px;
+}
+.notice {
+  border-inline-start: 3px solid var(--primary-color);
+  padding: 8px 12px;
+}
+.measurement {
+  align-items: flex-end;
+  margin: 14px 0 9px;
+}
+.measurement input {
+  width: 11rem;
+  max-width: 100%;
+}
+.measurement > span {
+  align-self: flex-end;
+  padding-bottom: 9px;
+}
+.check {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-top: 10px;
+  font-size: 0.85rem;
+}
+.reviewFooter {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--default-border);
+  padding-top: 16px;
+  margin-top: 18px;
+}
+.error {
+  color: var(--danger, #de6464);
+  margin-top: 10px;
+}
+.detail {
+  display: grid;
+  gap: 16px;
+  max-width: 1160px;
+  min-width: 0;
+}
+.detailCard {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: clamp(16px, 3vw, 26px);
+}
+.detailCard h2 {
+  font-size: 1.08rem;
+  font-weight: 650;
+  margin: 0 0 14px;
+  line-height: 1.4;
+}
+.workbookRow + .workbookRow {
+  margin-top: 18px;
+}
+.scrollHint {
+  display: none;
+}
+@media (max-width: 700px) {
+  .scrollHint {
+    display: block;
+    margin: 0 0 6px;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+  }
+}
+.noRow {
+  color: var(--text-muted);
+  font-size: 0.81rem;
+  margin: 4px 0 10px;
+}
+.tableScroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--default-border);
+  border-radius: 8px;
+}
+.tableScroll:focus-visible {
+  outline: 2px solid var(--primary-color);
+}
+.workbookTable {
+  width: 100%;
+  min-width: 650px;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  text-align: left;
+}
+.workbookTable th,
+.workbookTable td {
+  padding: 10px 12px;
+  vertical-align: top;
+  line-height: 1.45;
+}
+.workbookTable .sheetRow {
+  width: 3rem;
+  border-inline-end: 1px solid var(--default-border);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.workbookTable tbody tr + tr > :is(th, td) {
+  border-top: 1px solid var(--default-border);
+}
+.workbookTable th {
+  background: var(--default-background);
+  color: var(--text-muted);
+  font-weight: 550;
+  border-bottom: 1px solid var(--default-border);
+  overflow-wrap: normal;
+}
+.workbookTable td {
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+}
+.cellLink {
+  color: var(--primary-color);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.subRecipeLabel {
+  display: inline-block;
+  margin-inline-start: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.unavailable {
+  color: var(--text-muted);
+  font-style: italic;
+}
+.prepDisclosure summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.workbookRow + .prepDisclosure {
+  border-top: 1px solid var(--default-border);
+  margin-top: 16px;
+  padding-top: 14px;
+}
+.prepDisclosure[open] summary {
+  margin-bottom: 12px;
+}
+.detailCard > .recipeLink {
+  margin-top: 10px;
+  margin-inline-end: 16px;
+}
+.relatedLinks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.relatedHeading {
+  cursor: pointer;
+  font-weight: 600;
+}
+.relatedLinks {
+  margin-top: 12px;
+}
+.relatedLinks li + li {
+  margin-top: 6px;
+}
+.explanation {
+  line-height: 1.55;
+  font-size: 0.88rem;
+  margin: 12px 0 0;
+}
+.detailCard form .context {
+  margin: 6px 0 0;
+}
+@media (max-width: 600px) {
+  .measurement {
+    flex-wrap: wrap;
+  }
+  .measurement label {
+    max-width: 100%;
+  }
+  .field {
+    margin-top: 8px;
+    max-width: 100%;
+  }
+  .filters,
+  .row,
+  .scope,
+  .count,
+  .more {
+    padding-inline: 12px;
+  }
+  .filters {
+    gap: 8px;
+  }
+  .search,
+  .kind,
+  .kind select {
+    width: 100%;
+  }
+  .search {
+    flex-basis: 100%;
+  }
+  .row {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .scope {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+}
+
+.evidenceHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+.evidenceHeader h2 {
+  margin: 0;
+}
+.workbookButton {
+  border: 1px solid var(--default-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary-color);
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.workbookButton:hover,
+.workbookButton:focus-visible {
+  border-color: var(--primary-color);
+}
+.fullPrep {
+  margin-top: 18px;
+}
+.fullPrep h3 {
+  font-size: 1rem;
+}
+.sourceAmount {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+}
+.detailCard[open] > summary {
+  margin-bottom: 14px;
+}
+
+.groupRecipes {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.groupRecipes > li + li {
+  border-top: 1px solid var(--default-border);
+}
+.groupRecipeRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 0.55rem;
+}
+.groupRecipeRow > span {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.prepWorkbookAmount {
+  display: block;
+  color: var(--text-muted);
+}
+.groupRecipeLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary-color);
+  text-align: start;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.batchRows {
+  margin-block: 18px;
+}
+.batchRows h3 {
+  font-size: 0.9rem;
+  margin: 0;
+}
+.batchRows .groupRecipeRow {
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.questionLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  color: var(--default-text-color);
+  text-decoration: none;
+}
+.questionLink:hover,
+.questionLink:focus-visible {
+  background: var(--default-background);
+  color: var(--primary-color);
+}
+.questionLink h2 {
+  font-size: 1rem;
+  margin: 0 0 0.25rem;
+  line-height: 1.4;
+}
+.member a {
+  font-size: 0.82rem;
+}
+.questionList > li + li {
+  border-top: 1px solid var(--default-border);
+}
+.questionList {
+  width: 100%;
+  max-width: 1160px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--default-border);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  list-style: none;
+  background: var(--custom-white);
+}
+.list .questionList {
+  max-width: none;
+  border: 0;
+  border-radius: inherit;
+}
+.selectAll,
+.memberBar,
+.memberName {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.memberBar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-block: 0.4rem;
+}
+.memberName {
+  cursor: pointer;
+}
+.memberContents {
+  padding-block: 0.25rem 1rem;
+  min-width: 0;
+}
+.ingredientToggle,
+.prepIngredientsToggle {
+  color: var(--primary-color);
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0.4rem 0;
+  text-align: start;
+}
+.ingredientToggle {
+  font-size: 0.85rem;
+}
+.ingredientToggle:focus-visible,
+.prepIngredientsToggle:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.ingredientTable {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin-block-end: 0.5rem;
+  background: var(--default-background);
+  font-size: 0.85rem;
+}
+.ingredientTable :is(th, td) {
+  padding: 0.45rem 0.65rem;
+  border-bottom: 1px solid var(--default-border);
+  font-weight: normal;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.ingredientTable thead th {
+  color: var(--text-muted);
+}
+.ingredientTable thead th:first-child {
+  width: 56%;
+}
+.ingredientTable .reviewedIngredient > th {
+  border-inline-start: 3px solid var(--primary-color);
+  font-weight: 650;
+}
+.prepIngredientsToggle {
+  padding: 0;
+}
+.member a {
+  color: var(--primary-color);
+}
+.selectAll {
+  padding-block: 0.55rem;
+  font-weight: 600;
+}
+.recipeSelection {
+  margin: 1rem 0;
+}
+.recipeSelection > summary {
+  width: fit-content;
+  color: var(--primary-color);
+  cursor: pointer;
+}
+.rowPortion {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.yieldNote {
+  color: var(--warning);
+  font-size: 0.88rem;
+}
+
+.flagsShell {
+  margin-inline: auto;
+  width: 100%;
+  min-width: 0;
+  color: var(--default-text-color);
+}
+.flagsHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-block: 0 1rem;
+}
+.flagsHeader h1 {
+  font-size: clamp(1.45rem, 2.5vw, 2rem);
+  letter-spacing: -0.03em;
+  margin: 0;
+}
+.workbench {
+  display: grid;
+  grid-template-columns: minmax(16.5rem, 28%) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+.workbench > .list {
+  min-width: 0;
+  overflow-y: auto;
+  max-height: max(28rem, 76vh);
+  scrollbar-gutter: stable;
+}
+.workbench .filters {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.85rem;
+  background: var(--custom-white);
+}
+.workbench .search {
+  font-size: 0.85rem;
+  min-width: 0;
+}
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.pills button {
+  padding: 0.25rem 0.58rem;
+  border-radius: 6px;
+  border: 1px solid var(--default-border);
+  color: var(--text-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 0.8rem;
+}
+.pills button[aria-pressed="true"] {
+  background: rgba(var(--primary-rgb), 0.12);
+  border-color: var(--primary-color);
+  color: var(--primary-color);
+}
+.workbench .count,
+.detailMeta {
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+}
+.workbench .count {
+  text-transform: uppercase;
+  padding: 0.5rem 0.85rem;
+}
+.workbench .questionLink {
+  min-width: 0;
+  align-items: start;
+  padding: 0.7rem 0.85rem;
+  border-inline-start: 3px solid transparent;
+  font-size: 0.88rem;
+}
+.subjectHeading {
+  margin: 0;
+  padding: 0.8rem 0.85rem 0.25rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.workbench .subjectHeading ~ .questionLink {
+  padding-inline-start: 1.5rem;
+}
+.questionLink > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.questionLink small,
+.queueScope,
+.detailMeta {
+  display: block;
+  color: var(--text-muted);
+}
+.questionLink small {
+  margin-top: 0.15rem;
+}
+.queueScope {
+  max-width: 40%;
+  text-align: right;
+  font-size: 0.75rem;
+}
+.workbench .questionLink[aria-current="page"] {
+  background: rgba(var(--primary-rgb), 0.08);
+  border-inline-start-color: var(--primary-color);
+}
+.questionPanel {
+  min-width: 0;
+}
+.detailMeta {
+  padding: 0.55rem 0;
+}
+.queueBack {
+  display: none;
+}
+.questionPanel .detail,
+.questionPanel .questionList {
+  max-width: none;
+}
+.questionPanel .detailCard {
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+.questionPanel .yieldNote {
+  border-inline-start: 3px solid var(--warning);
+  padding: 0.6rem 0.8rem;
+  margin: 0;
+}
+.questionPanel .yieldNote a {
+  text-decoration: underline;
+}
+@media (max-width: 800px) {
+  .workbench {
+    display: block;
+  }
+  .workbench > .list {
+    max-height: none;
+  }
+  .workbench[data-show-detail="false"] .questionPanel,
+  .workbench[data-show-detail="true"] > .list {
+    display: none;
+  }
+  .queueBack {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--primary-color);
+  }
+  .questionPanel .reviewFooter > button {
+    width: 100%;
+    min-height: 44px;
+  }
+  .flagsHeader {
+    flex-wrap: wrap;
+  }
+  .workbench .questionLink {
+    min-height: 48px;
+  }
+}

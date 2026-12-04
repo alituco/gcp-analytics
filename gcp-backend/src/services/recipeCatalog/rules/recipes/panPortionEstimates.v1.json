@@ -1,0 +1,128 @@
+{
+  "version": "mooyah-shared-pan-portion-estimates-v1",
+  "provenance": {
+    "source": "User-authorized reuse of the Ops onion-string serving conversion across similar weight-based pan rows",
+    "acceptedAt": "2026-10-26",
+    "acceptedBy": "User instruction in conversation",
+    "operationsApproval": "Estimate; Operations review pending",
+    "scope": "Audited menu rows for diced onions, grilled onions, sauteed mushrooms and queso. Preserve exact Ops portions and existing lettuce/head and raw-potato interpretations. This is a recipe-label portion assumption, not a physical pan capacity or a measured cooking yield."
+  },
+  "reference": {
+    "sourceRuleId": "quesonario-53-onion-strings",
+    "quantity": "1",
+    "unit": "1/3 PAN",
+    "weightOz": "1",
+    "sourceRef": "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/quesonario-53-onion-strings",
+    "math": "(1/6) / (1/3) \u00d7 1 oz = 0.5 oz per listed 1/6 PAN unit"
+  },
+  "assumptions": [
+    "Reuse the fried-onion serving label ratio for the four listed weight-based preps; Ops has not confirmed this reuse.",
+    "Multiply the recipe quantity by 0.5 weight oz per listed 1/6 PAN unit. Preserve source quantities and unit labels.",
+    "Allocate the full listed prep ingredient cost by estimated portion weight divided by nominal main-ingredient input weight. Include seasoning proportionally.",
+    "No additional trim, cooking-loss, waste or unlisted-oil allowance.",
+    "Exact Ops confirmations take precedence. Fried onion strings retain their 19-portions-per-prep yield; lettuce retains its head-based portion; HOTEL PAN potato rows retain their own raw-potato conversions."
+  ],
+  "rules": [
+    {
+      "id": "shared-pan-2042-half-weight-oz-per-sixth-v1",
+      "prepId": "2042",
+      "parentIds": [
+        "1165",
+        "156",
+        "162",
+        "228",
+        "434",
+        "436",
+        "446",
+        "454",
+        "550",
+        "555",
+        "557",
+        "559",
+        "59",
+        "64"
+      ],
+      "sourceRecipeUnit": "1/6 PAN",
+      "weightOzPerRecipeUnit": "0.5",
+      "nominalBatchInputWeightOz": "32",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1080",
+          "quantity": "32",
+          "unit": "oz"
+        }
+      ],
+      "supersedesRuleIds": ["diced-onions-2042-two-fl-oz-addon-v1"]
+    },
+    {
+      "id": "shared-pan-2043-half-weight-oz-per-sixth-v1",
+      "prepId": "2043",
+      "parentIds": [
+        "153",
+        "173",
+        "230",
+        "432",
+        "450",
+        "462",
+        "66",
+        "720",
+        "847",
+        "868",
+        "871"
+      ],
+      "sourceRecipeUnit": "1/6 PAN",
+      "weightOzPerRecipeUnit": "0.5",
+      "nominalBatchInputWeightOz": "32",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1080",
+          "quantity": "32",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1104",
+          "quantity": "0.25",
+          "unit": "oz"
+        }
+      ],
+      "supersedesRuleIds": ["grilled-onions-2043-two-fl-oz-addon-v1"]
+    },
+    {
+      "id": "shared-pan-2047-half-weight-oz-per-sixth-v1",
+      "prepId": "2047",
+      "parentIds": ["1165", "183", "426", "489", "515", "53", "685", "690"],
+      "sourceRecipeUnit": "1/6 PAN",
+      "weightOzPerRecipeUnit": "0.5",
+      "nominalBatchInputWeightOz": "40",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1016",
+          "quantity": "40",
+          "unit": "oz"
+        }
+      ],
+      "supersedesRuleIds": ["queso-2047-one-weight-oz-per-unit-v1"]
+    },
+    {
+      "id": "shared-pan-2018-half-weight-oz-per-sixth-v1",
+      "prepId": "2018",
+      "parentIds": ["211", "420", "432", "51", "66", "971"],
+      "sourceRecipeUnit": "1/6 PAN",
+      "weightOzPerRecipeUnit": "0.5",
+      "nominalBatchInputWeightOz": "24",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1076",
+          "quantity": "24",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1104",
+          "quantity": "0.25",
+          "unit": "oz"
+        }
+      ],
+      "supersedesRuleIds": ["mushrooms-2018-two-fl-oz-addon-v1"]
+    }
+  ]
+}

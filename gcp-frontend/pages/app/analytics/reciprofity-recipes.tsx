@@ -1,20 +1,7 @@
-import { ReciprofityRecipeViewer } from "@/src/features/reciprofityRecipes";
-import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
+import BrandRecipeViewer from "@/src/features/recipeCatalog/BrandRecipeViewer";
 import type { AppPageComponent } from "@/src/lib/pages/createAuthenticatedPage";
 
-const RecipesPage: AppPageComponent = () => {
-  const { checking, user } = useRequireAnalyticsModule("reciprofity-recipes", {
-    brandOverride: "dunn_brothers",
-    requiredBrand: "dunn_brothers",
-    requiredCapability: "analytics.read",
-    unauthorizedRedirect: "/app/analytics",
-  });
-  if (checking) return null;
-  return (
-    <ReciprofityRecipeViewer
-      readOnly={Boolean(user?.access && !user.access.canManagePlatform)}
-    />
-  );
-};
-RecipesPage.layout = "ContentLayout";
-export default RecipesPage;
+const RecipeViewerPage: AppPageComponent = BrandRecipeViewer;
+RecipeViewerPage.layout = "ContentLayout";
+
+export default RecipeViewerPage;
