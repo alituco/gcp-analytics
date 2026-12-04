@@ -1,9 +1,10 @@
-"""Fetch daily sales for the reviewed Mooyah stores visible to the signed-in user."""
+"""Discover Mooyah restaurants in Plum POS Dashboard and fetch their daily sales."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -136,7 +137,10 @@ class MooyahClient:
         roster = data[str(POS_DASHBOARD)]
         if roster.get("custAppPK") != customer_app or roster.get("eoAppMainPK") != POS_DASHBOARD:
             raise ValueError("Unexpected franchise dashboard roster")
-        return {**selected, "saPK": POS_DASHBOARD, "scaPK": customer_app}, roster["sitesForCustApp"]
+        sites = roster["sitesForCustApp"]
+        if not isinstance(sites, list):
+            raise TypeError("Unexpected POS dashboard site list")
+        return {**selected, "saPK": POS_DASHBOARD, "scaPK": customer_app}, roster
 
 
 def report_date(value):
@@ -258,64 +262,273 @@ def fetch_store(client, store, context, days):
             rows.update(read_report(client, store, context, DASHBOARD, day, days - rows.keys()))
         except REPORT_ERRORS as exc:
             errors[day] = str(exc)
-    failures = [
-        {
-            "storeKey": store["store_key"],
-            "reason": f"{day}: {errors.get(day, 'missing or invalid daily sales')}",
+    return rows, {day: errors.get(day, "missing or invalid daily sales") for day in days - rows.keys()}
+
+
+NON_RESTAURANT = re.compile(r"\b(lab|laboratory|test|dummy|demo|training|sandbox)\b", re.IGNORECASE)
+
+
+def restaurant_site(row):
+    title = str(row.get("title") or row.get("textDescription") or "").strip()
+    code = str(row.get("id") or "").strip()
+    if (
+        str(row.get("isDummySite")).lower() in {"true", "1", "yes"}
+        or NON_RESTAURANT.search(title)
+        or NON_RESTAURANT.search(code)
+    ):
+        return None
+    title_keys = set(re.findall(r"#\s*0*(\d+)\b", title))
+    numeric = re.fullmatch(r"(?:new\s+)?(\d+)", code, re.IGNORECASE)
+    if len(title_keys) > 1 or not (title_keys or numeric):
+        raise ValueError(f"Cannot determine restaurant number from Plum code {code!r}, title {title!r}")
+    key = int(next(iter(title_keys)) if title_keys else numeric[1])
+    if key <= 0 or (code.isdecimal() and int(code) != key):
+        raise ValueError(f"Conflicting restaurant number in Plum code {code!r}, title {title!r}")
+    site_id, franchise_id = int(row["primaryKey"]), int(row["franchisePK"])
+    if site_id <= 0 or franchise_id <= 0:
+        raise ValueError("Invalid Plum site or franchise identity")
+    return {
+        "store_key": str(key),
+        "site_id": site_id,
+        "franchise_id": franchise_id,
+        "name": title or f"MOOYAH #{key}",
+        "store_code": code,
+        "address": str(row.get("addressLine1") or "").split(",")[0].strip().casefold(),
+        "city": str(row.get("city") or "").strip().casefold(),
+        "state": str(row.get("state") or "").strip().casefold(),
+        "zip": str(row.get("zipCode") or "").strip().split("-")[0],
+    }
+
+
+def matching_alias_locations(sites):
+    if len(sites) == 1:
+        return True
+    locations = {(s["city"], s["state"], s["zip"]) for s in sites}
+    if len(locations) != 1 or not all(next(iter(locations))):
+        return False
+    addresses = {s["address"] for s in sites}
+    if "" in addresses:
+        return False
+    if len(addresses) == 1:
+        return True
+    # Riverton's old dashboard site's address omits the street number and has
+    # a different compass prefix. Its two reviewed site IDs both explicitly
+    # name restaurant #362 in the same city and ZIP on Partridge Hill Lane.
+    return (
+        {(s["store_key"], s["site_id"]) for s in sites} == {("362", 522), ("362", 552)}
+        and next(iter(locations)) == ("riverton", "ut", "84096")
+        and all("partridge hill" in a for a in addresses)
+    )
+
+
+def reconcile_site_days(sites, sales_by_site, days):
+    site_ids = [s["site_id"] for s in sites]
+    key = sites[0]["store_key"]
+    failures, sales = [], []
+    if not matching_alias_locations(sites):
+        return [], [
+            {"storeKey": key, "reason": f"Conflicting restaurant locations for Plum sites {site_ids}"}
+        ]
+    for day in sorted(days):
+        rows = []
+        missing = []
+        for site_id in site_ids:
+            source_rows, source_errors = sales_by_site[site_id]
+            row = source_rows.get(day)
+            if row is None:
+                missing.append(f"site {site_id}: {source_errors.get(day, 'missing daily sales')}")
+            else:
+                rows.append(row)
+        if missing:
+            failures.append({"storeKey": key, "reason": f"{day}: " + ", ".join(missing)})
+            continue
+        active = [r for r in rows if r["status_code"] == "200"]
+        candidates = active or rows
+        totals = {(r["net_sales"], r["gross_sales"], r["tax"], r["trans_count"]) for r in candidates}
+        if len(totals) != 1:
+            failures.append(
+                {"storeKey": key, "reason": f"{day}: conflicting sales for Plum sites {site_ids}"}
+            )
+            continue
+        # Each alias was read for this day. Keep the active site (or one copy
+        # of identical totals). Distinct active totals never get summed.
+        sales.append(candidates[0])
+    return sales, failures
+
+
+def read_cross_listed_sites(client, users, listings, sales_by_site, days, conflicted_keys):
+    # An owner may also list the site. Read only dates still missing after
+    # owner requests, re-entering each listing franchise before reporting.
+    for group, sites in listings.items():
+        pending = {
+            pk: site
+            for pk, site in sites.items()
+            if site["store_key"] not in conflicted_keys and days - sales_by_site[pk][0].keys()
         }
-        for day in sorted(days - rows.keys())
-    ]
-    return list(rows.values()), failures
+        if not pending:
+            continue
+        try:
+            context, roster = client.dashboard_roster(group, users[group])
+            authorized = {}
+            for row in roster["sitesForCustApp"]:
+                if isinstance(row, dict) and row.get("primaryKey") in pending:
+                    site = restaurant_site(row)
+                    if site is not None:
+                        authorized[site["site_id"]] = site
+        except REPORT_ERRORS as exc:
+            authorized = {}
+            error = f"Cannot recheck dashboard roster for franchise {group}: {exc}"
+        else:
+            error = f"Site membership no longer confirmed in franchise {group} dashboard"
+        for pk, site in pending.items():
+            source_rows, source_errors = sales_by_site[pk]
+            remaining = days - source_rows.keys()
+            if authorized.get(pk) != site:
+                source_errors.update({day: error for day in remaining})
+                continue
+            rows, missing = fetch_store(client, site, context, remaining)
+            source_rows.update(rows)
+            source_errors.update(missing)
 
 
 def scrape(client, stores, end, lookback):
     start = end - timedelta(days=lookback - 1)
     days = {start + timedelta(days=n) for n in range(lookback)}
-    groups = defaultdict(list)
-    for store in stores:
-        groups[store["franchise_id"]].append(store)
+    requested = defaultdict(list)
+    for store in stores or []:
+        requested[store["franchise_id"]].append(store)
     identity = client.identity(client.selected)
     users = {
         u["eoFranchisePK"]: u["primaryKey"]
         for u in identity["eoFranchiseUserArray"]
         if u.get("isActive")
     }
+    if stores is None:
+        groups = set(users) | {g["primaryKey"] for g in identity.get("eoFranchiseGrpArray", [])}
+    else:
+        groups = set(requested)
+    sites_by_key = defaultdict(dict)
+    site_keys = {}
+    conflicted_keys = set()
+    cross_listed = defaultdict(dict)
+    sales_by_site = {}
     results, failures = [], []
-    for group, members in groups.items():
+    for group in sorted(groups):
         try:
             if group not in users:
-                raise ValueError("Franchise unavailable to this login")
-            context, roster = client.dashboard_roster(group, users[group])
-        except REPORT_ERRORS as exc:
-            failures.extend({"storeKey": s["store_key"], "reason": str(exc)} for s in members)
-            continue
-        for store in members:
-            allowed = [
-                r
-                for r in roster
-                if r.get("primaryKey") == store["site_id"]
-                and str(r.get("id")) == store["store_code"]
-                and r.get("franchisePK") == group
-                and not r.get("isDummySite")
-            ]
-            if len(allowed) != 1:
+                raise ValueError("No active franchise user in the signed-in account")
+            context, report_roster = client.dashboard_roster(group, users[group])
+            roster = report_roster["sitesForCustApp"]
+            if int(report_roster.get("noOfSites") or 0) > len(roster):
                 failures.append(
                     {
-                        "storeKey": store["store_key"],
-                        "reason": "Store identity absent from franchise POS dashboard",
+                        "storeKey": f"franchise:{group}",
+                        "reason": "Plum reported more dashboard sites than it returned",
+                    }
+                )
+        except REPORT_ERRORS as exc:
+            keys = (
+                [s["store_key"] for s in requested[group]]
+                if stores is not None
+                else [f"franchise:{group}"]
+            )
+            failures.extend(
+                {"storeKey": key, "reason": f"Cannot read POS Dashboard roster: {exc}"} for key in keys
+            )
+            continue
+        scoped = {s["site_id"]: s for s in requested[group]}
+        found = set()
+        for row in roster:
+            site_id = row.get("primaryKey") if isinstance(row, dict) else None
+            if stores is not None and site_id not in scoped:
+                continue
+            try:
+                site = restaurant_site(row)
+            except (KeyError, ValueError, TypeError, AttributeError) as exc:
+                failures.append({"storeKey": f"site:{site_id or 'unknown'}", "reason": str(exc)})
+                continue
+            if site is None:
+                continue
+            key, site_id = site["store_key"], site["site_id"]
+            if stores is not None:
+                expected = scoped[site_id]
+                if (expected["store_key"], expected["store_code"], group) != (
+                    key,
+                    site["store_code"],
+                    site["franchise_id"],
+                ):
+                    continue
+                found.add(site_id)
+            if site_id in site_keys and site_keys[site_id] != key:
+                conflicted_keys.update((site_keys[site_id], key))
+                failures.append(
+                    {
+                        "storeKey": f"site:{site_id}",
+                        "reason": f"Conflicting Plum store numbers {site_keys[site_id]} and {key}",
                     }
                 )
                 continue
-            rows, missing = fetch_store(client, store, context, days)
-            results.extend(rows)
-            failures.extend(missing)
+            site_keys[site_id] = key
+            previously_seen = sites_by_key[key].get(site_id)
+            if previously_seen and previously_seen["franchise_id"] != site["franchise_id"]:
+                conflicted_keys.add(key)
+                failures.append(
+                    {
+                        "storeKey": f"site:{site_id}",
+                        "reason": "Conflicting owning franchise IDs on the POS dashboard roster",
+                    }
+                )
+                continue
+            sites_by_key[key][site_id] = site
+            source_rows, source_errors = sales_by_site.setdefault(site_id, ({}, {}))
+            remaining = days - source_rows.keys()
+            if site["franchise_id"] != group:
+                cross_listed[group][site_id] = site
+                continue
+            if remaining:
+                rows, missing = fetch_store(client, site, context, remaining)
+                source_rows.update(rows)
+                source_errors.update(missing)
+        for site_id in scoped.keys() - found:
+            failures.append(
+                {
+                    "storeKey": scoped[site_id]["store_key"],
+                    "reason": "Store identity absent from franchise POS dashboard",
+                }
+            )
+
+    read_cross_listed_sites(client, users, cross_listed, sales_by_site, days, conflicted_keys)
+
+    discovered = []
+    for key, by_site in sorted(sites_by_key.items(), key=lambda item: int(item[0])):
+        if key in conflicted_keys:
+            failures.append({"storeKey": key, "reason": "Ambiguous Plum restaurant number"})
+            continue
+        sites = [by_site[site_id] for site_id in sorted(by_site)]
+        discovered.append(
+            {
+                "storeKey": key,
+                "storeName": sites[0]["name"],
+                "siteIds": sorted(by_site),
+                "franchiseIds": sorted({s["franchise_id"] for s in sites}),
+            }
+        )
+        rows, missing = reconcile_site_days(sites, sales_by_site, days)
+        results.extend(rows)
+        failures.extend(missing)
+    expected = (
+        [s["storeKey"] for s in discovered] if stores is None else [s["store_key"] for s in stores]
+    )
+    if stores is None and not expected:
+        failures.append({"storeKey": "roster", "reason": "No authorized Mooyah restaurants discovered"})
     return {
         "busiDate": end.strftime("%m/%d/%Y"),
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "reportType": "mooyah_daily_sales",
         "windowStart": start.isoformat(),
         "windowEnd": end.isoformat(),
-        "expectedStoreKeys": [s["store_key"] for s in stores],
+        "expectedStoreKeys": expected,
+        "discoveredStores": discovered,
         "stores": results,
         "failedStores": failures,
     }
@@ -323,17 +536,23 @@ def scrape(client, stores, end, lookback):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("mapping", "cookies", "headers", "output"):
+    for name in ("cookies", "headers", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--end", type=date.fromisoformat, required=True)
     parser.add_argument("--lookback", type=int, choices=range(1, 36), required=True)
-    parser.add_argument("--stores", nargs="+", type=int, required=True)
+    parser.add_argument("--mapping", type=Path)
+    scope = parser.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--stores", nargs="+", type=int)
+    scope.add_argument("--all-stores", action="store_true")
     args = parser.parse_args()
-    stores = json.loads(args.mapping.read_text())
-    requested = set(args.stores)
-    stores = [s for s in stores if int(s["store_key"]) in requested]
-    if {int(s["store_key"]) for s in stores} != requested:
-        raise ValueError("Unknown Mooyah store requested")
+    stores = None
+    if args.stores:
+        if not args.mapping:
+            parser.error("--mapping is required with --stores")
+        requested = set(args.stores)
+        stores = [s for s in json.loads(args.mapping.read_text()) if int(s["store_key"]) in requested]
+        if {int(s["store_key"]) for s in stores} != requested:
+            raise ValueError("Unknown Mooyah store requested")
     try:
         client = MooyahClient(json.loads(args.headers.read_text()), json.loads(args.cookies.read_text()))
         try:

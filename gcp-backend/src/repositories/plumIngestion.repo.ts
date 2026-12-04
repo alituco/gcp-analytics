@@ -731,6 +731,38 @@ export async function listEnabledPlumIngestionStores(
   return rows;
 }
 
+/** Resolve this run's live MOOYAH discoveries without changing existing store metadata. */
+export async function resolveDiscoveredMooyahStores(
+  runId: number,
+  discovered: Array<{ storeKey: string; storeName: string }>,
+): Promise<DbPlumIngestionStoreConfig[]> {
+  const keys = discovered.map((store) => store.storeKey);
+  const names = discovered.map((store) => store.storeName);
+  await pool.query(
+    `INSERT INTO public.stores (brand_key, store_key, display_name, owner_franchisee_id, is_active, comp)
+     SELECT 'mooyah', candidate.store_key, candidate.name, owner.id, false, false
+     FROM unnest($1::text[], $2::text[]) AS candidate(store_key, name)
+     JOIN public.franchisees owner ON owner.name = 'Mooyah / Ownership Unconfirmed'
+     WHERE EXISTS (
+       SELECT 1 FROM public.plum_ingestion_runs
+       WHERE id = $3 AND brand_key = 'mooyah' AND status = 'running' AND finished_at IS NULL FOR SHARE
+     ) AND NOT EXISTS (
+       SELECT 1 FROM public.stores existing WHERE existing.brand_key = 'mooyah'
+         AND ltrim(existing.store_key, '0') = candidate.store_key
+     )
+     ON CONFLICT (brand_key, store_key) DO NOTHING`,
+    [keys, names, runId],
+  );
+  // A separate statement sees concurrent store inserts at READ COMMITTED.
+  const { rows } = await pool.query<DbPlumIngestionStoreConfig>(
+    `SELECT id AS store_id, ltrim(store_key, '0') AS store_key, display_name AS store_name
+     FROM public.stores WHERE brand_key = 'mooyah'
+       AND ltrim(store_key, '0') = ANY($1::text[])`,
+    [keys],
+  );
+  return rows;
+}
+
 export async function upsertPlumIngestionConfig(input: {
   brandKey: string;
   enabled: boolean;

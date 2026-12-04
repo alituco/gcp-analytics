@@ -3,7 +3,6 @@ import {
   failTimedOutPlumInvoiceIngestionRuns,
   getPlumIngestionConfig,
   listPlumLaborIngestionSummaries,
-  listEnabledPlumIngestionStores,
   listPlumIngestionSalesAnomalies,
   listPlumInvoiceIngestionRuns,
   listPlumIngestionRuns,
@@ -558,14 +557,7 @@ export async function queuePlumManualIngestion(input: {
   let alertRecipients: string[] | undefined;
   if (input.brandKey !== RUSTY_BRAND_KEY) {
     const config = await getPlumIngestionConfig(input.brandKey);
-    if (input.brandKey === "mooyah") {
-      const stores = await listEnabledPlumIngestionStores("mooyah");
-      if (stores.length === 0) {
-        throw new RustyPlumIngestionValidationError(
-          "Enable a verified MOOYAH store in the Plum ingestion roster before running manual sales ingestion",
-        );
-      }
-    } else if (!config?.enabled) {
+    if (input.brandKey === DUNN_BRAND_KEY && !config?.enabled) {
       throw new RustyPlumIngestionValidationError(
         `${chainedPlumBrands[input.brandKey].label} ingestion is currently disabled`,
       );

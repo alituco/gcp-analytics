@@ -2,6 +2,8 @@ import {
   type DbPlumIngestionRunFailedRow,
   type DbPlumIngestionRunUpsertedRow,
   listEnabledPlumIngestionStores,
+  resolveDiscoveredMooyahStores,
+  type DbPlumIngestionStoreConfig,
   markPlumIngestionRunRunning,
   updatePlumIngestionRunProgress,
   upsertPlumDailyStoreSales,
@@ -10,6 +12,8 @@ import {
   runDunnPlumDailySalesReport,
   runMooyahPlumDailySalesReport,
   type PlumStoreNetSales,
+  type PlumSessionPayload,
+  type PlumReportOptions,
 } from "./rustyPlumProxy.service";
 
 const MIN_BUSINESS_DATE = "2025-01-01";
@@ -131,61 +135,95 @@ export async function ingestPlumSalesWindow(input: {
   const { brandKey, runId, targetBusiDate, windowDates, dryRun } = input;
   const { failures, counts, upsertedRows } = input.audit;
   const windowStart = windowDates[0] ?? targetBusiDate;
-  const report =
-    brandKey === "mooyah"
-      ? runMooyahPlumDailySalesReport
-      : runDunnPlumDailySalesReport;
-  const expectedStores = await listEnabledPlumIngestionStores(brandKey);
-  if (expectedStores.length === 0) {
-    throw new Error(`${brandKey} Plum ingestion store checklist is empty`);
-  }
-
-  if (
-    brandKey === "mooyah" &&
-    expectedStores.some(
-      (store) =>
-        !/^\d+$/.test(store.store_key) ||
-        !Number.isSafeInteger(Number(store.store_key)) ||
-        Number(store.store_key) <= 0,
-    )
-  ) {
-    throw new Error(
-      "MOOYAH Plum ingestion roster contains an invalid restaurant number",
+  const options: PlumReportOptions = {
+    lookbackDays: windowDates.length,
+    queuePriority: dryRun ? "dry_run" : "production",
+  };
+  let payload: PlumSessionPayload;
+  let expectedStores: DbPlumIngestionStoreConfig[];
+  let expectedStoreKeys: string[];
+  let expectedStoreNumbers: number[];
+  const allowedMooyahSites = new Map<string, Set<string>>();
+  if (brandKey === "mooyah") {
+    payload = await runMooyahPlumDailySalesReport(
+      targetBusiDate,
+      undefined,
+      options,
     );
+    if (
+      payload.reportType !== "mooyah_daily_sales" ||
+      payload.stores.some((row) => row.org !== "mooyah")
+    ) {
+      throw new Error(
+        "MOOYAH sales response did not match the requested brand and report",
+      );
+    }
+    const discovered = payload.discoveredStores ?? [];
+    expectedStoreKeys = discovered.map((store) => store.storeKey);
+    expectedStoreNumbers = expectedStoreKeys.map(Number);
+    for (const failed of payload.failedStores ?? []) {
+      addFailure(failures, failed.storeKey, failed.reason);
+    }
+    if (!expectedStoreKeys.length)
+      throw new Error("MOOYAH live discovery returned no restaurants");
+    const reportedKeys = new Set(payload.expectedStoreKeys ?? []);
+    if (
+      reportedKeys.size !== expectedStoreKeys.length ||
+      expectedStoreKeys.some((key) => !reportedKeys.has(key))
+    ) {
+      throw new Error(
+        "MOOYAH report coverage does not match its live restaurant roster",
+      );
+    }
+    counts.rowsAttempted = discovered.length * windowDates.length;
+    await updatePlumIngestionRunProgress(runId, counts, true);
+    const resolved = await resolveDiscoveredMooyahStores(runId, discovered);
+    const resolvedByKey = new Map<string, DbPlumIngestionStoreConfig[]>();
+    for (const store of resolved) {
+      const matches = resolvedByKey.get(store.store_key) ?? [];
+      matches.push(store);
+      resolvedByKey.set(store.store_key, matches);
+    }
+    expectedStores = [];
+    for (const store of discovered) {
+      allowedMooyahSites.set(store.storeKey, new Set(store.siteIds));
+      const matches = resolvedByKey.get(store.storeKey);
+      if (matches?.length === 1) expectedStores.push(matches[0]);
+      else
+        addFailure(
+          failures,
+          store.storeKey,
+          matches?.length
+            ? "ambiguous_canonical_store"
+            : "unresolved_canonical_store",
+        );
+    }
+  } else {
+    expectedStores = await listEnabledPlumIngestionStores(brandKey);
+    if (!expectedStores.length)
+      throw new Error("Dunn Plum ingestion store checklist is empty");
+    expectedStoreKeys = [
+      ...new Set(
+        expectedStores.map((store) => normalizeStoreKey(store.store_key)),
+      ),
+    ];
+    counts.rowsAttempted = expectedStores.length * windowDates.length;
+    await markPlumIngestionRunRunning(runId);
+    await updatePlumIngestionRunProgress(runId, counts);
+    expectedStoreNumbers = expectedStoreKeys
+      .map((key) => Number.parseInt(key, 10))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    payload = await runDunnPlumDailySalesReport(
+      targetBusiDate,
+      expectedStoreNumbers,
+      options,
+    );
+    for (const failed of payload.failedStores ?? [])
+      addFailure(failures, normalizeStoreKey(failed.storeKey), failed.reason);
   }
   const expectedByKey = new Map(
     expectedStores.map((store) => [normalizeStoreKey(store.store_key), store]),
   );
-  if (brandKey === "mooyah" && expectedByKey.size !== expectedStores.length) {
-    throw new Error(
-      "MOOYAH Plum ingestion roster contains duplicate restaurant numbers",
-    );
-  }
-  const expectedStoreKeys = [...expectedByKey.keys()];
-  const expectedStoreNumbers = expectedStoreKeys
-    .map((value) => Number.parseInt(value, 10))
-    .filter((value) => Number.isFinite(value) && value > 0);
-
-  counts.rowsAttempted = expectedStores.length * windowDates.length;
-  if (brandKey === "dunn_brothers") await markPlumIngestionRunRunning(runId);
-  await updatePlumIngestionRunProgress(runId, counts, brandKey === "mooyah");
-  console.log(
-    `[plum-ingestion/${brandKey}] run=${runId} target=${targetBusiDate} window=${windowStart}..${targetBusiDate} stores=${expectedStores.length}`,
-  );
-
-  const payload = await report(targetBusiDate, expectedStoreNumbers, {
-    lookbackDays: windowDates.length,
-    queuePriority: dryRun ? "dry_run" : "production",
-  });
-  if (
-    brandKey === "mooyah" &&
-    (payload.reportType !== "mooyah_daily_sales" ||
-      payload.stores.some((row) => row.org !== "mooyah"))
-  ) {
-    throw new Error(
-      "MOOYAH sales response did not match the requested brand and report",
-    );
-  }
   const scrapedAt =
     brandKey === "mooyah" ? new Date(payload.generatedAt) : new Date();
   if (!Number.isFinite(scrapedAt.getTime()))
@@ -193,16 +231,34 @@ export async function ingestPlumSalesWindow(input: {
   const allowedDates = new Set(windowDates);
   const rowsByStoreDate = new Map<string, PlumSalesRow>();
 
-  for (const failed of payload.failedStores ?? []) {
-    addFailure(failures, normalizeStoreKey(failed.storeKey), failed.reason);
-  }
-
+  const seenMooyahDays = new Set<string>();
   for (const store of payload.stores) {
-    const storeKey = normalizeStoreKey(store.store_id);
+    const storeKey =
+      brandKey === "mooyah"
+        ? store.store_id.replace(/^0+(?=\d)/, "")
+        : normalizeStoreKey(store.store_id);
     const businessDate = String(store.busiDate ?? "").slice(0, 10);
-    if (!storeKey || !expectedByKey.has(storeKey)) continue;
+    if (brandKey === "mooyah") {
+      const key = `${storeKey}|${businessDate}`;
+      if (seenMooyahDays.has(key)) {
+        rowsByStoreDate.delete(key);
+        addFailure(failures, storeKey, `${businessDate}:duplicate_sales_row`);
+        continue;
+      }
+      seenMooyahDays.add(key);
+      if (
+        !allowedMooyahSites.get(storeKey)?.has(store.ssPK) ||
+        !allowedDates.has(businessDate)
+      ) {
+        addFailure(
+          failures,
+          storeKey,
+          `${businessDate}:unexpected_store_site_or_date`,
+        );
+        continue;
+      }
+    }
     if (!allowedDates.has(businessDate)) continue;
-
     const expectedStore = expectedByKey.get(storeKey);
     if (!expectedStore) continue;
     const statusCode = String(store.status_code ?? "").trim();

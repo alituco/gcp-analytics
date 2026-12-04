@@ -51,6 +51,12 @@ export type PlumHourlyStoreLabor = {
   raw_plum_dsr?: string;
 };
 
+export type MooyahDiscoveredStore = {
+  storeKey: string;
+  storeName: string;
+  siteIds: string[];
+};
+
 export type PlumSessionPayload = {
   busiDate: string;
   stores: PlumStoreNetSales[];
@@ -72,6 +78,7 @@ export type PlumSessionPayload = {
   windowStart?: string;
   windowEnd?: string;
   expectedStoreKeys?: string[];
+  discoveredStores?: MooyahDiscoveredStore[];
   failedStores?: Array<{
     storeKey: string;
     reason: string;
@@ -326,6 +333,39 @@ function parseStringRecord(value: unknown): Record<string, string> | undefined {
   return out;
 }
 
+function parseMooyahDiscoveredStores(value: unknown): MooyahDiscoveredStore[] {
+  if (!Array.isArray(value))
+    throw new PlumProxyError("missing MOOYAH live store discovery");
+  const keys = new Set<string>();
+  const sites = new Set<string>();
+  return value.map((entry) => {
+    const key = String(entry?.storeKey ?? "");
+    const name = String(entry?.storeName ?? "").trim();
+    if (
+      !/^[1-9]\d*$/.test(key) ||
+      !Number.isSafeInteger(Number(key)) ||
+      !name ||
+      keys.has(key) ||
+      !Array.isArray(entry.siteIds) ||
+      !entry.siteIds.length
+    ) {
+      throw new PlumProxyError(
+        "invalid or duplicate MOOYAH live restaurant identity",
+      );
+    }
+    keys.add(key);
+    const siteIds: string[] = entry.siteIds.map((id: unknown) => String(id));
+    for (const site of siteIds) {
+      if (!/^[1-9]\d*$/.test(site) || sites.has(site))
+        throw new PlumProxyError(
+          "invalid or duplicate MOOYAH live site identity",
+        );
+      sites.add(site);
+    }
+    return { storeKey: key, storeName: name, siteIds };
+  });
+}
+
 function parsePayload(payload: unknown): PlumSessionPayload {
   const body = payload as Record<string, unknown>;
   const failedStores = Array.isArray(body.failedStores)
@@ -361,6 +401,10 @@ function parsePayload(payload: unknown): PlumSessionPayload {
     windowStart:
       typeof body.windowStart === "string" ? body.windowStart : undefined,
     windowEnd: typeof body.windowEnd === "string" ? body.windowEnd : undefined,
+    discoveredStores:
+      body.reportType === "mooyah_daily_sales"
+        ? parseMooyahDiscoveredStores(body.discoveredStores)
+        : undefined,
     expectedStoreKeys: Array.isArray(body.expectedStoreKeys)
       ? body.expectedStoreKeys.map((value) => String(value))
       : undefined,
@@ -437,6 +481,8 @@ async function requestPlumReport(
       let response: Response;
       try {
         const body: Record<string, unknown> = { busi_date: busiDate };
+        if (endpointPath === "/mooyah_plum_daily_sales_report" && !storeIds)
+          body.all_stores = true;
         if (storeIds && storeIds.length > 0) {
           body.store_ids = storeIds;
         }

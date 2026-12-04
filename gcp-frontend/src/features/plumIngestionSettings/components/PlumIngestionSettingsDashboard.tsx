@@ -401,7 +401,8 @@ function BrandIngestionSettings({
 
       {brandKey === "mooyah" ? (
         <Alert variant="secondary" className="mb-3">
-          MOOYAH sales runs follow Dunn Brothers in the shared Plum schedule.
+          Each run collects sales for every restaurant in the MOOYAH Plum POS
+          Dashboard.
         </Alert>
       ) : null}
 

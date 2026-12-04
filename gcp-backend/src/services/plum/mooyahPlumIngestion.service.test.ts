@@ -21,6 +21,7 @@ function mockRun(
   t: TestContext,
   stores: Partial<typeof salesRow>[],
   storeKeys: string[],
+  failedStores: Array<{ storeKey: string; reason: string }> = [],
 ) {
   // Terminal failure and partial results normally alert operations. Keep this test offline.
   const previous = process.env.SES_SMTP_USERNAME;
@@ -37,11 +38,28 @@ function mockRun(
       path: new URL(url).pathname,
       body: JSON.parse(String(init.body)),
     });
-    return Response.json({ reportType: "mooyah_daily_sales", stores });
+    return Response.json({
+      reportType: "mooyah_daily_sales",
+      stores,
+      failedStores,
+      expectedStoreKeys: storeKeys,
+      discoveredStores: storeKeys.map((storeKey, i) => ({
+        storeKey,
+        storeName: "Restaurant " + storeKey,
+        siteIds: [402 + i],
+        franchiseIds: [2 + i],
+      })),
+    });
   });
   t.mock.method(pool, "query", async (sql: string, values: unknown[]) => {
-    if (sql.includes("FROM public.plum_ingestion_store_configs")) {
-      assert.deepEqual(values, ["mooyah"]);
+    if (sql.includes("INSERT INTO public.stores")) {
+      assert.deepEqual(values[0], storeKeys);
+      assert.match(sql, /Mooyah \/ Ownership Unconfirmed/);
+      assert.match(sql, /ON CONFLICT \(brand_key, store_key\) DO NOTHING/);
+      assert.match(sql, /owner.id, false, false/);
+      return { rowCount: 0, rows: [] };
+    }
+    if (sql.includes("FROM public.stores WHERE brand_key = 'mooyah'")) {
       return {
         rows: storeKeys.map((store_key, index) => ({
           store_key,
@@ -99,7 +117,7 @@ test("MOOYAH manual-length sales window calls one sales endpoint and stores an a
   assert.deepEqual(requests, [
     {
       path: "/mooyah_plum_daily_sales_report",
-      body: { busi_date: businessDate, store_ids: [356], lookback_days: 1 },
+      body: { busi_date: businessDate, all_stores: true, lookback_days: 1 },
     },
   ]);
   assert.deepEqual(inserts[0].slice(0, 7), [
@@ -120,8 +138,8 @@ test("source errors stay visible without zeroing missing and negative totals or 
     t,
     [
       salesRow,
-      { ...salesRow, store_id: "0353", tax: undefined },
-      { ...salesRow, store_id: "0355", net_sales: "-4.00" },
+      { ...salesRow, store_id: "0353", ssPK: "403", tax: undefined },
+      { ...salesRow, store_id: "0355", ssPK: "404", net_sales: "-4.00" },
     ],
     ["356", "353", "355", "357"],
   );
@@ -153,6 +171,43 @@ test("source errors stay visible without zeroing missing and negative totals or 
   );
 });
 
+test("all-sites run retains franchise discovery failures and withholds duplicate or mismatched site-days", async (t) => {
+  const storeKeys = ["356", "220", "901"];
+  const { inserts, updates } = mockRun(
+    t,
+    [
+      salesRow,
+      { ...salesRow, store_id: "220", ssPK: "403" },
+      { ...salesRow, store_id: "220", ssPK: "403" },
+      { ...salesRow, store_id: "901", ssPK: "500" },
+    ],
+    storeKeys,
+    [{ storeKey: "franchise:92", reason: "franchise_roster_unavailable" }],
+  );
+  await executeMooyahPlumIngestion(5, businessDate, { lookbackDays: 1 });
+  assert.equal(inserts.length, 1);
+  const terminal = updates.at(-1)!;
+  assert.match(terminal.sql, /'partial'/);
+  assert.deepEqual(terminal.values.slice(2, 5), [3, 1, 2]);
+  const errors = JSON.parse(String(terminal.values[6])) as Array<{
+    storeKey: string;
+    reason: string;
+  }>;
+  assert.ok(errors.some((e) => e.storeKey === "franchise:92"));
+  assert.ok(
+    errors.some(
+      (e) => e.storeKey === "220" && e.reason.includes("duplicate_sales_row"),
+    ),
+  );
+  assert.ok(
+    errors.some(
+      (e) =>
+        e.storeKey === "901" &&
+        e.reason.includes("unexpected_store_site_or_date"),
+    ),
+  );
+});
+
 test("rejects a stale brand session and records a failed sales run without writes", async (t) => {
   const { inserts, updates } = mockRun(
     t,
@@ -167,7 +222,7 @@ test("rejects a stale brand session and records a failed sales run without write
   const update = updates.at(-1)!;
   assert.match(update.sql, /'failed'/);
   assert.match(String(update.values[1]), /did not match the requested brand/);
-  assert.deepEqual(update.values.slice(2, 5), [2, 0, 2]);
+  assert.deepEqual(update.values.slice(2, 5), [0, 0, 0]);
 });
 
 test("scheduler awaits Dunn before MOOYAH and honors the independent dry-run switch", async (t) => {
@@ -248,11 +303,11 @@ test("scheduler awaits Dunn before MOOYAH and honors the independent dry-run swi
   ]);
 });
 
-test("manual MOOYAH sales uses the verified roster while both schedules are off", async (t) => {
+test("manual MOOYAH sales starts live discovery without a seeded config or enabled-store checklist", async (t) => {
   const { queuePlumManualIngestion } =
     await import("../rusty/rustyPlumIngestion.service");
   const { chainedPlumBrands } = await import("./chainedPlumIngestion");
-  let enabledStores = 1;
+  let configSeeded = false;
   const runCalls: number[] = [];
   t.mock.method(
     chainedPlumBrands.mooyah,
@@ -276,13 +331,9 @@ test("manual MOOYAH sales uses the verified roster while both schedules are off"
       };
     if (sql.includes("FROM plum_ingestion_configs"))
       return {
-        rows: [
-          { enabled: false, dry_run_enabled: false, alert_recipients: [] },
-        ],
-      };
-    if (sql.includes("FROM public.plum_ingestion_store_configs"))
-      return {
-        rows: enabledStores ? [{ store_key: "356", store_id: 10 }] : [],
+        rows: configSeeded
+          ? [{ enabled: false, dry_run_enabled: false, alert_recipients: [] }]
+          : [],
       };
     assert.match(sql, /INSERT INTO plum_ingestion_runs/);
     assert.deepEqual(values, ["mooyah", "manual", businessDate, 42]);
@@ -294,12 +345,9 @@ test("manual MOOYAH sales uses the verified roster while both schedules are off"
     requestedByUserId: 42,
   } as const;
   assert.equal((await queuePlumManualIngestion(request)).id, 9);
-  enabledStores = 0;
-  await assert.rejects(
-    queuePlumManualIngestion(request),
-    /Enable a verified MOOYAH store/,
-  );
-  assert.deepEqual(runCalls, [9]);
+  configSeeded = true;
+  assert.equal((await queuePlumManualIngestion(request)).id, 9);
+  assert.deepEqual(runCalls, [9, 9]);
 });
 
 test("a replay of a finished or already running MOOYAH run stops before the host and fact tables", async (t) => {

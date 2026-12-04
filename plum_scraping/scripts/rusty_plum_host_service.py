@@ -152,7 +152,6 @@ DEPENDENCY_FILES: Dict[str, Path] = {
     "rustySalesScript": SALES_SCRIPT,
     "rustyLaborScript": LABOR_SCRIPT,
     "mooyahSalesScript": MOOYAH_SALES_SCRIPT,
-    "mooyahStoreMapping": MOOYAH_MAPPING_FILE,
     "dunnSalesScript": DUNN_SALES_SCRIPT,
     "dunnLaborScript": DUNN_LABOR_SCRIPT,
     "toastMetricsScript": TOAST_METRICS_SCRIPT,
@@ -181,7 +180,7 @@ ENDPOINT_DEPENDENCIES: Dict[str, tuple[str, ...]] = {
         "toastDownloadsWritable",
         "toastDriverCacheWritable",
     ),
-    "/mooyah_plum_daily_sales_report": ("sessionHelper", "mooyahSalesScript", "mooyahStoreMapping"),
+    "/mooyah_plum_daily_sales_report": ("sessionHelper", "mooyahSalesScript"),
     "/dunn_plum_daily_sales_report": (
         "sessionHelper",
         "dunnSalesScript",
@@ -687,7 +686,8 @@ def _run_daily_flash_fetch(
 
 
 def _run_mooyah_daily_sales_fetch(
-    busi_date: str, store_ids: list[int], lookback_days: int, force_refresh: bool = False,
+    busi_date: str, store_ids: list[int] | None, lookback_days: int, force_refresh: bool = False,
+    *, all_stores: bool = False,
 ) -> Dict[str, Any]:
     end = datetime.strptime(busi_date, "%m/%d/%Y").date()
     cookies = MOOYAH_SESSION_DIR / "cookies.json"
@@ -696,11 +696,14 @@ def _run_mooyah_daily_sales_fetch(
     with tempfile.TemporaryDirectory(prefix="mooyah-plum-") as tmp:
         output = Path(tmp) / "report.json"
         cmd = [sys.executable, str(MOOYAH_SALES_SCRIPT), "--end", end.isoformat(),
-               "--lookback", str(lookback_days), "--mapping", str(MOOYAH_MAPPING_FILE),
+               "--lookback", str(lookback_days),
                "--cookies", str(cookies), "--headers", str(headers), "--output", str(output)]
-        if not store_ids:
-            raise ValueError("A nonempty Mooyah store selection is required")
-        cmd.extend(["--stores", *(str(k) for k in store_ids)])
+        if all_stores and store_ids is None:
+            cmd.append("--all-stores")
+        elif store_ids and not all_stores:
+            cmd.extend(["--mapping", str(MOOYAH_MAPPING_FILE), "--stores", *(str(k) for k in store_ids)])
+        else:
+            raise ValueError("Select all_stores or a nonempty list of Mooyah store IDs")
         while True:
             if refresh:
                 _run_session_helper(org="mooyah", cookies_file=cookies, headers_file=headers)
@@ -1176,15 +1179,23 @@ class Handler(BaseHTTPRequestHandler):
                 raw_store_ids = body.get("store_ids")
                 if self.path == "/mooyah_plum_daily_sales_report":
                     datetime.strptime(busi_date, "%m/%d/%Y")
-                    parts = raw_store_ids.split(",") if isinstance(raw_store_ids, str) else raw_store_ids
-                    if not isinstance(parts, list) or not parts:
-                        raise ValueError("A nonempty Mooyah store selection is required")
-                    if not all(str(v).strip().isascii() and str(v).strip().isdigit() for v in parts):
-                        raise ValueError("Mooyah store_ids must be numeric store keys")
-                    store_ids = sorted({int(v) for v in parts})
-                    known = {int(s["store_key"]) for s in _load_json(MOOYAH_MAPPING_FILE)}
-                    if not set(store_ids) <= known:
-                        raise ValueError("Unknown Mooyah store requested")
+                    all_stores = body.get("all_stores", False)
+                    if not isinstance(all_stores, bool) or (all_stores and "store_ids" in body):
+                        raise ValueError("Select all_stores or a nonempty list of Mooyah store IDs")
+                    store_ids = None
+                    if not all_stores:
+                        parts = raw_store_ids.split(",") if isinstance(raw_store_ids, str) else raw_store_ids
+                        if not isinstance(parts, list) or not parts:
+                            raise ValueError("A nonempty Mooyah store selection is required")
+                        if not all(str(v).strip().isascii() and str(v).strip().isdigit() for v in parts):
+                            raise ValueError("Mooyah store_ids must be numeric store keys")
+                        store_ids = sorted({int(v) for v in parts})
+                        if not MOOYAH_MAPPING_FILE.is_file():
+                            self._write_json(503, {"error": "dependency_unavailable", "detail": "Missing explicit Mooyah subset mapping"})
+                            return
+                        known = {int(s["store_key"]) for s in _load_json(MOOYAH_MAPPING_FILE)}
+                        if not set(store_ids) <= known:
+                            raise ValueError("Unknown Mooyah store requested")
                 else:
                     store_ids = _parse_store_ids(raw_store_ids)
             except ValueError as exc:
@@ -1252,6 +1263,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload = _run_mooyah_daily_sales_fetch(
                     busi_date, store_ids, lookback_days,
                     force_refresh=RUN_SESSION_HELPER or body.get("force_session_refresh") is True,
+                    all_stores=all_stores,
                 )
             elif self.path == "/dunn_plum_daily_sales_report":
                 payload = _run_dunn_daily_sales_fetch(

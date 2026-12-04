@@ -134,3 +134,144 @@ class MooyahSalesTests(unittest.TestCase):
             scrape(self.client, [STORE], DAY, 1)
         with self.assertRaisesRegex(ValueError, "Expected a Mooyah"):
             MooyahClient({"host": "gcpu2.plumpos.com", "app_root": "hwot007"}, {})
+
+
+class LiveRosterTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Mock(host="pmooyahu1.plumpos.com", base="https://fixture.invalid/")
+        self.client.identity.return_value = {
+            "eoFranchiseUserArray": [
+                {"eoFranchisePK": 4, "primaryKey": 40, "isActive": True},
+                {"eoFranchisePK": 5, "primaryKey": 50, "isActive": True},
+            ]
+        }
+        self.rosters = {
+            4: [self.site(500, "099", "MOOYAH #99"), self.site(501, "77", "MOOYAH Lab")],
+            5: [
+                self.site(500, "099", "MOOYAH #99"),
+                self.site(502, "New 99", "MOOYAH Valley", 5),
+                self.site(503, "386", "MOOYAH New Restaurant", 5),
+            ],
+        }
+        self.client.dashboard_roster.side_effect = lambda group, user: (
+            {"frnchGrpPk": group},
+            {"sitesForCustApp": self.rosters[group]},
+        )
+        self.values = {500: 1009, 502: 0, 503: 0}
+        self.reads = []
+        self.client.request.side_effect = self.report
+
+    @staticmethod
+    def site(pk, code, title, group=4):
+        return {
+            "primaryKey": pk,
+            "id": code,
+            "title": title,
+            "franchisePK": group,
+            "city": "Valley",
+            "state": "TX",
+            "zipCode": "75000",
+            "addressLine1": "123 Road St",
+            "isDummySite": False,
+        }
+
+    def report(self, action, selected, obj):
+        site_id = selected["ssPK"]
+        self.reads.append((site_id, selected["frnchGrpPk"], action))
+        value = self.values.get(site_id)
+        if action == DASHBOARD:
+            return {"dayDetailArray": []}
+        if value is None:
+            return []
+        return [
+            {
+                "busiDate": DAY.isoformat(),
+                "cshMain": {"sales": value, "grossSales": value, "tax": 0, "transCount": int(value > 0)},
+            }
+        ]
+
+    def test_uses_live_roster_deduplicating_memberships_and_consolidating_aliases(self):
+        payload = scrape(self.client, None, DAY, 1)
+        self.assertEqual(payload["failedStores"], [])
+        self.assertEqual(payload["expectedStoreKeys"], ["99", "386"])
+        self.assertEqual(
+            payload["discoveredStores"][0],
+            {"storeKey": "99", "storeName": "MOOYAH #99", "siteIds": [500, 502], "franchiseIds": [4, 5]},
+        )
+        self.assertEqual(
+            [(r["store_id"], r["net_sales"]) for r in payload["stores"]],
+            [("99", "10.09"), ("386", "0.00")],
+        )
+        self.assertEqual(self.reads, [(500, 4, WEEKLY), (502, 5, WEEKLY), (503, 5, WEEKLY)])
+        self.rosters[5].pop()
+        self.assertEqual(scrape(self.client, None, DAY, 1)["expectedStoreKeys"], ["99"])
+
+    def test_duplicate_agreement_keeps_one_and_incomplete_or_conflicting_alias_is_visible(self):
+        for value, expect_row in [(1009, True), (100, False), (None, False)]:
+            with self.subTest(value=value):
+                self.values[502] = value
+                payload = scrape(self.client, None, DAY, 1)
+                matched = [r for r in payload["stores"] if r["store_id"] == "99"]
+                self.assertEqual(len(matched), int(expect_row))
+                self.assertEqual(
+                    [x["storeKey"] for x in payload["failedStores"]], [] if expect_row else ["99"]
+                )
+
+    def test_unsupported_identifiers_locations_and_unavailable_groups_are_audited(self):
+        self.client.identity.return_value["eoFranchiseGrpArray"] = [{"primaryKey": 6}]
+        self.rosters[4].append(self.site(504, "not numbered", "MOOYAH Valley East"))
+        self.rosters[5][1]["addressLine1"] = "Different St"
+        payload = scrape(self.client, None, DAY, 1)
+        self.assertEqual(
+            {f["storeKey"] for f in payload["failedStores"]}, {"franchise:6", "site:504", "99"}
+        )
+        self.assertEqual([r["store_id"] for r in payload["stores"]], ["386"])
+
+    def test_cross_listed_site_read_through_franchise_that_lists_it_when_owner_does_not(self):
+        self.rosters[4] = []
+        payload = scrape(self.client, None, DAY, 1)
+        self.assertEqual([r for r in self.reads if r[0] == 500], [(500, 5, WEEKLY)])
+        self.assertEqual([r["store_id"] for r in payload["stores"]], ["99", "386"])
+        self.assertEqual(payload["failedStores"], [])
+        self.assertEqual(self.client.dashboard_roster.call_args_list[-1].args, (5, 50))
+
+    def test_revoked_cross_listing_cannot_fetch_or_fabricate_sales(self):
+        self.rosters[4] = []
+        rosters = [self.rosters[4], self.rosters[5], []]
+        self.client.dashboard_roster.side_effect = lambda group, user: (
+            {"frnchGrpPk": group},
+            {"sitesForCustApp": rosters.pop(0)},
+        )
+        payload = scrape(self.client, None, DAY, 1)
+        self.assertFalse(any(site_id == 500 for site_id, _, _ in self.reads))
+        failed = [f for f in payload["failedStores"] if f["storeKey"] == "99"]
+        self.assertIn("no longer confirmed", failed[0]["reason"])
+        self.assertEqual([r["store_id"] for r in payload["stores"]], ["386"])
+
+    def test_denied_owner_report_retries_only_through_an_entitled_cross_listing(self):
+        def fetch(action, selected, obj):
+            if selected["ssPK"] == 500 and selected["frnchGrpPk"] == 4:
+                raise ValueError("Forbidden for this franchise")
+            return self.report(action, selected, obj)
+
+        self.client.request.side_effect = fetch
+        payload = scrape(self.client, None, DAY, 1)
+        self.assertEqual([r for r in self.reads if r[0] == 500], [(500, 5, WEEKLY)])
+        self.assertEqual(payload["failedStores"], [])
+        self.rosters[5] = []
+        denied = scrape(self.client, None, DAY, 1)
+        self.assertIn("Forbidden", denied["failedStores"][0]["reason"])
+        self.assertEqual(denied["stores"], [])
+
+    def test_riverton_replacement_code_uses_explicit_restaurant_number(self):
+        old = self.site(552, "362", "MOOYAH #362 Riverton")
+        new = self.site(522, "New 3620", "MOOYAH Riverton Utah #362", 5)
+        old.update(city="Riverton", state="UT", zipCode="84096", addressLine1="S Partridge Hill Ln")
+        new.update(city="Riverton", state="UT", zipCode="84096", addressLine1="4578 W Partridge Hill Ln")
+        self.rosters.update({4: [old], 5: [new]})
+        self.values.update({552: 0, 522: 9042})
+        payload = scrape(self.client, None, DAY, 1)
+        self.assertEqual(payload["expectedStoreKeys"], ["362"])
+        self.assertEqual(payload["discoveredStores"][0]["siteIds"], [522, 552])
+        self.assertEqual(payload["stores"][0]["ssPK"], "522")
+        self.assertEqual(payload["failedStores"], [])

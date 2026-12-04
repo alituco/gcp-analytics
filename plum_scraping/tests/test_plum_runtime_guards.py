@@ -111,6 +111,37 @@ class MooyahHostTests(unittest.TestCase):
                 self.assertEqual(handler._write_json.call_args.args[0], 400)
                 acquire.assert_not_called()
 
+    def test_mooyah_all_stores_passes_live_discovery_flag_without_static_mapping(self) -> None:
+        def finish(cmd, **kwargs):
+            self.assertIn("--all-stores", cmd)
+            self.assertNotIn("--mapping", cmd)
+            self.assertNotIn("--stores", cmd)
+            Path(cmd[cmd.index("--output") + 1]).write_text('{"stores":[]}')
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(host_service, "MOOYAH_SESSION_DIR", Path(tmp)),
+            mock.patch.object(host_service, "MOOYAH_MAPPING_FILE", Path(tmp) / "absent"),
+            mock.patch.object(host_service, "_run_cmd", side_effect=finish),
+            mock.patch.object(host_service, "_run_session_helper"),
+        ):
+            self.assertEqual(host_service._run_mooyah_daily_sales_fetch(
+                "03/06/2026", None, 1, all_stores=True), {"stores":[]})
+
+    def test_all_stores_and_explicit_scope_are_mutually_exclusive(self) -> None:
+        for body in ({"all_stores": True, "store_ids": [356]},
+                     {"all_stores": True, "store_ids": []}, {"all_stores": "true"}):
+            with self.subTest(body=body):
+                request = json.dumps({**body, "busi_date": "2026-03-06"}).encode()
+                handler = mock.Mock()
+                handler.path = "/mooyah_plum_daily_sales_report"
+                handler.headers = {"Content-Length": str(len(request))}
+                handler.rfile = io.BytesIO(request)
+                with mock.patch.object(host_service._request_queue, "acquire") as acquire:
+                    host_service.Handler.do_POST(handler)
+                self.assertEqual(handler._write_json.call_args.args[0], 400)
+                acquire.assert_not_called()
+
     def test_expired_session_refreshes_only_mooyah_once(self) -> None:
         def expire(cmd, **kwargs):
             Path(cmd[cmd.index("--output") + 1]).write_text('{"sessionExpired":true}')
