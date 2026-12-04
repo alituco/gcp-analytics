@@ -1,7 +1,5 @@
 import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 
-export type ItemSalesBrand = AnalyticsBrand;
-
 export const ITEM_SALES_BRANDS = {
   dunn_brothers: {
     label: "Dunn Brothers",
@@ -15,12 +13,22 @@ export const ITEM_SALES_BRANDS = {
     filenamePrefix: "Rusty_Taco",
     minDate: "2024-01-19",
   },
-} satisfies Record<
-  ItemSalesBrand,
-  {
-    label: string;
-    apiRoot: string;
-    filenamePrefix: string;
-    minDate: string;
-  }
+} satisfies Partial<
+  Record<
+    AnalyticsBrand,
+    {
+      label: string;
+      apiRoot: string;
+      filenamePrefix: string;
+      minDate: string;
+    }
+  >
 >;
+
+export type ItemSalesBrand = keyof typeof ITEM_SALES_BRANDS;
+
+export function isItemSalesBrand(
+  brand: AnalyticsBrand | null,
+): brand is ItemSalesBrand {
+  return brand !== null && brand in ITEM_SALES_BRANDS;
+}

@@ -130,6 +130,10 @@ export function getModuleAvailableBrands(
 
   return context.accessibleBrands
     .filter(isAnalyticsBrand)
+    .filter((brand) => {
+      const required = entry.requiredCapabilityByBrand?.[brand];
+      return !required || context.capabilities.includes(required);
+    })
     .filter(
       (brand) => !isDbacReportingProfile(context) || brand === "dunn_brothers",
     )

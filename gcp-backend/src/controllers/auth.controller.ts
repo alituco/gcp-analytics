@@ -1,3 +1,7 @@
+import {
+  getUserRecipeCatalogBrands,
+  isRecipePlatformAdmin,
+} from "../repositories/recipeCatalogAccess.repo";
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
@@ -111,6 +115,16 @@ export async function login(req: Request, res: Response) {
   });
 }
 
+async function getGrantedCatalogAccess(userId: number) {
+  const [grants, platformAdmin] = await Promise.all([
+    getUserRecipeCatalogBrands(userId),
+    isRecipePlatformAdmin(userId),
+  ]);
+  const brands = grants.filter((brand) => brand !== "mooyah");
+  if (platformAdmin) brands.push("mooyah");
+  return { brands, platformAdmin };
+}
+
 export async function me(req: Request, res: Response) {
   // requireAuth already verified token, but we can return a fresh user record
   const userId = (req as AuthedRequest).auth?.userId;
@@ -119,6 +133,16 @@ export async function me(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
   const { user } = authz;
+  const { brands: catalogBrands, platformAdmin } =
+    authz.accessProfile === "standard"
+      ? await getGrantedCatalogAccess(user.id)
+      : { brands: [], platformAdmin: false };
+  const capabilities = new Set<string>(authz.capabilities);
+  if (catalogBrands.length) capabilities.add("analytics.read");
+  if (platformAdmin) {
+    capabilities.add("mooyah.recipes.manage");
+    capabilities.add("itrade.import");
+  }
   const organization = user.franchisee_id
     ? await getFranchiseeNameById(user.franchisee_id)
     : null;
@@ -132,8 +156,11 @@ export async function me(req: Request, res: Response) {
       franchisee_id: user.franchisee_id,
       organization,
       display_name: displayName,
-      accessibleBrands: authz.accessibleBrands,
-      capabilities: authz.capabilities,
+      accessibleBrands: [
+        ...new Set([...authz.accessibleBrands, ...catalogBrands]),
+      ],
+      recipeCatalogBrands: catalogBrands,
+      capabilities: [...capabilities],
       accessProfile: authz.accessProfile,
     },
   });
@@ -155,7 +182,12 @@ export async function getBrands(req: Request, res: Response) {
   const brands =
     authz.accessProfile === "dbac_reporting"
       ? authz.accessibleBrands.filter((brand) => brand === "dunn_brothers")
-      : authz.accessibleBrands;
+      : [
+          ...new Set([
+            ...authz.accessibleBrands,
+            ...(await getGrantedCatalogAccess(authz.user.id)).brands,
+          ]),
+        ];
 
   return res.json({ brands });
 }

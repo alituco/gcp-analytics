@@ -68,6 +68,7 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run test:recipe-catalog
       - name: Daily sales filter scope tests
         run: npm run test:daily-sales
       - run: npm run test:ezcater-portal
@@ -116,6 +117,7 @@ jobs:
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run test:recipe-catalog
       - name: Daily sales dashboard/report parity tests
         run: npm run test:daily-sales-report-parity
       - name: Rusty validation refresh and Athena cache tests

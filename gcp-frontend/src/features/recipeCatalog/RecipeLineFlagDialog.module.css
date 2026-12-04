@@ -1,0 +1,305 @@
+.dialog {
+  position: fixed;
+  inset: 0 0 0 auto;
+  box-sizing: border-box;
+  color-scheme: dark;
+  color: var(--default-text-color, #e6edf3);
+  background: var(--custom-white, #121920);
+  border: 0;
+  border-left: 1px solid var(--default-border, #303b45);
+  border-radius: 0;
+  width: min(500px, 96vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: -30px 0 80px rgba(0, 0, 0, 0.45);
+}
+.dialog::backdrop {
+  background: rgba(3, 5, 8, 0.62);
+}
+:root:has(.dialog[open]) {
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dialog[open] {
+    animation: enterPanel 200ms ease both;
+  }
+}
+@keyframes enterPanel {
+  from {
+    transform: translateX(30px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100%;
+  overflow-wrap: anywhere;
+}
+.head,
+.section,
+.evidence {
+  padding: 20px 24px;
+}
+.head,
+.section,
+.tabs {
+  border-bottom: 1px solid var(--default-border, #303b45);
+}
+.head {
+  padding: 24px 58px 18px 24px;
+}
+.head h2 {
+  font-size: 1.12rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 8px 0 0;
+  letter-spacing: -0.015em;
+}
+.section h3,
+.evidence h3 {
+  font-size: 1rem;
+  margin: 0 0 12px;
+}
+.close,
+.link,
+.meta button,
+.foot a,
+.tabs button {
+  border: 0;
+  background: transparent;
+  color: var(--primary-color, #00cd67);
+  cursor: pointer;
+}
+.close {
+  position: absolute;
+  right: 13px;
+  top: 12px;
+  width: 36px;
+  height: 36px;
+  color: inherit;
+  font-size: 1.65rem;
+  line-height: 1;
+  border-radius: 8px;
+}
+.close:hover {
+  background: #77889920;
+}
+.kicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.8rem;
+  color: var(--text-muted, #98a9ba);
+}
+.kicker span {
+  padding: 2px 8px;
+  background: rgba(0, 220, 90, 0.1);
+  color: var(--primary-color, #00cd67);
+  font-size: 0.7rem;
+  font-weight: 600;
+  border-radius: 12px;
+}
+.muted,
+.meta,
+.recipeRow small,
+.workbook small {
+  color: var(--text-muted, #98a9ba);
+  font-size: 0.85rem;
+}
+.muted {
+  margin: 7px 0;
+}
+.answer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.answer input,
+.answer select,
+.meta input,
+.section input[type="date"] {
+  border: 1px solid var(--default-border, #35404d);
+  background: var(--form-control-bg, #18222e);
+  color: inherit;
+  border-radius: 8px;
+  min-height: 42px;
+  padding: 6px 10px;
+}
+.answer input {
+  width: 124px;
+}
+.dialog button:focus-visible,
+.dialog a:focus-visible,
+.dialog input:focus-visible,
+.dialog select:focus-visible,
+.dialog summary:focus-visible {
+  outline: 2px solid var(--primary-color, #00cd67);
+  outline-offset: 2px;
+}
+.save {
+  border: 0;
+  background: var(--primary-color, #00cd67);
+  color: #07170f;
+  border-radius: 8px;
+  font-weight: 650;
+  padding: 10px 16px;
+  margin-left: auto;
+  min-height: 42px;
+}
+.save:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.meta {
+  margin-top: 9px;
+}
+.scope {
+  display: grid;
+  gap: 3px;
+  margin-top: 14px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  background: #4a8eab14;
+  font-size: 0.85rem;
+}
+.scope span {
+  color: var(--text-muted, #98a9ba);
+}
+.error {
+  color: #ff8c90;
+  margin-top: 8px;
+}
+.tabs {
+  display: flex;
+  gap: 14px;
+  padding: 0 24px;
+}
+.tabs button {
+  color: var(--text-muted, #98a9ba);
+  border-bottom: 2px solid transparent;
+  padding: 11px 0;
+  white-space: nowrap;
+  font-size: 0.88rem;
+}
+.tabs button[aria-pressed="true"] {
+  color: var(--default-text-color, #e6edf3);
+  border-color: var(--primary-color, #00cd67);
+}
+.evidence {
+  flex: 1;
+  min-width: 0;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.recipeRow,
+.workbook {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--default-border, #303b45);
+}
+.recipeRow:last-child,
+.workbook:last-child {
+  border: 0;
+}
+.recipeRow[data-excluded="true"] {
+  opacity: 0.7;
+}
+.recipeRow input {
+  accent-color: var(--primary-color, #00cd67);
+  margin-right: 5px;
+}
+.kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+}
+.kv span:last-child {
+  text-align: right;
+}
+.kv[data-target="true"] {
+  color: var(--primary-color, #00cd67);
+}
+.batchHeading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+.batchHeading h3 {
+  margin: 0;
+}
+.batchHeading a {
+  font-size: 0.85rem;
+  color: var(--primary-color, #00cd67);
+}
+.batchRecipe > table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.batchRecipe :is(th, td) {
+  text-align: start;
+  padding-block: 7px;
+  border-bottom: 1px solid var(--default-border, #303b45);
+}
+.batchRecipe th {
+  font-weight: 500;
+  color: var(--text-muted, #98a9ba);
+}
+.batchRecipe tr > :nth-child(2) {
+  padding-inline-start: 12px;
+  text-align: end;
+}
+.batchRecipe td > button {
+  text-align: start;
+  padding: 0;
+}
+.batchRecipe td > .batchRecipe {
+  border-inline-start: 2px solid var(--default-border, #303b45);
+  padding-inline-start: 10px;
+}
+.foot {
+  border-top: 1px solid var(--default-border, #303b45);
+  padding: 12px 24px max(12px, env(safe-area-inset-bottom));
+  font-size: 0.87rem;
+  text-align: right;
+}
+@media (max-width: 520px) {
+  .head,
+  .section,
+  .evidence,
+  .foot {
+    padding-left: 15px;
+    padding-right: 15px;
+  }
+  .head {
+    padding-right: 48px;
+  }
+  .tabs {
+    padding: 0 15px;
+    gap: 12px;
+  }
+  .save {
+    margin-left: 0;
+  }
+  .answer {
+    gap: 7px;
+  }
+}
