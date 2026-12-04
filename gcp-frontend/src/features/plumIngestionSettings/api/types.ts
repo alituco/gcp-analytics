@@ -193,3 +193,13 @@ export type PlumManualIngestionResponse = {
   ok: true;
   run: PlumIngestionRun;
 };
+
+export function plumIngestionBrands(
+  capabilities: readonly string[],
+): PlumIngestionBrandKey[] {
+  const brands: PlumIngestionBrandKey[] = [];
+  if (capabilities.includes("rusty.plum.admin")) brands.push("rusty_taco");
+  if (capabilities.includes("dunn.plum.admin")) brands.push("dunn_brothers");
+  if (capabilities.includes("mooyah.plum.admin")) brands.push("mooyah");
+  return brands;
+}

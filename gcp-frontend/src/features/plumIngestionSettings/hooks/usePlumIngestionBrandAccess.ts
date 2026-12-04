@@ -3,17 +3,7 @@ import { useMemo } from "react";
 
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
 
-import type { PlumIngestionBrandKey } from "../api/types";
-
-export function plumIngestionBrands(
-  capabilities: readonly string[],
-): PlumIngestionBrandKey[] {
-  const brands: PlumIngestionBrandKey[] = [];
-  if (capabilities.includes("rusty.plum.admin")) brands.push("rusty_taco");
-  if (capabilities.includes("dunn.plum.admin")) brands.push("dunn_brothers");
-  if (capabilities.includes("mooyah.plum.admin")) brands.push("mooyah");
-  return brands;
-}
+import { plumIngestionBrands, type PlumIngestionBrandKey } from "../api/types";
 
 export function usePlumIngestionBrandAccess() {
   const router = useRouter();
