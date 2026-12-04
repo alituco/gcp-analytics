@@ -1,3 +1,6 @@
+import { isPlatformAdmin } from "../repositories/platformAdmin.repo";
+import type { RequestAuthContext } from "../services/auth/authorization.service";
+import { hasPlatformAccess } from "../services/accessV2/policy";
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
@@ -136,6 +139,14 @@ async function passwordLogin(req: Request, res: Response) {
   });
 }
 
+async function canUseMooyahPilot(auth: RequestAuthContext) {
+  return (
+    auth.accessProfile === "standard" &&
+    (!auth.accessV2 || hasPlatformAccess(auth.accessV2.context)) &&
+    (await isPlatformAdmin(auth.user.id))
+  );
+}
+
 async function currentUser(req: Request, res: Response) {
   const acting = req as ActingRequest;
   // requireAuth already verified token, but we can return a fresh user record
@@ -145,6 +156,7 @@ async function currentUser(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
   const { user } = authz;
+  const pilot = await canUseMooyahPilot(authz);
   const organization = authz.accessView
     ? (authz.accessView.contexts.find(
         (context) => context.key === authz.accessView?.selectedContext,
@@ -162,8 +174,13 @@ async function currentUser(req: Request, res: Response) {
       franchisee_id: user.franchisee_id,
       organization,
       display_name: displayName,
-      accessibleBrands: authz.accessibleBrands,
-      capabilities: authz.capabilities,
+      accessibleBrands: pilot
+        ? [...new Set([...authz.accessibleBrands, "mooyah"])]
+        : authz.accessibleBrands,
+      recipeCatalogBrands: pilot ? ["mooyah"] : [],
+      capabilities: pilot
+        ? [...authz.capabilities, "mooyah.recipes.manage", "itrade.import"]
+        : authz.capabilities,
       accessProfile: authz.accessProfile,
       authProvider: acting.impersonation
         ? "impersonation"
@@ -212,7 +229,11 @@ export async function getBrands(req: Request, res: Response) {
       ? authz.accessibleBrands.filter((brand) => brand === "dunn_brothers")
       : authz.accessibleBrands;
 
-  return res.json({ brands });
+  return res.json({
+    brands: (await canUseMooyahPilot(authz))
+      ? [...new Set([...brands, "mooyah"])]
+      : brands,
+  });
 }
 
 export async function login(req: Request, res: Response) {

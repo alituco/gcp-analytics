@@ -55,6 +55,8 @@ test("real authenticated APIs isolate DBAC grants and reporting profiles without
         throw Object.assign(new Error("missing"), { code: "42P01" });
       return { rows: grant ? [{ access_level: grant }] : [] };
     }
+    if (/FROM public\.platform_admin_assignments/i.test(sql))
+      return { rows: [] };
     if (/FROM\s+users\b/i.test(sql)) {
       if (userLookupError) throw userLookupError;
       return { rows: [user] };

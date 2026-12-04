@@ -5,11 +5,12 @@ import {
 } from "@/src/lib/access/client";
 import { withBase } from "./client";
 
-export type AnalyticsBrand = "rusty_taco" | "dunn_brothers";
+export type AnalyticsBrand = "rusty_taco" | "dunn_brothers" | "mooyah";
 
 const SUPPORTED_ANALYTICS_BRANDS = new Set<AnalyticsBrand>([
   "rusty_taco",
   "dunn_brothers",
+  "mooyah",
 ]);
 
 export function isAnalyticsBrand(value: unknown): value is AnalyticsBrand {
@@ -17,6 +18,7 @@ export function isAnalyticsBrand(value: unknown): value is AnalyticsBrand {
 }
 
 export function analyticsBrandLabel(brand: AnalyticsBrand): string {
+  if (brand === "mooyah") return "MOOYAH";
   return brand === "dunn_brothers" ? "Dunn Brothers" : "Rusty Taco";
 }
 

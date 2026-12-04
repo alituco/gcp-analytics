@@ -8,17 +8,24 @@ import type {
   PlumLaborTrendResponse,
 } from "./types";
 
-const API_NAMESPACE: Record<AnalyticsBrand, string> = {
+const API_NAMESPACE: Partial<Record<AnalyticsBrand, string>> = {
   rusty_taco: "rusty",
   dunn_brothers: "dunn",
 };
+
+function laborNamespace(brand: AnalyticsBrand): string {
+  const namespace = API_NAMESPACE[brand];
+  if (!namespace)
+    throw new Error("Labor reports are unavailable for this brand.");
+  return namespace;
+}
 
 export async function runPlumDailyLaborReport(
   brandKey: AnalyticsBrand,
   busiDate: string,
   storeIds?: number[],
 ): Promise<PlumDailyLaborReportResponse> {
-  const path = `/api/${API_NAMESPACE[brandKey]}/plum/daily-labor-report`;
+  const path = `/api/${laborNamespace(brandKey)}/plum/daily-labor-report`;
   const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
@@ -47,7 +54,7 @@ export async function getPlumLaborTrend(
     asOf,
     windowDays: String(windowDays),
   });
-  const path = `/api/${API_NAMESPACE[brandKey]}/plum/labor-trend?${params.toString()}`;
+  const path = `/api/${laborNamespace(brandKey)}/plum/labor-trend?${params.toString()}`;
   const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
@@ -67,7 +74,7 @@ export async function getPlumLaborTrends(
   asOf: string,
   windowDays = 180,
 ): Promise<PlumLaborTrendBatchResponse> {
-  const path = `/api/${API_NAMESPACE[brandKey]}/plum/labor-trends`;
+  const path = `/api/${laborNamespace(brandKey)}/plum/labor-trends`;
   const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",

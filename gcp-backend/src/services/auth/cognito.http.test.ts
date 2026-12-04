@@ -137,6 +137,8 @@ test("Cognito HTTP boundaries preserve grants, reject CSRF and stale legacy cred
   t.mock.method(pool, "query", async (sql: string) => {
     if (databaseFailure)
       throw new Error("private database details must not reach the browser");
+    if (/FROM public\.platform_admin_assignments/i.test(sql))
+      return { rows: [] };
     if (/FROM\s+users\b/i.test(sql)) return { rows: [user] };
     if (/dbac_access_grants/i.test(sql)) return { rows: [] };
     if (/ORDER BY brand_key/i.test(sql)) return { rows: [] };

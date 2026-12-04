@@ -1,0 +1,29 @@
+{
+  "version": "mooyah-fountain-drink-content-links-v1",
+  "scope": "Runtime contents for exact cup-only Regular Drink and Large Drink definitions. Original imported recipe definitions remain unchanged. Each link consumes one corresponding weighted fountain serving; its serving allowance is applied inside that fountain recipe only.",
+  "rules": [
+    {
+      "id": "regular-drink-112-includes-weighted-fountain-2030-v1",
+      "parentSourceId": "112",
+      "cupIngredientSourceId": "1149",
+      "childSourceId": "2030",
+      "sourceUnit": "20 OZ FOUNTAIN",
+      "decision": "User confirmed drink contents",
+      "acceptedBy": "User instruction in conversation: this is definitely a yes",
+      "source": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/export_resolved_decisions.py#regular-drink-link",
+      "assumption": "User-confirmed contents: Regular Drink includes one regular fountain serving alongside its listed cup. Fountain flavor and serving estimates remain marked separately."
+    },
+    {
+      "id": "large-drink-115-includes-weighted-fountain-2031-estimate-v1",
+      "parentSourceId": "115",
+      "cupIngredientSourceId": "1033",
+      "childSourceId": "2031",
+      "sourceUnit": "32 OZ FOUNTAIN",
+      "decision": "Accepted contents estimate; Operations review pending",
+      "acceptedBy": "User instruction in conversation: it should be the same for everything",
+      "acceptedAt": "2026-10-25",
+      "source": "Exact Large Drink cup-only export and analogous user-confirmed Regular Drink contents",
+      "assumption": "Assumption — Ops pending: Large Drink includes one large fountain serving alongside its listed cup, following the accepted regular-drink contents rule."
+    }
+  ]
+}

@@ -13,7 +13,7 @@
     "test:ezcater-overview": "node --import tsx --test src/services/ezcaterOverview/*.test.ts",
     "test:dbac-sales": "node --import tsx --test src/services/dbacSales/*.test.ts src/services/shopifyChannels/*.test.ts src/services/dbacMetadata/*.test.ts src/scripts/sync_dbac_source_metadata.test.ts src/scripts/promote_shopify_channel_state.test.ts src/migrations/0052_dbac_shopify_source_metadata.test.ts src/services/auth/dbacAccess.http.test.ts src/repositories/dbacAccess.repo.test.ts src/migrations/0065_dbac_access.test.ts",
     "dbac:sync-source-metadata": "tsx src/scripts/sync_dbac_source_metadata.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').copyFileSync('src/services/recipeCatalog/imports/read_workbook.py', 'dist/services/recipeCatalog/imports/read_workbook.py')\"",
     "prestart": "npm run build",
     "start": "node dist/server.js",
     "lint": "eslint .",
@@ -56,7 +56,8 @@
     "test:access": "node --import tsx --test src/services/accessV2/*.test.ts src/scripts/backfill_access.test.ts src/scripts/serve_staging_preview.test.ts src/config/db.test.ts",
     "access:prepare-testdb": "tsx src/scripts/prepare_access_test_database.ts",
     "auth:provision": "tsx src/scripts/provision_cognito_user.ts",
-    "auth:prepare-migration": "tsx src/scripts/prepare_cognito_migration.ts"
+    "auth:prepare-migration": "tsx src/scripts/prepare_cognito_migration.ts",
+    "test:recipe-catalog": "node --import tsx --test src/controllers/recipeCatalog.controller.test.ts src/controllers/recipeEditor.controller.test.ts src/services/recipeCatalog/recipeVersions.test.ts src/repositories/recipeCatalog.repo.test.ts src/services/recipeCatalog/imports/*.test.ts src/services/recipeCatalog/pos/*.test.ts src/services/recipeCatalog/costing/*.test.ts src/services/recipeCatalog/rules/*/*.test.ts src/migrations/0057_recipe_catalog.test.ts src/scripts/import_recipe_catalog.test.ts src/scripts/recipe_catalog_recovery.test.ts src/migrations/0059_recipe_catalog_products.test.ts src/repositories/recipeCatalogCosts.repo.test.ts src/migrations/0060_recipe_catalog_costs.test.ts src/scripts/import_recipe_catalog_costs.test.ts src/repositories/recipeCatalogPurchaseHistory.repo.test.ts src/repositories/recipeCatalogCostHistory.repo.test.ts src/migrations/0061_recipe_catalog_purchase_history.test.ts src/repositories/recipeCatalogScopedPattyPurchases.repo.test.ts src/repositories/recipeCatalogProductReviews.repo.test.ts src/migrations/0062_recipe_catalog_product_reviews.test.ts src/repositories/recipeCatalogPosMappings.repo.test.ts src/migrations/0063_recipe_catalog_pos_mappings.test.ts src/migrations/0064_recipe_catalog_pos_receipts.test.ts src/repositories/recipeCatalogSales.repo.test.ts src/routes/itrade.http.test.ts"
   },
   "keywords": [],
   "author": "",

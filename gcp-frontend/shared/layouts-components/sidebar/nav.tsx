@@ -57,6 +57,19 @@ export const MENUITEMS: any = [
   },
 
   {
+    moduleId: "reciprofity-recipes",
+    path: "/app/analytics/reciprofity-recipes",
+    type: "link",
+    active: false,
+    selected: false,
+    title: "Recipe Viewer",
+    requiredCapability: "mooyah.recipes.manage",
+    icon: (
+      <i className="ri-book-open-line side-menu__icon" aria-hidden="true" />
+    ),
+  },
+
+  {
     title: "Dashboards",
     icon: Dashboardicon,
     type: "sub",
@@ -129,7 +142,7 @@ export const MENUITEMS: any = [
   },
   {
     menutitle: "ADMIN TOOLS",
-    requiredCapability: "data_validation.admin",
+    requiredAnyCapabilities: ["data_validation.admin", "itrade.import"],
   },
   {
     moduleId: "data-validation",
@@ -140,6 +153,17 @@ export const MENUITEMS: any = [
     title: "Data Validation",
     icon: ValidationIcon,
     requiredCapability: "data_validation.admin",
+  },
+  {
+    moduleId: "itrade-imports",
+    path: "/admin/itrade-imports",
+    title: "iTrade Imports",
+    type: "link",
+    icon: (
+      <i className="ri-file-upload-line side-menu__icon" aria-hidden="true" />
+    ),
+    active: false,
+    selected: false,
   },
   {
     moduleId: "ezcater-connection",

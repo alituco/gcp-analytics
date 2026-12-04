@@ -1,0 +1,48 @@
+{
+  "brandKey": "mooyah",
+  "sourceFiles": [
+    {
+      "filename": "INRG_MOOYAH. 10.01.26 EXPORT.xlsx",
+      "sha256": "dbd480707eeaf864822003d7078eaf26c85c350813955c29796abc8adcc71a63"
+    },
+    {
+      "filename": "Product Analysis-1792081554868.csv",
+      "sha256": "ac3add88cacaccb982238177524e13d42ccd28a94731af1722bce3fa79196c4a"
+    },
+    {
+      "filename": "mooyah_purchase_history_2026_through_2026-10-24.csv",
+      "sha256": "0c4a356de3076c77d387b06520e75d2aae5438ddb0a1e02839463189da7704d7"
+    }
+  ],
+  "links": [
+    {
+      "ingredientSourceId": "197489",
+      "supplier": "Ben E. Keith",
+      "sku": "197489",
+      "name": "BEEF PATTY 3.8 OZ FRZN MOOYAH",
+      "pack": "72 x 3.8 OZ",
+      "mappingStatus": "source_match",
+      "costingPack": "72 x 1 EA",
+      "conversionReason": "The supplier packs 72 individual 3.8 oz patties per case. One recipe each uses one patty.",
+      "sourceRefs": [
+        "INRG_MOOYAH. 10.01.26 EXPORT.xlsx:Sheet1:row:161",
+        "Product Analysis-1792081554868.csv:row:45913"
+      ]
+    },
+    {
+      "ingredientSourceId": "205265",
+      "supplier": "Ben E. Keith",
+      "sku": "205265",
+      "name": "BEEF PATTY 3.8 OZ MOOYAH",
+      "pack": "108 x 3.8 OZ",
+      "mappingStatus": "source_match",
+      "costingPack": "108 x 1 EA",
+      "conversionReason": "The supplier packs 108 individual 3.8 oz patties per case. One recipe each uses one patty.",
+      "sourceRefs": [
+        "INRG_MOOYAH. 10.01.26 EXPORT.xlsx:Sheet1:row:162",
+        "Product Analysis-1792081554868.csv:row:48861",
+        "mooyah_purchase_history_2026_through_2026-10-24.csv:row:3975"
+      ]
+    }
+  ]
+}

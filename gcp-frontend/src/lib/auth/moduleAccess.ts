@@ -132,6 +132,10 @@ export function getModuleAvailableBrands(
 
   return context.accessibleBrands
     .filter(isAnalyticsBrand)
+    .filter((brand) => {
+      const required = entry.requiredCapabilityByBrand?.[brand];
+      return !required || context.capabilities.includes(required);
+    })
     .filter(
       (brand) => !isDbacReportingProfile(context) || brand === "dunn_brothers",
     )
@@ -184,19 +188,45 @@ export function getAnalyticsModuleAccess(
   const preferredHref = getAnalyticsModuleHref(entry, preferredBrand);
 
   if (context.access?.version === 2) {
+    if (entry.id === "itrade-imports") {
+      const allowed =
+        context.access.canManagePlatform &&
+        context.capabilities.includes("itrade.import");
+      return {
+        allowed,
+        activeBrand: null,
+        availableBrands: [],
+        href: entry.href,
+        reason: allowed ? "allowed" : "capability_missing",
+      };
+    }
     const availableBrands = Object.entries(
       context.access.effectiveModulesByBrand,
     )
       .filter(
         ([brand, modules]) =>
-          isAnalyticsBrand(brand) && modules.includes(entry.id),
+          isAnalyticsBrand(brand) &&
+          modules.includes(entry.id) &&
+          !(brand === "mooyah" && entry.id === "reciprofity-recipes"),
       )
       .map(([brand]) => brand as AnalyticsBrand);
+    if (
+      entry.id === "reciprofity-recipes" &&
+      context.access.canManagePlatform &&
+      context.capabilities.includes("mooyah.recipes.manage") &&
+      context.accessibleBrands.includes("mooyah")
+    ) {
+      availableBrands.push("mooyah");
+    }
     const productAllowed =
       entry.id === "dbac-sales" &&
       Boolean(context.access.effectiveModulesByBrand.dbac?.includes(entry.id));
     const activeBrand =
-      context.brandOverride ?? preferredBrand ?? availableBrands[0] ?? null;
+      context.brandOverride ??
+      (entry.id === "reciprofity-recipes" &&
+      !availableBrands.includes(preferredBrand as AnalyticsBrand)
+        ? (availableBrands[0] ?? null)
+        : (preferredBrand ?? availableBrands[0] ?? null));
     const allowed =
       productAllowed ||
       (activeBrand !== null && availableBrands.includes(activeBrand));

@@ -26,6 +26,8 @@ export type AnalyticsCapability =
   | "dbac.sales.read"
   | "dbac.sales.manage"
   | "data_validation.admin"
+  | "itrade.import"
+  | "mooyah.recipes.manage"
   | "dunn.lto.export"
   | "dunn.lto.manage"
   | "dunn.plum.admin"
@@ -44,6 +46,9 @@ export type AnalyticsEntry = {
   category?: "analytics" | "plum_admin" | "admin" | "catering" | "intelligence";
   showOnHome?: boolean;
   adminOnly?: boolean;
+  requiredCapabilityByBrand?: Partial<
+    Record<AnalyticsBrand, AnalyticsCapability>
+  >;
   beta?: boolean;
   accessScope?: "capability";
   brandAvailability: AnalyticsBrandAvailability;
@@ -54,26 +59,31 @@ export type AnalyticsEntry = {
 const BOTH_READY = {
   rusty_taco: "ready",
   dunn_brothers: "ready",
+  mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
 const RUSTY_READY = {
   rusty_taco: "ready",
   dunn_brothers: "unavailable",
+  mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
 const RUSTY_DEVELOPMENT = {
   rusty_taco: "development",
   dunn_brothers: "unavailable",
+  mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
 const DUNN_READY = {
   rusty_taco: "unavailable",
   dunn_brothers: "ready",
+  mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
 const DUNN_DEVELOPMENT = {
   rusty_taco: "unavailable",
   dunn_brothers: "development",
+  mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
 export const ANALYTICS_REGISTRY = [
@@ -172,11 +182,15 @@ export const ANALYTICS_REGISTRY = [
   {
     id: "reciprofity-recipes",
     title: "Recipe Viewer",
-    description: "Browse Dunn Brothers recipes, ingredients, and products",
+    description: "Browse recipes, prep recipes, and ingredients",
     href: "/app/analytics/reciprofity-recipes",
+    hrefByBrand: {
+      mooyah: "/app/analytics/reciprofity-recipes?brand=mooyah",
+    },
     status: "ready",
     category: "analytics",
-    brandAvailability: DUNN_READY,
+    brandAvailability: { ...DUNN_READY, mooyah: "ready" },
+    requiredCapabilityByBrand: { mooyah: "mooyah.recipes.manage" },
     requiredCapability: "analytics.read",
   },
   {
@@ -332,6 +346,7 @@ export const ANALYTICS_REGISTRY = [
     brandAvailability: {
       rusty_taco: "beta",
       dunn_brothers: "unavailable",
+      mooyah: "unavailable",
     },
   },
 
@@ -430,6 +445,22 @@ export const ANALYTICS_REGISTRY = [
     showOnHome: false,
     brandAvailability: BOTH_READY,
     requiredCapability: "data_validation.admin",
+  },
+  {
+    id: "itrade-imports",
+    title: "iTrade Imports",
+    description: "Import MOOYAH purchasing data for recipe prices",
+    href: "/admin/itrade-imports",
+    status: "ready",
+    category: "admin",
+    showOnHome: false,
+    accessScope: "capability",
+    brandAvailability: {
+      mooyah: "ready",
+      rusty_taco: "unavailable",
+      dunn_brothers: "unavailable",
+    },
+    requiredCapability: "itrade.import",
   },
   {
     id: "dbac-sales",

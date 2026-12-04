@@ -1,0 +1,354 @@
+{
+  "version": "recipe-catalog-layout-2026-10-27",
+  "scope": "Paths only; original audit references remain unchanged in saved database and report evidence. Archived policy files retain original bytes.",
+  "files": [
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/acceptedRecipeAssumptions.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeAssumptions.test.ts",
+      "originalSha256": "8b8cd8310c6f52e0d92fcac4406d55ef7e838f1cde1e258208f2a1c664840032",
+      "currentSha256": "484bfd405db4dd09ea4c4a48a10c32adf470cc2dc123dae6b8a542c68696ae78"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/acceptedRecipeAssumptions.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeAssumptions.ts",
+      "originalSha256": "8769fdff4c81a697e4eea1d30048f439e4ccf81df8c66c95dff49e50f5c3ee02",
+      "currentSha256": "2f7487bb60ccf90eae166f4ce27083e1ac5956e79c9557dc1b6d1a517c08c189"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/acceptedRecipeAssumptions.v1.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeAssumptions.v1.json",
+      "originalSha256": "8852d2f217c162261bed000ed9761556e308bd8c23b3092b1bef8fc3539db5bd",
+      "currentSha256": "8852d2f217c162261bed000ed9761556e308bd8c23b3092b1bef8fc3539db5bd"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/acceptedRecipeUnitEstimates.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeUnitEstimates.test.ts",
+      "originalSha256": "5d278523364485f4cc508b141786249591f19fc8247bf84f989e4952b18345fd",
+      "currentSha256": "03206af466aedaf11f5a54c0d5fc13ba04f634320d31c9f2aac74000eebb8e1e"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/acceptedRecipeUnitEstimates.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeUnitEstimates.ts",
+      "originalSha256": "f73d578aa734aafc9458c0b596ea84231a304fbe5864b866ae1f6353c331f00f",
+      "currentSha256": "26022baae1b431f65df9442e7fc92cc4fb8269c579dbdc7d13c4b80ffb71fe36"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/acceptedRecipeUnitEstimates.v1.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeUnitEstimates.v1.json",
+      "originalSha256": "af2fe1487bfc851dc609842ecdf0a418ca2f21598ca902eeb47c48a1ca0b08b0",
+      "currentSha256": "af2fe1487bfc851dc609842ecdf0a418ca2f21598ca902eeb47c48a1ca0b08b0"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/approvedPurchaseConversions.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/purchases/approvedPurchaseConversions.test.ts",
+      "originalSha256": "a5aa28d41162e1524b2cec8189fbbbef518afc4e580082376ae3fb185bae6551",
+      "currentSha256": "0a3a43af5e7cf604e0697e67898ecbf833b6180a170ecadc6a1acb51d486ddd4"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/approvedPurchaseConversions.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/purchases/approvedPurchaseConversions.ts",
+      "originalSha256": "6b645b6c90d818a3aa7acbf12fae820ecdef75e3c5fe7599afde38dc8949a314",
+      "currentSha256": "6b645b6c90d818a3aa7acbf12fae820ecdef75e3c5fe7599afde38dc8949a314"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/approvedPurchaseConversions.v1.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/purchases/approvedPurchaseConversions.v1.json",
+      "originalSha256": "73b6a8a9c23bf199c71ef31859fa454392b8a4b5ec4489545004396a902db489",
+      "currentSha256": "0a297667f78939e9a0cfac4fea3bab292487c08880bc40b57ac0881697811232"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/fountainDrinkContentLinks.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/drinks/fountainDrinkContentLinks.test.ts",
+      "originalSha256": "25785d84acf4c64631e3c37051c6e6332ea3c59f5d0da29e9e000700d256ff2a",
+      "currentSha256": "d9a5e1f42f9410a37280359103c87da7255f7605fdfc39530d6d836a00fd630c"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/fountainDrinkContentLinks.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/drinks/fountainDrinkContentLinks.ts",
+      "originalSha256": "1953890d00ff4535316d78ce7b660bc51f3f8fa01d624915df917a6cec04c7cb",
+      "currentSha256": "bf0a2ec495ca4affb2e0234bc0ea4279ec28ca9b7d7a7b03bbe21a26549d75fe"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/fountainDrinkContentLinks.v1.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/drinks/fountainDrinkContentLinks.v1.json",
+      "originalSha256": "0c7384797c60cde1930989cc48b3c4f42ca19306a07ebb7197b9391873b8e81c",
+      "currentSha256": "0c7384797c60cde1930989cc48b3c4f42ca19306a07ebb7197b9391873b8e81c"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importCatalog.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/importCatalog.test.ts",
+      "originalSha256": "3bb9afc87e470b3f57acbccebfe596d32f5517071dbcd276164eb2aa95a8720f",
+      "currentSha256": "3bb9afc87e470b3f57acbccebfe596d32f5517071dbcd276164eb2aa95a8720f"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importCatalog.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/importCatalog.ts",
+      "originalSha256": "56391de5323b14cd1b52ece2bd917e9c35265287be9f38bf8cf9ab10f75552f5",
+      "currentSha256": "56391de5323b14cd1b52ece2bd917e9c35265287be9f38bf8cf9ab10f75552f5"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importCosts.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/importCosts.test.ts",
+      "originalSha256": "c97270ba8b1cd687e5a0d8dec43b0f4628181730d891df2c5968f7f43f4c553a",
+      "currentSha256": "8af94c825312b151ad4bc9f2a36ac6a2ec659ad1a7fda823106ff0372ee547ed"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importCosts.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/importCosts.ts",
+      "originalSha256": "e0bcf4f32314a3b5a7b50920a9519ffa65d774aeb5d081bd66fee6151c5f28f3",
+      "currentSha256": "213360ae02ba39ba9eee9223a0901d4ec90d9e936d41326b1b7749e3e78469ce"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importPosMappings.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/pos/importPosMappings.test.ts",
+      "originalSha256": "8d531d27d895e2a9a12cfc3024d399790400aa33260e7574c9fe522179a8a19b",
+      "currentSha256": "996c6d28dd1f1c4c1a4c45025a6f08cb1a432cfa3e662c8da6be9dc42d60a761"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importPosMappings.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/pos/importPosMappings.ts",
+      "originalSha256": "d46451f679373fd5db91f2275d9f2574a14ab13ffec36334cc8b697bcc9b3c7a",
+      "currentSha256": "54cec55d31a5f736132d1df37d09f01e277e515a8492d7c44dfcd754161a146f"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importPosReceipts.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/pos/importPosReceipts.test.ts",
+      "originalSha256": "5a46184d4e682cdb37deab9f32c0e54337f48b9478bf11f5cbd5a5839983ce63",
+      "currentSha256": "0a63335cd1319bfe0c85b47f2101e13fb0b5ffb117db2e8a08e80ad350a4a0a2"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importPosReceipts.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/pos/importPosReceipts.ts",
+      "originalSha256": "912015b966430738e01d17e3b0a1e6c8769ae36d52752f9c9786dab1f7c2f3d1",
+      "currentSha256": "2b6512116eb424f70a35baa12f24cafd145c335205b9b502ce477df5dedc8822"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importProducts.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/importProducts.test.ts",
+      "originalSha256": "3ffa4d431f12b05afb719fa20cb84c0dbd57c2bcbfa3913686d2019528177a28",
+      "currentSha256": "f6da94f6dbb04b51bfaba06b5d1aedc9e62f107433784f7fb16726d5207d29d6"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importProducts.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/importProducts.ts",
+      "originalSha256": "afd6d55dc2586bfd111d899acfcdbe19a68e49b2f30f7dc3a1007ea3bd7839ab",
+      "currentSha256": "5c520087f059836701e51c8d0c2775826870c36f88f89caad13d05bec40e489a"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importPurchaseHistory.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/importPurchaseHistory.test.ts",
+      "originalSha256": "f4d3e0eb9f3afdfe3048af1160f297d0a018f6c9eb9ddcaa4a807c7ff7164ed3",
+      "currentSha256": "f7404d28616f7848b122c6f317d8b975f48be319140dd4de5c2e12475dee4ea9"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importPurchaseHistory.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/importPurchaseHistory.ts",
+      "originalSha256": "ce0aa7733371b431af7a9d7c034a9f10fca87027e201d754f5c4b75855e88182",
+      "currentSha256": "ce0aa7733371b431af7a9d7c034a9f10fca87027e201d754f5c4b75855e88182"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importSources.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/importSources.ts",
+      "originalSha256": "1ee8151fb3771c9facb17f6285ffa4a60d23646eaff9566e98a6b7b9a0d86419",
+      "currentSha256": "1ee8151fb3771c9facb17f6285ffa4a60d23646eaff9566e98a6b7b9a0d86419"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/importTypes.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/importTypes.ts",
+      "originalSha256": "537ab4fec22d6b3fb0a0ded276018234d47db7418bf30a93a7755075269f16bd",
+      "currentSha256": "537ab4fec22d6b3fb0a0ded276018234d47db7418bf30a93a7755075269f16bd"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/opsRecipeConfirmations.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.test.ts",
+      "originalSha256": "3d46be7dec232f64b4214f1943e010421c1b07444ad23c85e356d82f79254c4e",
+      "currentSha256": "c499dbfd362bfe4669946996fca8864b30037ce3ae00ac85efa7c9fa8402002e"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/opsRecipeConfirmations.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.ts",
+      "originalSha256": "842755cfa4c3da5e0b423eb06e4f2efda07713f4f99e3ffcbcaa197d4420858b",
+      "currentSha256": "f2a3a3b047a91f2861fb7593ebe81a52c6776b22834b13e1e37c455088c2b852"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/opsRecipeConfirmations.v1.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json",
+      "originalSha256": "e404a431e6158da28b8ca1bb7918888648aac8730f9dd8fb590ef8bbe235d099",
+      "currentSha256": "ab9224fec56e0af8494d3f4a5f9b83b1f79ec7eb4aed389d9473fd166a7dec3b"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/panPortionEstimates.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/panPortionEstimates.test.ts",
+      "originalSha256": "31ced53605141f577cb5fa7359b49e7736564f9a54f5dbcdfbe736d2ca5ff841",
+      "currentSha256": "8f3a61085e2bc84c2c825d0fede573c44bca31d763e67d1b026dbf0101062bad"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/panPortionEstimates.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/panPortionEstimates.ts",
+      "originalSha256": "e298d85d09cab612772db26835751ac099f7b9313aedc93a6b60152a96b58261",
+      "currentSha256": "c6ac4a7cee593828a7e01a383e0a1f716c90e90c08c560ed9472047cf3f16b16"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/panPortionEstimates.v1.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/panPortionEstimates.v1.json",
+      "originalSha256": "9f5ed453c930b4b8f3166735a6e7b6b5d416ff692ddacabd6d879e19651c51bc",
+      "currentSha256": "528c8e8883d67ede912265206a4945f0288d397948f09f4726f037001e5c5d0d"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/posRecipeReviewTransform.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/pos/posRecipeReviewTransform.test.ts",
+      "originalSha256": "7862ea814f4d470d7f1bb4ddc870b0777d1088c0e75941d1241d975539b5094c",
+      "currentSha256": "6ba8768e8fec9ac9d6de3c5bc49f9c16eec9e11bf3e8a3aa3cbbe5f3c12d85d9"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/posRecipeReviewTransform.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/pos/posRecipeReviewTransform.ts",
+      "originalSha256": "e94ab576060935780893307d16d346d191bc7ede9156bd58dd102606c7819af4",
+      "currentSha256": "e995a83ec71274a195ae5f0163bddc773a1cf62c0ed410793e569b5296bba651"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/read_workbook.py",
+      "newPath": "gcp-backend/src/services/recipeCatalog/imports/read_workbook.py",
+      "originalSha256": "f599ac3c0b7d3ec5772cfcb7c0f80c5f36a4f68049d11465822aee110ceb0967",
+      "currentSha256": "f599ac3c0b7d3ec5772cfcb7c0f80c5f36a4f68049d11465822aee110ceb0967"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/costing/recipeCostHistory.test.ts",
+      "originalSha256": "b9dde94aef1a794632413644766a29a3a32d906896c307ad553bb59b009d8c9b",
+      "currentSha256": "b9dde94aef1a794632413644766a29a3a32d906896c307ad553bb59b009d8c9b"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/recipeCostHistory.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/costing/recipeCostHistory.ts",
+      "originalSha256": "ef40e243905b0a8b7b8e21dab8707404d7a57e1be00f57a8da7e57bab1195d98",
+      "currentSha256": "08970629080118d3ad0fb1240fbf8e3b773cb06af72b71f5596ce1470724ebcd"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/recipeSales.service.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/costing/recipeSales.service.test.ts",
+      "originalSha256": "bbbe15f8e6c58f55cc59516695b28c6d14fd3b7daafb66898b2abeb327677462",
+      "currentSha256": "f921507b99251dee60260305dab42cd91a6d74e108ddf565b65bed6cc9a75a9c"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/recipeSales.service.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/costing/recipeSales.service.ts",
+      "originalSha256": "024b6581f488be32801c4fba9354e39c3752f7b141dd649090a4427170274f1d",
+      "currentSha256": "6e818c9e67a0763ab63d629c3d1a1204cfbac643767b9861d0b303e0a4061feb"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/recipeSales.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/costing/recipeSales.test.ts",
+      "originalSha256": "a8d629ce0ba92ff0822662aebec7f43bd1869e42cbf79da45198dd9f73b9a319",
+      "currentSha256": "0cf3ed350df9a816fc8fa7fc49900a1e237d3365122ad1cde61202b6ec20c125"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/recipeSales.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/costing/recipeSales.ts",
+      "originalSha256": "57d936263dc089107e416e1818cd0667d611f32d6fa2d0af2ceaa15fdd0dc3fc",
+      "currentSha256": "2400e36621a285b2c7036110f04cc7432e330f4de235aaacd96c310596bc50a3"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/recipeSalesTypes.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/costing/recipeSalesTypes.ts",
+      "originalSha256": "71fcd86127d2c31050e161002b5b06106dade9c85422a9dd4710eee1a1e7a8a7",
+      "currentSha256": "71fcd86127d2c31050e161002b5b06106dade9c85422a9dd4710eee1a1e7a8a7"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/scopedPattyCountEstimates.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/purchases/scopedPattyCountEstimates.test.ts",
+      "originalSha256": "61af67574685fc263f7b03a48f4de0ccdc2509059352caac25d4b08cae022214",
+      "currentSha256": "6ae85f7344d7aaa5da1b12b9ba183a2e7500265fefc51845118e1aa95faf0d3c"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/scopedPattyCountEstimates.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/purchases/scopedPattyCountEstimates.ts",
+      "originalSha256": "6c3d041256ca35b2bb0a1c02265068d481ac2877548e5f78fc9a6365d8b63ba9",
+      "currentSha256": "23f6b770c111d4f0627d2249e57364daf5b3bd1cc5ef14b8fcb1649f0909758a"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/scopedPattyCountEstimates.v1.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/purchases/scopedPattyCountEstimates.v1.json",
+      "originalSha256": "1a5ab67f93049f93de3e73dc46e3419ec2f4cde315f4b5e3d46179b5589cf17d",
+      "currentSha256": "1a5ab67f93049f93de3e73dc46e3419ec2f4cde315f4b5e3d46179b5589cf17d"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/sharedTractorPolicy.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/drinks/sharedTractorPolicy.test.ts",
+      "originalSha256": "548b1e0df590efc287c2acce63c7cda29165600d0d7e7beba1a5d0019d880eb2",
+      "currentSha256": "fd7384eb5f509ecebed1d929f074c9b6786bc35a5767d4fa9afed615db46ef3c"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/sharedTractorPolicy.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/drinks/sharedTractorPolicy.ts",
+      "originalSha256": "905c52102d89659f5d690bae23428b91a2c7963c5a4a562783468ae33238858e",
+      "currentSha256": "d109f22b9203b42125a6663a97a259646a7a0618b56616eae28d029cff3022e6"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/sourceWholePrepAllocations.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/sourceWholePrepAllocations.test.ts",
+      "originalSha256": "ca14231c7b7c00b5af6f567c138a2b2668f410433dd980ecb9a04c3a8e8b4cd3",
+      "currentSha256": "a74203657309530e348ec476276a878bd613c329694f620dd4ed35ef3184eeef"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/sourceWholePrepAllocations.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/sourceWholePrepAllocations.ts",
+      "originalSha256": "aea3b9b078c74139c47465c805f3f510252e5ccec41ed643b595c7f39d42ee0f",
+      "currentSha256": "c8c1ff6b1c03fc01295cdaecf44145f41c857341de3b4884f441c7fbf90e98b9"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/sourceWholePrepAllocations.v1.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/sourceWholePrepAllocations.v1.json",
+      "originalSha256": "c1f37a1e2233abe3161d1fe5fe63278cfb98f15e9d9395d3f868b99f5a162259",
+      "currentSha256": "c1f37a1e2233abe3161d1fe5fe63278cfb98f15e9d9395d3f868b99f5a162259"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/toppingPortionEstimates.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/toppingPortionEstimates.test.ts",
+      "originalSha256": "2a7965c5319a63bc5948676a1df3de254f1ac824aa147ebd19f960669b316175",
+      "currentSha256": "0dc955c257c6a2e27023ea92375a691c1bc8606b687bafad37aeff3d9323053f"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/toppingPortionEstimates.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/toppingPortionEstimates.ts",
+      "originalSha256": "2500a9f6408622330c44cadf098e91b24337b2b6bcf0b28a0143d5fbaa3c7f65",
+      "currentSha256": "828a10e83c47a5967cd3a00480ffc91fb0251975bdcbff6404de7bf340246f43"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/toppingPortionEstimates.v1.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/recipes/toppingPortionEstimates.v1.json",
+      "originalSha256": "5425184c03a1791686a7ae6efd910cd541e1a0091c7206ecb4a09e789b3e9e7f",
+      "currentSha256": "56c43331aa351388a0ab3a70657247151535239f1d4ad444e6238ddcddbd542a"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.superseded.v3.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/archive/tractorServingEstimate.superseded.v3.json",
+      "originalSha256": "9d35193f6aed5cbb2158a54e844187c5b67700525025e357b256f8376f02d057",
+      "currentSha256": "9d35193f6aed5cbb2158a54e844187c5b67700525025e357b256f8376f02d057"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.superseded.v4-one-cup.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/archive/tractorServingEstimate.superseded.v4-one-cup.json",
+      "originalSha256": "40129745582a177e1896dc0acf5bd9ad1d679fc28e532aaddda233501c62bb06",
+      "currentSha256": "40129745582a177e1896dc0acf5bd9ad1d679fc28e532aaddda233501c62bb06"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.test.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/drinks/tractorServingEstimate.test.ts",
+      "originalSha256": "342d5fd03dcd1b8909ff90e1df8d6780beaba6282a921042d7346f3caedb925e",
+      "currentSha256": "e49b8d6476674eb11ffb6fb006fbf391ddafcf78f9f936d1ef3b15fd6d31e90a"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.ts",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/drinks/tractorServingEstimate.ts",
+      "originalSha256": "243599fcd32f868f44f8f3a88290910df71084fb533cb39f10ec13de68d2665c",
+      "currentSha256": "79899f052ae249942ea1986d86afaa1a4378acafbed5f751344ef1a936c6df3b"
+    },
+    {
+      "oldPath": "gcp-backend/src/services/recipeCatalog/tractorServingEstimate.v1.json",
+      "newPath": "gcp-backend/src/services/recipeCatalog/rules/drinks/tractorServingEstimate.v1.json",
+      "originalSha256": "9908e644de32380debc30be040a8805eba49361622b951249fd8dffa33d2c01b",
+      "currentSha256": "7849aed8d3564569563e6d4f09ad8564cfd4811a6afbc1b1e057922be31a9bcd"
+    }
+  ]
+}

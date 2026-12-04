@@ -159,7 +159,11 @@ test("per-brand readiness splits development from live targets and preserves exa
       rusty_taco: "/app/analytics/report/rusty?mode=preview",
       dunn_brothers: "/app/analytics/report/dunn?mode=live",
     },
-    brandAvailability: { rusty_taco: "development", dunn_brothers: "ready" },
+    brandAvailability: {
+      rusty_taco: "development",
+      dunn_brothers: "ready",
+      mooyah: "unavailable",
+    },
   };
   const context: ModuleAccessContext = {
     role: "admin",

@@ -21,7 +21,12 @@ const DailyReportsPage: AppPageComponent = () => {
       unauthorizedRedirect: "/app/analytics",
     },
   );
-  if (checking || !moduleAccess.activeBrand) return null;
+  if (
+    checking ||
+    !moduleAccess.activeBrand ||
+    moduleAccess.activeBrand === "mooyah"
+  )
+    return null;
   if (!user?.access || user.access.canManagePlatform)
     return <DailyReportsDashboard />;
   return (
