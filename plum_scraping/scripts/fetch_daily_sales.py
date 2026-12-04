@@ -504,6 +504,19 @@ def fallback_host(host: str) -> Optional[str]:
     return None
 
 
+def report_session_context(
+    cookies: Dict[str, Any], headers: Dict[str, Any], host: Optional[str], host_fallback: bool,
+) -> Tuple[Dict[str, Any], str, Optional[str]]:
+    selected_app = cookies.get("selectedApp")
+    meta = parse_selected_app(selected_app) if selected_app else {}
+    validated_context = headers.get("selected_object_hash")
+    if isinstance(validated_context, dict):
+        meta.update(validated_context)
+    primary = (host or str(headers.get("host") or "").strip() or infer_host_from_cookies(cookies)
+               or "gcpu2.plumpos.com").lower()
+    return meta, primary, fallback_host(primary) if host_fallback else None
+
+
 def build_request_headers(
     host: str,
     csrf: str,
@@ -788,8 +801,7 @@ def main() -> None:
             if csrf and "csrf" not in cookies:
                 cookies["csrf"] = csrf
 
-    selected_app = cookies.get("selectedApp")
-    meta = parse_selected_app(selected_app) if selected_app else {}
+    meta, primary_host, secondary_host = report_session_context(cookies, hdr_meta, ns.host, ns.host_fallback)
 
     store_ids: List[int] = []
     if ns.stores:
@@ -809,12 +821,6 @@ def main() -> None:
     if not store_ids:
         raise SystemExit("No valid store ids (ssPK) resolved.")
 
-    header_host = str(hdr_meta.get("host", "")).strip().lower()
-    inferred_host = infer_host_from_cookies(cookies)
-    primary_host = (ns.host or header_host or inferred_host or "gcpu2.plumpos.com").lower()
-    secondary_host = fallback_host(primary_host)
-    if not ns.host_fallback:
-        secondary_host = None
     if ns.report_source == "auto":
         report_modes = ["weekly", "dashboard"]
     else:
@@ -830,11 +836,11 @@ def main() -> None:
     print(f"[INFO] Date: {ns.busi_date}")
     print(f"[INFO] Stores: {store_ids}")
     print(f"[INFO] Report source: {ns.report_source}")
-    chosen = ns.host or header_host or inferred_host
-    if inferred_host and chosen and str(chosen).lower() != inferred_host:
+    inferred_host = infer_host_from_cookies(cookies)
+    if inferred_host and primary_host != inferred_host:
         print(
             f"[WARN] Cookie/session appears tied to {inferred_host}, "
-            f"but selected host is {chosen}. This commonly causes 401."
+            f"but selected host is {primary_host}. This commonly causes 401."
         )
 
     summary_rows: List[Dict[str, Any]] = []
@@ -847,33 +853,37 @@ def main() -> None:
             cookie_keys = sorted(send_cookies.keys())
             print(f"[DEBUG] sending {len(cookie_keys)} cookies: {cookie_keys}")
             print(f"[DEBUG] cookie header length: {len(cookie_header)}")
+
+        def request_store(store_id: int, action_id: str, path: str):
+            payload = build_payload(
+                busi_date=ns.busi_date,
+                store_id=store_id,
+                meta=meta,
+                action_id=action_id,
+                is_refresh=ns.is_refresh,
+                w_index=ns.w_index,
+                mid=ns.mid,
+                is_sso_multiple_org_exists=ns.is_sso_multiple_org_exists,
+            )
+            return post_with_host_fallback(
+                sess=sess,
+                payload=payload,
+                primary_host=primary_host,
+                secondary_host=secondary_host,
+                path=path,
+                csrf=csrf,
+                send_csrf_headers=ns.send_csrf_headers,
+                cookie_header=cookie_header,
+                store_id=store_id,
+            )
+
         for store_id in store_ids:
             best_row: Optional[Dict[str, Any]] = None
 
             for report_mode in report_modes:
                 action_id, path = REPORT_VARIANTS[report_mode]
-                payload = build_payload(
-                    busi_date=ns.busi_date,
-                    store_id=store_id,
-                    meta=meta,
-                    action_id=action_id,
-                    is_refresh=ns.is_refresh,
-                    w_index=ns.w_index,
-                    mid=ns.mid,
-                    is_sso_multiple_org_exists=ns.is_sso_multiple_org_exists,
-                )
                 try:
-                    resp, host_used, url, _headers = post_with_host_fallback(
-                        sess=sess,
-                        payload=payload,
-                        primary_host=primary_host,
-                        secondary_host=secondary_host,
-                        path=path,
-                        csrf=csrf,
-                        send_csrf_headers=ns.send_csrf_headers,
-                        cookie_header=cookie_header,
-                        store_id=store_id,
-                    )
+                    resp, host_used, url, _headers = request_store(store_id, action_id, path)
                 except RequestException as exc:
                     print(f"[ERR] store={store_id} mode={report_mode} request failed: {exc}")
                     continue
@@ -892,7 +902,12 @@ def main() -> None:
                     if refreshed:
                         session_refreshed = True
                         cookies, hdr_meta = load_auth_files_or_refresh(host_used)
-                        csrf = str(hdr_meta.get("csrf", csrf) or "")
+                        meta, primary_host, secondary_host = report_session_context(
+                            cookies, hdr_meta, ns.host, ns.host_fallback
+                        )
+                        csrf = str(hdr_meta.get("csrf") or "")
+                        if csrf:
+                            cookies.setdefault("csrf", csrf)
                         send_cookies = cookies if ns.full_cookie_jar else build_cookie_subset(cookies)
                         sess.cookies.clear()
                         sess.cookies.update(send_cookies)
@@ -903,17 +918,7 @@ def main() -> None:
                             print(f"[DEBUG] after refresh cookie header length: {len(cookie_header)}")
                         print(f"[WARN] retrying store={store_id} mode={report_mode} after session refresh ...")
                         try:
-                            resp, host_used, url, _headers = post_with_host_fallback(
-                                sess=sess,
-                                payload=payload,
-                                primary_host=primary_host,
-                                secondary_host=secondary_host,
-                                path=path,
-                                csrf=csrf,
-                                send_csrf_headers=ns.send_csrf_headers,
-                                cookie_header=cookie_header,
-                                store_id=store_id,
-                            )
+                            resp, host_used, url, _headers = request_store(store_id, action_id, path)
                         except RequestException as exc:
                             print(
                                 f"[ERR] store={store_id} mode={report_mode} retry failed after refresh: {exc}"

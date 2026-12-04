@@ -590,6 +590,56 @@ class BatchRefreshTests(unittest.TestCase):
             self.assertFalse(second)
             self.assertEqual(run.call_count, 1)
 
+    def test_new_session_is_used_for_retry_and_remaining_stores(self) -> None:
+        for module in (sales_scraper, labor_scraper):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                cookie_file = directory / "cookies"
+                header_file = directory / "headers"
+                cookie_file.write_text('{"JSESSIONID":"old","selectedApp":"null"}')
+                primary = "gcpu1.plumpos.com"
+                refreshed = "gcpu2.plumpos.com"
+                header_file.write_text(json.dumps({"host": primary, "selected_object_hash": {"scuPK": 4}}))
+
+                def renew(**kwargs):
+                    cookie_file.write_text('{"JSESSIONID":"new","selectedApp":"null"}')
+                    header_file.write_text(json.dumps({"host": refreshed, "selected_object_hash": {"scuPK": 9}}))
+                    return True
+
+                calls = []
+
+                def report(**kwargs):
+                    context = (kwargs["payload"]["selectedObjectHash"]
+                               if module is sales_scraper else kwargs["sel_hash"])
+                    calls.append((kwargs["store_id"], kwargs["primary_host"],
+                                  context["scuPK"], kwargs["cookie_header"]))
+                    response = mock.Mock(status_code=401 if len(calls) == 1 else 200,
+                                         headers={}, text="")
+                    response.json.return_value = {}
+                    return response, kwargs["primary_host"], "url", {}
+
+                args = ["report", "--busi-date", "12/04/2026", "--stores", "11,12",
+                        "--cookies-file", str(cookie_file), "--headers-file", str(header_file),
+                        "--out-dir", tmp]
+                if module is sales_scraper:
+                    args += ["--report-source", "weekly"]
+                with (mock.patch.object(sys, "argv", args),
+                      mock.patch.object(module, "maybe_refresh_session", side_effect=renew),
+                      mock.patch.object(module, "post_with_host_fallback", side_effect=report)):
+                    module.main()
+
+                self.assertEqual([(site, host, user) for site, host, user, _ in calls],
+                                 [(11, primary, 4), (11, refreshed, 9), (12, refreshed, 9)])
+                self.assertIn("JSESSIONID=old", calls[0][3])
+                self.assertTrue(all("JSESSIONID=new" in call[3] for call in calls[1:]))
+
+    def test_explicit_cluster_overrides_refreshed_session_host(self) -> None:
+        _, primary, fallback = sales_scraper.report_session_context(
+            {}, {"host": "gcpu1.plumpos.com"}, "gcpu2.plumpos.com", False
+        )
+        self.assertEqual(primary, "gcpu2.plumpos.com")
+        self.assertIsNone(fallback)
+
     def test_sales_refreshes_once(self) -> None:
         self.assert_single_refresh(sales_scraper)
 
