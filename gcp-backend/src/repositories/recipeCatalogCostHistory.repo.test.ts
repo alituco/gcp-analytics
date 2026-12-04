@@ -646,13 +646,12 @@ test("approving a product match leaves its unmeasured density, drained yield, or
     assert.equal(price.knownSubtotal, null);
     assert.deepEqual(price.opsConfirmations, []);
     const line = price.componentCosts[0];
-    assert.partialDeepStrictEqual(line, {
-      missingReason:
-        id === "portion"
-          ? "Portion measurement needed"
-          : "Portion conversion needed",
-      portionReview: { recipeId: id, componentId: `${id}-line` },
-    });
+    assert.equal(
+      line.missingReason,
+      id === "portion" ? "Portion measurement needed" : "Portion conversion needed",
+    );
+    assert.equal(line.portionReview?.recipeId, id);
+    assert.equal(line.portionReview?.componentId, `${id}-line`);
   }
 });
 test("history restricts prices to active import and approved ingredient links, preserving monthly store totals", async (t) => {
