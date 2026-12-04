@@ -829,21 +829,23 @@ def maybe_submit_sso_login(
     password = str(os.getenv(credential_prefix + "_PASSWORD") or "").strip()
     if org == "mooyah" and bool(username) != bool(password):
         raise ValueError("Both Mooyah credential settings must be set")
+    allowed_origins = ["https://sso.plumpos.com"]
+    if org != "mooyah":
+        allowed_origins.append("https://growthsso.altametrics.com")
     end = time.time() + max(timeout, 0.1)
     while time.time() < end:
         switch_to_latest_window(driver)
         current_url = driver.current_url or ""
         if not is_login_url(current_url):
             return False
-        if org == "mooyah":
-            parsed = urlsplit(current_url)
-            if (parsed.scheme, parsed.netloc) != ("https", "sso.plumpos.com"):
-                return False
+        parsed = urlsplit(current_url)
+        if f"{parsed.scheme}://{parsed.netloc}" not in allowed_origins:
+            return False
         try:
             clicked = bool(
                 driver.execute_script(
                     """
-                    if (arguments[2] && window.location.origin !== 'https://sso.plumpos.com') return false;
+                    if (!arguments[2].includes(window.location.origin)) return false;
                     const suppliedUsername = String(arguments[0] || '');
                     const suppliedPassword = String(arguments[1] || '');
                     const username = document.querySelector(
@@ -853,7 +855,7 @@ def maybe_submit_sso_login(
                       '#sso-cust-pwd,input[name="rpass"],input[name="password"],input[type="password"],input[autocomplete="current-password"]'
                     );
                     const setValue = (node, value) => {
-                      if (!node || !value || node.value) return;
+                      if (!node || !value || node.value === value) return;
                       const setter = Object.getOwnPropertyDescriptor(
                         HTMLInputElement.prototype,
                         'value'
@@ -886,7 +888,7 @@ def maybe_submit_sso_login(
                     """,
                     username,
                     password,
-                    org == "mooyah",
+                    allowed_origins,
                 )
             )
             if clicked:
@@ -1272,7 +1274,7 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                     navigation_deadline = time.time() + 5.0
                     while time.time() < navigation_deadline:
                         switch_to_latest_window(driver)
-                        if is_post_org_app_context(driver.current_url or ""):
+                        if is_target_org_app_context(driver.current_url or "", "rusty"):
                             print("[•] org selection confirmed by app navigation")
                             return True
                         time.sleep(0.25)
@@ -1282,7 +1284,7 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                         navigation_deadline = time.time() + 10.0
                         while time.time() < navigation_deadline:
                             switch_to_latest_window(driver)
-                            if is_post_org_app_context(driver.current_url or ""):
+                            if is_target_org_app_context(driver.current_url or "", "rusty"):
                                 print("[•] org selection confirmed by app navigation")
                                 return True
                             time.sleep(0.25)
@@ -2162,7 +2164,12 @@ def main() -> None:
         refresh_count = 0
         next_login_submit_at = 0.0
         login_submit_attempted = False
-        wrong_org_resets = 0
+        recovered_wrong_org = False
+        # An unattended helper shares the report queue with the other brands.
+        # Bound browser selection itself, including repeated unchanged login pages.
+        selection_deadline = time.monotonic() + _positive_float_env(
+            "PLUM_ORG_SELECTION_TIMEOUT_SEC", 120.0
+        )
 
         for _ in range(180):
             switch_to_latest_window(drv)
@@ -2173,73 +2180,52 @@ def main() -> None:
                     f"SSO authentication failed: {login_failure}. "
                     f"Unlock the account or update {password_setting} before retrying."
                 )
-            if is_wrong_org_app_context(pre_cur, target_org):
-                wrong_org_resets += 1
-                wrong_host = extract_host_from_url(pre_cur) or "unknown"
-                print(
-                    "[WARN] current Plum context does not match requested org; "
-                    f"org={target_org} host={wrong_host} reset={wrong_org_resets}"
-                )
-                try:
-                    drv.delete_all_cookies()
-                    drv.get(DEFAULT_LAUNCH_URL if target_org == "rusty" else sso_url)
-                    time.sleep(1.0)
-                except Exception as exc:
-                    print(f"[WARN] failed to reset wrong-org browser context: {exc}")
-                latest_context = {}
-                latest_blob = None
-                latest_host_from_context = None
-                org_selection_done = False
-                next_org_click_at = 0.0
-                last_progress_at = time.time()
-                if wrong_org_resets >= 3:
-                    raise SystemExit(
-                        f"Could not leave wrong Plum organization context for {target_org}."
-                    )
-                continue
-            if is_on_org_chooser_page(drv):
-                if org_selection_done:
-                    print("[•] org chooser appeared; resuming org selection")
-                    next_org_click_at = 0.0
-                org_selection_done = False
-            elif is_target_org_app_context(pre_cur, target_org):
-                org_selection_done = True
+            if not is_wrong_org_app_context(pre_cur, target_org):
+                if is_on_org_chooser_page(drv):
+                    if org_selection_done:
+                        print("[•] org chooser appeared; resuming org selection")
+                        next_org_click_at = 0.0
+                    org_selection_done = False
+                elif is_target_org_app_context(pre_cur, target_org):
+                    org_selection_done = True
 
-            _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(
-                drv,
-                active_launch_url,
-                plumpos_hits,
-                pinned_host,
-                force_launch_redirect=not org_selection_done,
-            )
-            maybe_dismiss_interstitial_popup(drv, timeout=0.5)
-            maybe_accept_resolution_warning(drv, timeout=0.6)
+                _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(
+                    drv,
+                    active_launch_url,
+                    plumpos_hits,
+                    pinned_host,
+                    force_launch_redirect=not org_selection_done,
+                )
+                maybe_dismiss_interstitial_popup(drv, timeout=0.5)
+                maybe_accept_resolution_warning(drv, timeout=0.6)
 
             switch_to_latest_window(drv)
             mid_cur = (drv.current_url or "").strip()
-            if is_wrong_org_app_context(mid_cur, target_org):
-                wrong_org_resets += 1
-                wrong_host = extract_host_from_url(mid_cur) or "unknown"
-                print(
-                    "[WARN] browser entered the wrong Plum organization; "
-                    f"org={target_org} host={wrong_host} reset={wrong_org_resets}"
+            if not ns.use_current_page and time.monotonic() >= selection_deadline:
+                raise SystemExit(
+                    f"Timed out waiting for the {target_org} Plum session "
+                    f"at {_summarize_browser_url(mid_cur)}."
                 )
-                try:
-                    drv.delete_all_cookies()
-                    drv.get(DEFAULT_LAUNCH_URL if target_org == "rusty" else sso_url)
-                    time.sleep(1.0)
-                except Exception as exc:
-                    print(f"[WARN] failed to reset wrong-org browser context: {exc}")
+            if is_wrong_org_app_context(mid_cur, target_org):
+                wrong_host = extract_host_from_url(mid_cur) or "unknown"
+                if recovered_wrong_org:
+                    raise SystemExit(
+                        f"Plum returned {wrong_host} again after signing in for {target_org}."
+                    )
+                print(f"[WARN] reached {wrong_host} while selecting {target_org}; restarting SSO")
+                recovered_wrong_org = True
+                drv.delete_all_cookies()
+                # Start with SSO, without replaying the rejected tenant's app context.
+                drv.get(sso_url)
+                login_submit_attempted = False
+                next_login_submit_at = 0.0
+                org_click_attempts = 0
                 latest_context = {}
                 latest_blob = None
                 latest_host_from_context = None
                 org_selection_done = False
                 next_org_click_at = 0.0
                 last_progress_at = time.time()
-                if wrong_org_resets >= 3:
-                    raise SystemExit(
-                        f"Could not leave wrong Plum organization context for {target_org}."
-                    )
                 continue
             if (
                 is_login_url(mid_cur)
@@ -2256,6 +2242,8 @@ def main() -> None:
                         f"SSO authentication failed: {login_failure}. "
                         f"Unlock the account or update {password_setting} before retrying."
                     )
+                if is_wrong_org_app_context(mid_cur, target_org):
+                    continue
             if is_on_org_chooser_page(drv):
                 if org_selection_done:
                     print("[•] org chooser appeared; resuming org selection")
@@ -2264,13 +2252,12 @@ def main() -> None:
             elif is_target_org_app_context(mid_cur, target_org):
                 org_selection_done = True
 
-            if not org_selection_done and time.time() >= next_org_click_at:
+            if not org_selection_done and not is_login_url(mid_cur) and time.time() >= next_org_click_at:
                 # On first attempt, wait for org chooser page to render after login
                 if org_click_attempts == 0:
-                    if not is_login_url(mid_cur):
-                        print("[•] waiting for org chooser page to appear...")
-                        wait_for_org_chooser_page(drv, timeout=10)
-                        time.sleep(1.0)  # extra settle time for JS rendering
+                    print("[•] waiting for org chooser page to appear...")
+                    wait_for_org_chooser_page(drv, timeout=10)
+                    time.sleep(1.0)  # extra settle time for JS rendering
 
                 org_selection_submitted = False
                 if target_org == "rusty":

@@ -172,7 +172,7 @@ class MooyahHostTests(unittest.TestCase):
             mock.patch.object(session_helper.time, "sleep"),
         ):
             self.assertTrue(session_helper.maybe_submit_sso_login(driver, org="mooyah"))
-            self.assertEqual(driver.execute_script.call_args.args[1:], ("", "", True))
+            self.assertEqual(driver.execute_script.call_args.args[1:], ("", "", ["https://sso.plumpos.com"]))
             for url in ("https://elsewhere.example/login", "http://sso.plumpos.com/hwsso/#/login"):
                 driver.current_url = "https://sso.plumpos.com/hwsso/#/login"
                 driver.execute_script.reset_mock()
@@ -191,6 +191,61 @@ class MooyahHostTests(unittest.TestCase):
 
 
 class BrowserProfileGuardTests(unittest.TestCase):
+    def test_rusty_login_recovers_once_after_landing_in_dunn(self) -> None:
+        wrong_url = "https://dbcu1.plumpos.com/dbc/hwposdashboard/"
+        for recovered in (True, False):
+            with self.subTest(recovered=recovered), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                driver = mock.MagicMock()
+                driver.get.side_effect = lambda url: setattr(driver, "current_url", url)
+                driver.get_cookies.return_value = [{"name": "JSESSIONID", "value": "fixture"}]
+                login_destinations = iter([
+                    wrong_url, session_helper.DEFAULT_LAUNCH_URL if recovered else wrong_url
+                ])
+
+                def submit(driver, **kwargs):
+                    driver.current_url = next(login_destinations)
+                    return True
+
+                args = ["session", "--org", "rusty", "--profile-lock-file", str(directory / "lock"),
+                        "--cookies-file", str(directory / "cookies"), "--headers-file", str(directory / "headers")]
+                host = "gcpu2.plumpos.com"
+                with (
+                    mock.patch.object(sys, "argv", args),
+                    mock.patch.object(session_helper, "start_driver_with_retries", return_value=(driver, None)),
+                    mock.patch.object(session_helper, "wait_for_profile_processes_to_exit", return_value=[]),
+                    mock.patch.object(session_helper, "load_dotenv", None),
+                    mock.patch.object(session_helper.time, "sleep"),
+                    mock.patch.object(session_helper, "detect_sso_auth_failure", return_value=None),
+                    mock.patch.object(session_helper, "is_on_org_chooser_page", return_value=False),
+                    mock.patch.object(session_helper, "wait_for_org_chooser_page"),
+                    mock.patch.object(session_helper, "maybe_dismiss_interstitial_popup"),
+                    mock.patch.object(session_helper, "maybe_accept_resolution_warning"),
+                    mock.patch.object(session_helper, "maybe_click_rusty_org_card", return_value=False),
+                    mock.patch.object(session_helper, "maybe_submit_sso_login", side_effect=submit) as login,
+                    mock.patch.object(session_helper, "collect_csrf_candidates", return_value=["fixture"]),
+                    mock.patch.object(session_helper, "read_user_agent", return_value="test"),
+                    mock.patch.object(session_helper, "run_validation_probe", return_value=(host, "fixture", "hwot007")),
+                ):
+                    if recovered:
+                        session_helper.main()
+                        self.assertEqual(json.loads((directory / "headers").read_text())["host"], host)
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "returned dbcu1.plumpos.com again"):
+                            session_helper.main()
+                        self.assertFalse((directory / "headers").exists())
+                self.assertEqual(login.call_count, 2)
+                driver.delete_all_cookies.assert_called_once()
+                self.assertEqual(driver.get.call_args.args, (session_helper.SSO_URL,))
+
+    def test_shared_credentials_are_only_used_on_recognized_sso_origins(self) -> None:
+        driver = mock.MagicMock()
+        for org in ("rusty", "dunn"):
+            for url in ("https://another.example/#/login", "http://growthsso.altametrics.com/#/login"):
+                driver.current_url = url
+                self.assertFalse(session_helper.maybe_submit_sso_login(driver, org=org))
+        driver.execute_script.assert_not_called()
+
     def test_detects_locked_sso_account(self) -> None:
         driver = mock.MagicMock()
         driver.current_url = "https://growthsso.altametrics.com/hwsso/#/login"
