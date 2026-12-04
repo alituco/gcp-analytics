@@ -303,11 +303,11 @@ test("scheduler awaits Dunn before MOOYAH and honors the independent dry-run swi
   ]);
 });
 
-test("manual MOOYAH sales starts live discovery without a seeded config or enabled-store checklist", async (t) => {
+test("manual MOOYAH sales requires ingestion enabled and discovers stores without a checklist", async (t) => {
   const { queuePlumManualIngestion } =
     await import("../rusty/rustyPlumIngestion.service");
   const { chainedPlumBrands } = await import("./chainedPlumIngestion");
-  let configSeeded = false;
+  let enabled: boolean | undefined;
   const runCalls: number[] = [];
   t.mock.method(
     chainedPlumBrands.mooyah,
@@ -331,9 +331,10 @@ test("manual MOOYAH sales starts live discovery without a seeded config or enabl
       };
     if (sql.includes("FROM plum_ingestion_configs"))
       return {
-        rows: configSeeded
-          ? [{ enabled: false, dry_run_enabled: false, alert_recipients: [] }]
-          : [],
+        rows:
+          enabled === undefined
+            ? []
+            : [{ enabled, dry_run_enabled: false, alert_recipients: [] }],
       };
     assert.match(sql, /INSERT INTO plum_ingestion_runs/);
     assert.deepEqual(values, ["mooyah", "manual", businessDate, 42]);
@@ -344,10 +345,18 @@ test("manual MOOYAH sales starts live discovery without a seeded config or enabl
     targetDate: businessDate,
     requestedByUserId: 42,
   } as const;
+  await assert.rejects(
+    queuePlumManualIngestion(request),
+    /MOOYAH ingestion is currently disabled/,
+  );
+  enabled = false;
+  await assert.rejects(
+    queuePlumManualIngestion(request),
+    /MOOYAH ingestion is currently disabled/,
+  );
+  enabled = true;
   assert.equal((await queuePlumManualIngestion(request)).id, 9);
-  configSeeded = true;
-  assert.equal((await queuePlumManualIngestion(request)).id, 9);
-  assert.deepEqual(runCalls, [9, 9]);
+  assert.deepEqual(runCalls, [9]);
 });
 
 test("a replay of a finished or already running MOOYAH run stops before the host and fact tables", async (t) => {
