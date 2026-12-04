@@ -127,6 +127,51 @@ test("bootstrap defaults to account reporting while preserving independent grant
   assert.equal(result.accessView?.selectedContext, "account");
 });
 
+test("only the active platform context can run MOOYAH Plum before stores exist", () => {
+  const assigned = loaded();
+  assigned.snapshot = {
+    ...assigned.snapshot,
+    platformAdmin: { isActive: true, revision: 1 },
+  };
+  assigned.stores = [];
+  const path = "/rusty/plum/manual-ingestion";
+  const moduleId = "plum-ingestion-settings";
+  for (const context of [undefined, "platform"]) {
+    const auth = buildV2RequestAuthContext(
+      assigned,
+      request(path, context, "POST"),
+    );
+    assert.equal(auth.accessV2?.operation.kind, "platform-admin");
+    assert.equal(auth.hasCapability("mooyah.plum.admin"), true);
+    assert.deepEqual(auth.accessView?.effectiveModulesByBrand.mooyah, [
+      moduleId,
+    ]);
+    for (const brand of ["dunn_brothers", "rusty_taco"]) {
+      assert.ok(
+        !auth.accessView?.effectiveModulesByBrand[brand]?.includes(moduleId),
+      );
+    }
+    assert.deepEqual(auth.accessibleStoreIdsByBrand.mooyah ?? [], []);
+    assert.deepEqual(auth.accessibleStoreIdNumsByBrand.mooyah ?? [], []);
+  }
+  const organization = `organization:${org}`;
+  const owner = buildV2RequestAuthContext(
+    assigned,
+    request("/auth/me", organization),
+  );
+  assert.equal(owner.hasCapability("mooyah.plum.admin"), false);
+  assert.equal(owner.accessView?.effectiveModulesByBrand.mooyah, undefined);
+  for (const [account, context] of [
+    [assigned, organization],
+    [loaded(), undefined],
+  ] as const) {
+    assert.throws(
+      () => buildV2RequestAuthContext(account, request(path, context, "POST")),
+      { code: "PLATFORM_REQUIRED" },
+    );
+  }
+});
+
 test("an old-cookie owner has only their business roster, no implicit platform or DBAC authority", () => {
   const own = `organization:${org}`;
   const result = buildV2RequestAuthContext(

@@ -11,6 +11,7 @@ import { env } from "../../config/env";
 import { requireAuth } from "../../middleware/requireAuth";
 import { me } from "../../controllers/auth.controller";
 import { getStores } from "../../controllers/stores.controller";
+import { runPlumManualIngestion } from "../../controllers/rusty.controller";
 import { getAccessExecution } from "./runtime";
 import {
   accessDatabaseConfigured,
@@ -85,6 +86,12 @@ describe(
       const app = express();
       app.use(cookieParser());
       app.get("/api/auth/me", requireAuth, me);
+      app.post(
+        "/api/rusty/plum/manual-ingestion",
+        express.json(),
+        requireAuth,
+        runPlumManualIngestion,
+      );
       app.post(
         `/api/access/organizations/${org}/invitations`,
         requireAuth,
@@ -168,6 +175,41 @@ describe(
           .status,
         403,
       );
+    });
+    test("MOOYAH Run follows the current platform assignment and selected context on the same cookie", async () => {
+      const run = (context?: string) =>
+        fetch(`${base}/api/rusty/plum/manual-ingestion`, {
+          method: "POST",
+          headers: {
+            Cookie: cookie,
+            Origin: "http://localhost:3040",
+            "Content-Type": "application/json",
+            ...(context ? { "X-Access-Context": context } : {}),
+          },
+          // A validation failure proves the authorized request reached the controller
+          // without creating a job or contacting Plum.
+          body: JSON.stringify({ brandKey: "mooyah", targetDate: "invalid" }),
+        });
+      assert.equal((await run()).status, 403);
+      await db.query(
+        "INSERT INTO platform_admin_assignments(user_id, is_active) VALUES ($1, true)",
+        [userId],
+      );
+      try {
+        const allowed = await run("platform");
+        assert.equal(allowed.status, 400);
+        assert.equal(
+          (await allowed.json()).detail,
+          "targetDate must be YYYY-MM-DD",
+        );
+        assert.equal((await run(`organization:${org}`)).status, 403);
+      } finally {
+        await db.query(
+          "UPDATE platform_admin_assignments SET is_active = false WHERE user_id = $1",
+          [userId],
+        );
+      }
+      assert.equal((await run()).status, 403);
     });
     test("old-session v2 mutations still require the configured browser origin", async () => {
       const request = (origin?: string) =>

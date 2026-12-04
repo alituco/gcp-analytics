@@ -3,6 +3,8 @@ import test from "node:test";
 import type { Request, Response } from "express";
 
 import { pool } from "../config/db";
+import { buildV2RequestAuthContext } from "../services/accessV2/http";
+import { adapterExecution } from "../services/accessV2/adapterTestSupport";
 import {
   getPlumIngestionSettings,
   runPlumManualIngestion,
@@ -51,6 +53,28 @@ test("MOOYAH-only operator can read MOOYAH settings on the shared route", async 
 test("assigned platform admin can read MOOYAH ingestion settings without access to its stores", async (t) => {
   t.mock.method(pool, "query", async () => ({ rows: [] }));
   const req = request("dunn_brothers", "mooyah.plum.admin");
+  req.query.brandKey = "mooyah";
+  const out = response();
+  await getPlumIngestionSettings(req, out.res);
+  assert.equal(out.status(), 200);
+  assert.equal((out.data() as { brandKey: string }).brandKey, "mooyah");
+});
+
+test("MOOYAH settings accept a real V2 platform scope with no restaurant records", async (t) => {
+  t.mock.method(pool, "query", async () => ({ rows: [] }));
+  const loaded = adapterExecution().loaded;
+  loaded.snapshot = {
+    ...loaded.snapshot,
+    platformAdmin: { isActive: true, revision: 1 },
+  };
+  const authz = buildV2RequestAuthContext(loaded, {
+    method: "GET",
+    baseUrl: "/api",
+    path: "/rusty/plum/ingestion-settings",
+    query: { brandKey: "mooyah" },
+    headers: {},
+  });
+  const req = Object.assign(request("mooyah", ""), { authz });
   req.query.brandKey = "mooyah";
   const out = response();
   await getPlumIngestionSettings(req, out.res);

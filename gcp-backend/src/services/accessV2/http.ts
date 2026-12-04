@@ -158,17 +158,15 @@ export function buildAccessView(
       )
         continue;
       for (const brandKey of Object.keys(definition.readiness)) {
+        const permission = authorizeModuleOperation(context, {
+          moduleId,
+          action: "read",
+          brandKey,
+        });
+        if (!permission.ok) continue;
         if (
-          !authorizeModuleOperation(context, {
-            moduleId,
-            action: "read",
-            brandKey,
-          }).ok
-        )
-          continue;
-        if (
-          definition.dataScope === "store_dates" ||
-          definition.dataScope === "stores"
+          permission.value.dataScope === "store_dates" ||
+          permission.value.dataScope === "stores"
         ) {
           if (
             !resolveStoreScope(
@@ -263,6 +261,7 @@ export function buildV2RequestAuthContext(
       "data_validation.admin",
       "dunn.lto.manage",
       "dunn.plum.admin",
+      "mooyah.plum.admin",
       "rusty.plum.admin",
       "store_profiles.tags.edit",
       "store_profiles.edit",
@@ -357,7 +356,7 @@ export function buildV2RequestAuthContext(
     )) {
       const moduleIds = modules.filter((id) =>
         ["stores", "store_dates"].includes(
-          getModuleDefinition(id)?.dataScope ?? "",
+          getModuleDefinition(id, ACCESS_MANIFEST, brandKey)?.dataScope ?? "",
         ),
       );
       if (moduleIds.length && context) {

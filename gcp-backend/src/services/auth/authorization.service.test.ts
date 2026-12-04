@@ -141,7 +141,12 @@ test("V2 is required by default and unknown legacy accounts never reach legacy g
         status: 403,
       });
     }
-    assert.deepEqual(lookups, { dbac: 0, brands: 0, stores: 0, platformAdmin: 0 });
+    assert.deepEqual(lookups, {
+      dbac: 0,
+      brands: 0,
+      stores: 0,
+      platformAdmin: 0,
+    });
     process.env.ACCESS_REQUIRE_V2 = "false";
     assert.equal((await buildRequestAuthContext(100))?.role, "admin");
   } finally {

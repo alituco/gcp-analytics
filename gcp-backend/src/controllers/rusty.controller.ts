@@ -622,7 +622,13 @@ async function resolvePlumAdminScope(
     mooyah: "mooyah.plum.admin",
   } as const;
   const cap = requireCapability(scoped.authz, capabilities[brandKey]);
-  if (!cap.ok && !(brandKey === RUSTY_BRAND_KEY && canReadAccessModule("daily-reports", RUSTY_BRAND_KEY))) {
+  if (
+    !cap.ok &&
+    !(
+      brandKey === RUSTY_BRAND_KEY &&
+      canReadAccessModule("daily-reports", RUSTY_BRAND_KEY)
+    )
+  ) {
     res.status(cap.status).json({
       error: cap.error,
       detail: cap.detail,
@@ -644,8 +650,8 @@ async function authorizePlumIngestionAdmin(
     // An assigned platform admin may operate this brand-wide job before the
     // first MOOYAH restaurant is active. Other brand and store routes stay scoped.
     if (
-      !authz.hasBrandAccess(brandKey) &&
-      authz.hasCapability("mooyah.plum.admin")
+      authz.hasCapability("mooyah.plum.admin") &&
+      (authz.accessV2 || !authz.hasBrandAccess(brandKey))
     ) {
       return authz;
     }
