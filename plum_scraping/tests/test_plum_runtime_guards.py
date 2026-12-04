@@ -633,6 +633,20 @@ class BatchRefreshTests(unittest.TestCase):
                 self.assertIn("JSESSIONID=old", calls[0][3])
                 self.assertTrue(all("JSESSIONID=new" in call[3] for call in calls[1:]))
 
+    def test_modern_context_omits_unvalidated_legacy_account_ids(self) -> None:
+        legacy = {"scuPK": 91, "frnchGrpPk": 22}
+        current = {"scuPK": 32, "saPK": 0, "wIndex": 4, "isSSOMultipleOrgExists": False}
+        selection = sales_scraper.build_sel_hash(11, legacy, None, "report", None, current)
+        self.assertEqual(selection, {**current, "ssPK": 11, "mid": "report"})
+        legacy_selection = sales_scraper.build_sel_hash(11, legacy, None, "report", None)
+        self.assertEqual(legacy_selection["scuPK"], 91)
+        self.assertEqual(legacy_selection["frnchGrpPk"], 22)
+        self.assertEqual(legacy_selection["wIndex"], 0)
+        self.assertTrue(legacy_selection["isSSOMultipleOrgExists"])
+        override = sales_scraper.build_sel_hash(11, legacy, 2, "report", True, current)
+        self.assertEqual(override["wIndex"], 2)
+        self.assertTrue(override["isSSOMultipleOrgExists"])
+
     def test_explicit_cluster_overrides_refreshed_session_host(self) -> None:
         _, primary, fallback = sales_scraper.report_session_context(
             {}, {"host": "gcpu1.plumpos.com"}, "gcpu2.plumpos.com", False

@@ -24,7 +24,10 @@ from urllib.parse import unquote
 import requests
 from requests import RequestException, Response
 
-from fetch_daily_sales import report_session_context
+if __package__:
+    from .fetch_daily_sales import build_sel_hash, report_session_context
+else:
+    from fetch_daily_sales import build_sel_hash, report_session_context
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -223,29 +226,6 @@ def extract_labor_metrics(
 
 def build_payload(busi_date: str) -> Dict[str, Any]:
     return {"busiDate": busi_date}
-
-
-def build_sel_hash(
-    store_id: int,
-    meta: Dict[str, Any],
-    w_index: int,
-    mid: str,
-    is_sso_multiple_org_exists: bool,
-) -> Dict[str, Any]:
-    return {
-        "ssPK": store_id,
-        "sccPK": int(meta.get("sccPK", 12002)),
-        "scaPK": int(meta.get("scaPK", 12610)),
-        "saPK": int(meta.get("saPK", 17)),
-        "scPK": int(meta.get("scPK", 12002)),
-        "scuPK": int(meta.get("scuPK", 54953)),
-        "sauPK": int(meta.get("sauPK", 52303)),
-        "wIndex": int(w_index),
-        "mid": mid,
-        "frnchGrpPk": int(meta.get("frnchGrpPk", 17201)),
-        "frnchUserPk": int(meta.get("frnchUserPk", 15151)),
-        "isSSOMultipleOrgExists": bool(is_sso_multiple_org_exists),
-    }
 
 
 def make_headers(host: str, sel_hash: Dict[str, Any]) -> Dict[str, str]:
@@ -498,12 +478,12 @@ def main() -> None:
     )
     ap.add_argument("--cookies-file", type=Path, default=COOKIES_FILE)
     ap.add_argument("--headers-file", type=Path, default=HEADERS_FILE)
-    ap.add_argument("--w-index", type=int, default=0)
+    ap.add_argument("--w-index", type=int, default=None)
     ap.add_argument("--mid", default="Menu_ZipPosRpt_Dashboard")
     ap.add_argument(
         "--is-sso-multiple-org-exists",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=None,
     )
     ap.add_argument(
         "--out-dir",
@@ -671,6 +651,7 @@ def main() -> None:
                 w_index=ns.w_index,
                 mid=ns.mid,
                 is_sso_multiple_org_exists=ns.is_sso_multiple_org_exists,
+                validated_context=hdr_meta.get("selected_object_hash"),
             )
             return post_with_host_fallback(
                 sess=sess,

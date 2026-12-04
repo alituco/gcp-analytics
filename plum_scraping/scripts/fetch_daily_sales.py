@@ -365,15 +365,54 @@ def day_row_debug_fields(payload: Dict[str, Any], busi_date: str) -> Dict[str, A
     return out
 
 
+def build_sel_hash(
+    store_id: int,
+    meta: Dict[str, Any],
+    w_index: Optional[int],
+    mid: str,
+    is_sso_multiple_org_exists: Optional[bool],
+    validated_context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    if w_index is None:
+        w_index = (validated_context or {}).get("wIndex", 0)
+    if is_sso_multiple_org_exists is None:
+        is_sso_multiple_org_exists = (validated_context or {}).get("isSSOMultipleOrgExists", True)
+    if validated_context:
+        # Account and franchise keys must come from this authenticated session.
+        # Legacy captures below predate the helper's validated selection metadata.
+        return {
+            **validated_context,
+            "ssPK": store_id,
+            "wIndex": int(w_index),
+            "mid": mid,
+            "isSSOMultipleOrgExists": bool(is_sso_multiple_org_exists),
+        }
+    return {
+        "ssPK": store_id,
+        "sccPK": int(meta.get("sccPK", 12002)),
+        "scaPK": int(meta.get("scaPK", 12610)),
+        "saPK": int(meta.get("saPK", 17)),
+        "scPK": int(meta.get("scPK", 12002)),
+        "scuPK": int(meta.get("scuPK", 54953)),
+        "sauPK": int(meta.get("sauPK", 52303)),
+        "wIndex": int(w_index),
+        "mid": mid,
+        "frnchGrpPk": int(meta.get("frnchGrpPk", 17201)),
+        "frnchUserPk": int(meta.get("frnchUserPk", 15151)),
+        "isSSOMultipleOrgExists": bool(is_sso_multiple_org_exists),
+    }
+
+
 def build_payload(
     busi_date: str,
     store_id: int,
     meta: Dict[str, Any],
     action_id: str,
     is_refresh: bool,
-    w_index: int,
+    w_index: Optional[int],
     mid: str,
-    is_sso_multiple_org_exists: bool,
+    is_sso_multiple_org_exists: Optional[bool],
+    validated_context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     object_hash: Dict[str, Any] = {
         "busiDate": busi_date,
@@ -389,20 +428,9 @@ def build_payload(
             "actionID": action_id,
         },
         "objectHash": object_hash,
-        "selectedObjectHash": {
-            "ssPK": store_id,
-            "sccPK": int(meta.get("sccPK", 12002)),
-            "scaPK": int(meta.get("scaPK", 12610)),
-            "saPK": int(meta.get("saPK", 17)),
-            "scPK": int(meta.get("scPK", 12002)),
-            "scuPK": int(meta.get("scuPK", 54953)),
-            "sauPK": int(meta.get("sauPK", 52303)),
-            "wIndex": int(w_index),
-            "mid": mid,
-            "frnchGrpPk": int(meta.get("frnchGrpPk", 17201)),
-            "frnchUserPk": int(meta.get("frnchUserPk", 15151)),
-            "isSSOMultipleOrgExists": bool(is_sso_multiple_org_exists),
-        },
+        "selectedObjectHash": build_sel_hash(
+            store_id, meta, w_index, mid, is_sso_multiple_org_exists, validated_context
+        ),
     }
 
 
@@ -664,12 +692,12 @@ def main() -> None:
     ap.add_argument("--cookies-file", type=Path, default=COOKIES_FILE)
     ap.add_argument("--headers-file", type=Path, default=HEADERS_FILE)
     ap.add_argument("--is-refresh", action="store_true", default=True)
-    ap.add_argument("--w-index", type=int, default=0)
+    ap.add_argument("--w-index", type=int, default=None)
     ap.add_argument("--mid", default="Menu_ZipPosRpt_Dashboard")
     ap.add_argument(
         "--is-sso-multiple-org-exists",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=None,
     )
     ap.add_argument(
         "--out-dir",
@@ -864,6 +892,7 @@ def main() -> None:
                 w_index=ns.w_index,
                 mid=ns.mid,
                 is_sso_multiple_org_exists=ns.is_sso_multiple_org_exists,
+                validated_context=hdr_meta.get("selected_object_hash"),
             )
             return post_with_host_fallback(
                 sess=sess,
