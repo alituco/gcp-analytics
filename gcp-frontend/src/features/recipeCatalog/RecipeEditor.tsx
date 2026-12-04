@@ -33,6 +33,7 @@ import {
   fluidOunces,
   formatQuantity,
   hasEnteredPortion,
+  isBatchYieldOnlyChange,
   lineForChoice,
   lineName,
   mergeReviewedLines,
@@ -349,7 +350,14 @@ function RecipeHistory({
         <ol className={styles.history}>
           {history.map((entry, i) => (
             <li key={entry.recordedAt + i}>
-              <strong>Effective {dateLabel(entry.effectiveDate)}</strong>
+              <strong>
+                {isBatchYieldOnlyChange(
+                  entry.previousDefinition,
+                  entry.definition,
+                )
+                  ? "Batch yield updated"
+                  : "Effective " + dateLabel(entry.effectiveDate)}
+              </strong>
               <small>
                 {entry.actorEmail} · Saved{" "}
                 {new Date(entry.recordedAt).toLocaleString()}
@@ -548,7 +556,11 @@ export function RecipeEditor({
   initialPosition?: number;
   onBack: () => void;
   onForbidden: () => void;
-  onSaved: (recipeId: string, effectiveDate: string) => void;
+  onSaved: (
+    recipeId: string,
+    effectiveDate: string,
+    yieldOnly: boolean,
+  ) => void;
   onMeasurementChanged: () => void;
 }) {
   const [date, setDate] = useState(initialDate || businessDate);
@@ -778,6 +790,8 @@ export function RecipeEditor({
   const duplicateFromRecipeId =
     mode === "duplicate" && sourceId ? sourceId : undefined;
   const editId = mode === "edit" ? sourceId : null;
+  const yieldOnly =
+    mode === "edit" && isBatchYieldOnlyChange(state?.definition, definition);
   const preview =
     pricedDraft?.definition === definition && pricedDraft.effectiveDate === date
       ? pricedDraft.cost
@@ -943,7 +957,7 @@ export function RecipeEditor({
         ...body,
         requestId: lastSave.current.id,
       });
-      onSaved(saved.recipeId, date);
+      onSaved(saved.recipeId, date, yieldOnly);
     } catch (err) {
       setSaveError(message(err));
       if (err instanceof ApiError && err.status === 409) setConflict(true);
@@ -1195,23 +1209,25 @@ export function RecipeEditor({
                         )}
                       </div>
                     )}
-                    <div className={styles.dateField}>
-                      <label className={styles.label}>
-                        Starts on (Central time)
-                        <input
-                          type="date"
-                          required
-                          value={date}
-                          disabled={saving || loading}
-                          onChange={(e) => changeDate(e.target.value)}
-                        />
-                        <small className={styles.muted}>
-                          {mode === "edit"
-                            ? "Ingredient changes start on this date."
-                            : "Costs use this version from this date."}
-                        </small>
-                      </label>
-                    </div>
+                    {!yieldOnly && (
+                      <div className={styles.dateField}>
+                        <label className={styles.label}>
+                          Starts on (Central time)
+                          <input
+                            type="date"
+                            required
+                            value={date}
+                            disabled={saving || loading}
+                            onChange={(e) => changeDate(e.target.value)}
+                          />
+                          <small className={styles.muted}>
+                            {mode === "edit"
+                              ? "Ingredient changes start on this date."
+                              : "Costs use this version from this date."}
+                          </small>
+                        </label>
+                      </div>
+                    )}
                   </div>
                 </section>
                 <section className={styles.card}>
@@ -1862,11 +1878,13 @@ export function RecipeEditor({
                   >
                     {saving
                       ? "Saving…"
-                      : date > businessDate()
-                        ? "Schedule for " + dateLabel(date)
-                        : mode === "edit"
-                          ? "Save changes"
-                          : "Save recipe"}
+                      : yieldOnly
+                        ? "Save batch yield"
+                        : date > businessDate()
+                          ? "Schedule for " + dateLabel(date)
+                          : mode === "edit"
+                            ? "Save changes"
+                            : "Save recipe"}
                   </button>
                   <button
                     type="button"
