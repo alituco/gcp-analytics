@@ -1612,12 +1612,6 @@ function BrandIngestionSettings({
           </Card.Title>
         </Card.Header>
         <Card.Body>
-          {brandKey === "mooyah" && !settingsLoading && !settings.enabled && (
-            <p className="text-muted">
-              Enable MOOYAH ingestion and save settings to run sales for a
-              business date.
-            </p>
-          )}
           <div className="row g-3 align-items-end">
             <div className="col-md-4">
               <Form.Group controlId="manual-ingestion-date">
@@ -1635,7 +1629,6 @@ function BrandIngestionSettings({
                 variant="outline-primary"
                 onClick={() => void onRunManualIngestion()}
                 disabled={
-                  (brandKey === "mooyah" && !settings.enabled) ||
                   manualIngestionLoading ||
                   manualDryIngestionLoading ||
                   !/^\d{4}-\d{2}-\d{2}$/.test(targetDate)

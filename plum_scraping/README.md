@@ -125,8 +125,8 @@ Endpoint:
 In **Plum Ingestion Settings**, select **MOOYAH**, choose a business date and
 click **Run Manual Ingestion**. Each run asks Plum for the restaurants visible
 in the MOOYAH POS Dashboard and fetches their sales for the selected date.
-Enable and save **Ingestion Enabled** to allow manual runs and scheduled
-sales. **Dry Runs Enabled** controls the separate dry-run schedule.
+The same discovery runs for scheduled sales. Both scheduling switches can stay
+off for manual runs.
 
 The dashboard sends `POST /mooyah_plum_daily_sales_report` with
 `all_stores: true`, the business date and the lookback window. Set
