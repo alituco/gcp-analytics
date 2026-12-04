@@ -6,6 +6,7 @@ import {
 import { sendPlumFailureAlert } from "../../rusty/rustyOpsAlert.service";
 import {
   DunnHotColdBatchRefreshError,
+  DunnHotColdError,
   refreshDunnHotColdWeeks,
 } from "./analysis.service";
 
@@ -190,6 +191,17 @@ export async function runDunnHotColdScheduledRefresh(
         } catch (error) {
           if (error instanceof DunnHotColdBatchRefreshError) {
             for (const failure of error.failures) {
+              // The only acknowledged gap in this week is Thanksgiving Day.
+              // Keep retrying publication in case more source data arrives.
+              if (
+                failure.weekStart === "2026-11-23" &&
+                failure.error instanceof DunnHotColdError &&
+                failure.error.code === "source_incomplete" &&
+                failure.error.incompleteDates?.length === 1 &&
+                failure.error.incompleteDates[0] === "2026-11-26"
+              ) {
+                continue;
+              }
               await alertScheduledRefreshFailure({
                 scheduleDate: plan.scheduleDate,
                 summary: `Hot/cold refresh failed for ${failure.weekStart}`,

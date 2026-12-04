@@ -62,7 +62,10 @@ stub("../../../config/env", {
 stub("../../rusty/rustyOpsAlert.service", {
   sendPlumFailureAlert: (input: unknown) => dependencies.alert(input),
 });
+const { DunnHotColdError, validateDunnHotColdPublicationReadiness } =
+  testRequire("./analysis.service") as typeof import("./analysis.service");
 stub("./analysis.service", {
+  DunnHotColdError,
   DunnHotColdBatchRefreshError: StubBatchRefreshError,
   refreshDunnHotColdWeeks: (input: RefreshInput) => dependencies.refresh(input),
 });
@@ -438,6 +441,47 @@ test("failed refresh retries after fifteen minutes and then returns to six-hour 
   h.state.now += RETRY_DELAY;
   await h.check();
   assert.equal(h.state.queries.length, queriesAfterRecovery);
+});
+
+test("Thanksgiving alone skips email on every retry, while additional gaps still alert", async (t) => {
+  const h = harness(t, "2026-12-04T17:22:00Z");
+  const weekStart = "2026-11-23";
+  h.state.missingWeeks.add(weekStart);
+  const incompleteDates = ["2026-11-26"];
+  h.state.onRefresh = async () => {
+    try {
+      validateDunnHotColdPublicationReadiness({
+        triggerType: "scheduled",
+        sourceReadiness: {
+          sourceDayCount: 7,
+          sourceRowCount: 1000,
+          sourceConflictingPhysicalKeyCount: 0,
+          sourceMaxIngestedAt: "2026-12-04T17:00:00Z",
+        },
+        dailyReadiness: {
+          startDate: weekStart,
+          endDate: "2026-11-29",
+          isComplete: false,
+          incompleteDates,
+          evaluatedAt: new Date(h.state.now).toISOString(),
+        },
+      });
+    } catch (error) {
+      assert.ok(error instanceof DunnHotColdError);
+      throw new StubBatchRefreshError([{ weekStart, error }]);
+    }
+  };
+
+  await h.check();
+  h.state.now += RETRY_DELAY;
+  await h.check();
+  assert.equal(h.state.refreshes.length, 2);
+  assert.deepEqual(h.state.alerts, []);
+
+  incompleteDates.push("2026-11-27");
+  h.state.now += RETRY_DELAY;
+  await h.check();
+  assert.equal(h.state.alerts.length, 1);
 });
 
 test("successful but incomplete publication retries only the unfinished week", async (t) => {
