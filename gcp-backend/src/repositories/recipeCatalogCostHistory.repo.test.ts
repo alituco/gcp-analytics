@@ -648,7 +648,9 @@ test("approving a product match leaves its unmeasured density, drained yield, or
     const line = price.componentCosts[0];
     assert.equal(
       line.missingReason,
-      id === "portion" ? "Portion measurement needed" : "Portion conversion needed",
+      id === "portion"
+        ? "Portion measurement needed"
+        : "Portion conversion needed",
     );
     assert.equal(line.portionReview?.recipeId, id);
     assert.equal(line.portionReview?.componentId, `${id}-line`);
