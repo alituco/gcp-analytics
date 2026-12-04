@@ -48,6 +48,16 @@ test("MOOYAH-only operator can read MOOYAH settings on the shared route", async 
   assert.equal((out.data() as { brandKey: string }).brandKey, "mooyah");
 });
 
+test("assigned platform admin can read MOOYAH ingestion settings without access to its stores", async (t) => {
+  t.mock.method(pool, "query", async () => ({ rows: [] }));
+  const req = request("dunn_brothers", "mooyah.plum.admin");
+  req.query.brandKey = "mooyah";
+  const out = response();
+  await getPlumIngestionSettings(req, out.res);
+  assert.equal(out.status(), 200);
+  assert.equal((out.data() as { brandKey: string }).brandKey, "mooyah");
+});
+
 test("manual runs check the requested brand and its capability before creating a run", async (t) => {
   const db = t.mock.method(pool, "query", () => {
     throw new Error("unexpected write");

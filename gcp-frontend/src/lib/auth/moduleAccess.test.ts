@@ -2,26 +2,48 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { getAnalyticsModuleAccess } from "./moduleAccess";
+import { plumIngestionBrands } from "@/src/features/plumIngestionSettings/hooks/usePlumIngestionBrandAccess";
 import { ANALYTICS_REGISTRY } from "@/src/config/analyticsRegistry";
 import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/navAccess";
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
 
-test("MOOYAH operators can open Plum ingestion with their own brand capability", () => {
+test("Plum settings and the brand switcher follow ingestion capabilities even before a store opens", () => {
   const operator = {
     role: "admin",
-    accessibleBrands: ["mooyah"],
-    capabilities: ["analytics.read", "mooyah.plum.admin"],
-    selectedBrand: "mooyah",
+    accessibleBrands: ["rusty_taco", "dunn_brothers"],
+    capabilities: ["rusty.plum.admin", "dunn.plum.admin", "mooyah.plum.admin"],
+    selectedBrand: "dunn_brothers",
     releaseChannel: "production" as const,
   };
-  const access = getAnalyticsModuleAccess("plum-ingestion-settings", operator);
-  assert.equal(access.allowed, true);
-  assert.deepEqual(access.availableBrands, ["mooyah"]);
+  const feature = "plum-ingestion-settings";
+  assert.equal(getAnalyticsModuleAccess(feature, operator).allowed, true);
+  assert.deepEqual(plumIngestionBrands(operator.capabilities), [
+    "rusty_taco",
+    "dunn_brothers",
+    "mooyah",
+  ]);
+
+  const onboarding = {
+    ...operator,
+    accessibleBrands: [],
+    capabilities: ["mooyah.plum.admin"],
+  };
+  assert.equal(getAnalyticsModuleAccess(feature, onboarding).allowed, true);
+  assert.deepEqual(plumIngestionBrands(onboarding.capabilities), ["mooyah"]);
   assert.equal(
-    getAnalyticsModuleAccess("daily-reports", operator).allowed,
+    getAnalyticsModuleAccess("daily-reports", onboarding).allowed,
     false,
   );
+
+  assert.deepEqual(plumIngestionBrands(["rusty.plum.admin"]), ["rusty_taco"]);
+  const viewer = {
+    ...operator,
+    accessibleBrands: ["mooyah"],
+    capabilities: ["analytics.read"],
+  };
+  assert.deepEqual(plumIngestionBrands(viewer.capabilities), []);
+  assert.equal(getAnalyticsModuleAccess(feature, viewer).allowed, false);
 });
 
 test("legacy SiteZeus navigation is restricted to administrators", () => {

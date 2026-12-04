@@ -6,6 +6,7 @@ import {
   getUserAccessibleBrands,
 } from "../../repositories/users.repo";
 import { getUserAccessibleStores } from "../../repositories/stores.repo";
+import { isPlatformAdmin } from "../../repositories/platformAdmin.repo";
 import { getDbacAccessLevel } from "../../repositories/dbacAccess.repo";
 import { pool } from "../../config/db";
 import { AccessRepository } from "../accessV2/repository";
@@ -227,7 +228,13 @@ export async function buildRequestAuthContext(
   if (ADMIN_ROLES.has(role) && accessibleBrands.includes(RUSTY_BRAND_KEY)) {
     capabilitySet.add("rusty.plum.admin");
   }
-  if (ADMIN_ROLES.has(role) && accessibleBrands.includes("mooyah")) {
+  // Plum onboarding precedes activation of a restaurant. A platform assignment
+  // permits administering that ingestion job without granting restaurant access.
+  if (
+    ADMIN_ROLES.has(role) &&
+    accessProfile === "standard" &&
+    (accessibleBrands.includes("mooyah") || (await isPlatformAdmin(user.id)))
+  ) {
     capabilitySet.add("mooyah.plum.admin");
   }
   if (ADMIN_ROLES.has(role) && accessibleBrands.includes(DUNN_BRAND_KEY)) {

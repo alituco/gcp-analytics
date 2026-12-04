@@ -633,6 +633,27 @@ async function resolvePlumAdminScope(
   return scoped;
 }
 
+async function authorizePlumIngestionAdmin(
+  req: Request,
+  res: Response,
+  brandKey: PlumIngestionBrandKey,
+): Promise<RequestAuthContext | null> {
+  if (brandKey === "mooyah") {
+    const authz = await requireRequestAuthContext(req, res);
+    if (!authz) return null;
+    // An assigned platform admin may operate this brand-wide job before the
+    // first MOOYAH restaurant is active. Other brand and store routes stay scoped.
+    if (
+      !authz.hasBrandAccess(brandKey) &&
+      authz.hasCapability("mooyah.plum.admin")
+    ) {
+      return authz;
+    }
+  }
+  const scoped = await resolvePlumAdminScope(req, res, brandKey);
+  return scoped?.authz ?? null;
+}
+
 function resolveRustyPlumAdminScope(
   req: Request,
   res: Response,
@@ -2695,8 +2716,8 @@ export async function getPlumRuns(req: Request, res: Response) {
 export async function getPlumIngestionSettings(req: Request, res: Response) {
   try {
     const brandKey = parsePlumIngestionBrandKey(req.query.brandKey);
-    const scoped = await resolvePlumAdminScope(req, res, brandKey);
-    if (!scoped) return;
+    const authz = await authorizePlumIngestionAdmin(req, res, brandKey);
+    if (!authz) return;
     const settings = await getPlumIngestionSettingsForBrand(brandKey);
     return res.status(200).json(settings);
   } catch (err) {
@@ -2722,12 +2743,12 @@ export async function putPlumIngestionSettings(req: Request, res: Response) {
     const brandKey = parsePlumIngestionBrandKey(
       req.query.brandKey ?? body.brandKey,
     );
-    const scoped = await resolvePlumAdminScope(req, res, brandKey);
-    if (!scoped) return;
+    const authz = await authorizePlumIngestionAdmin(req, res, brandKey);
+    if (!authz) return;
     const settings = await savePlumIngestionSettingsForBrand({
       brandKey,
       rawBody: req.body ?? {},
-      updatedByUserId: auditUser(req, scoped.authz.user).id,
+      updatedByUserId: auditUser(req, authz.user).id,
     });
     void refreshPlumIngestionScheduler("settings_saved");
     return res.status(200).json(settings);
@@ -2768,8 +2789,8 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
 
   try {
     const brandKey = parsePlumIngestionBrandKey(req.query.brandKey);
-    const scoped = await resolvePlumAdminScope(req, res, brandKey);
-    if (!scoped) return;
+    const authz = await authorizePlumIngestionAdmin(req, res, brandKey);
+    if (!authz) return;
     const [runs, invoiceRuns, salesAnomalies, laborSummaries] =
       await Promise.all([
         listPlumIngestionRunsForBrand(brandKey, safeLimit, triggerType),
@@ -2876,12 +2897,12 @@ export async function runPlumManualIngestion(req: Request, res: Response) {
     const brandKey = parsePlumIngestionBrandKey(
       req.query.brandKey ?? body.brandKey,
     );
-    const scoped = await resolvePlumAdminScope(req, res, brandKey);
-    if (!scoped) return;
+    const authz = await authorizePlumIngestionAdmin(req, res, brandKey);
+    if (!authz) return;
     const run = await queuePlumManualIngestion({
       brandKey,
       targetDate,
-      requestedByUserId: auditUser(req, scoped.authz.user).id,
+      requestedByUserId: auditUser(req, authz.user).id,
     });
     return res.status(200).json({ ok: true, run });
   } catch (err) {
