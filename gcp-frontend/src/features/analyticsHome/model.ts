@@ -1,3 +1,4 @@
+import { plumIngestionBrands } from "@/src/features/plumIngestionSettings/api/types";
 import {
   ANALYTICS_REGISTRY,
   type AnalyticsEntry,
@@ -80,6 +81,7 @@ export function buildAnalyticsHomeModel(
   const candidates = Array.from(
     new Set([
       ...context.accessibleBrands,
+      ...(context.access ? [] : plumIngestionBrands(context.capabilities)),
       ...Object.keys(context.access?.effectiveModulesByBrand ?? {}),
     ]),
   ).filter(isAnalyticsBrand);

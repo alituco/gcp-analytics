@@ -8,6 +8,7 @@ import {
   isAnalyticsBrand,
   type AnalyticsBrand,
 } from "@/src/lib/api/analyticsBrands";
+import { plumIngestionBrands } from "@/src/features/plumIngestionSettings/api/types";
 import type { AccessView } from "@/src/lib/access/client";
 
 export type ReleaseChannel = "development" | "staging" | "production";
@@ -131,7 +132,11 @@ export function getModuleAvailableBrands(
   const hasPreviewCapability =
     context.capabilities.includes("features.preview");
 
-  return context.accessibleBrands
+  const brands =
+    entry.id === "plum-ingestion-settings"
+      ? plumIngestionBrands(context.capabilities)
+      : context.accessibleBrands;
+  return brands
     .filter(isAnalyticsBrand)
     .filter((brand) => {
       const required = entry.requiredCapabilityByBrand?.[brand];
@@ -224,7 +229,8 @@ export function getAnalyticsModuleAccess(
       Boolean(context.access.effectiveModulesByBrand.dbac?.includes(entry.id));
     const activeBrand =
       context.brandOverride ??
-      (entry.id === "reciprofity-recipes" &&
+      ((entry.id === "reciprofity-recipes" ||
+        entry.id === "plum-ingestion-settings") &&
       !availableBrands.includes(preferredBrand as AnalyticsBrand)
         ? (availableBrands[0] ?? null)
         : (preferredBrand ?? availableBrands[0] ?? null));
@@ -284,7 +290,10 @@ export function getAnalyticsModuleAccess(
   // selected brand is only a preference, so navigation can fall back to another
   // authorized brand that supports the module.
   if (context.brandOverride) {
-    if (!context.accessibleBrands.includes(context.brandOverride)) {
+    if (
+      !availableBrands.includes(context.brandOverride) &&
+      !context.accessibleBrands.includes(context.brandOverride)
+    ) {
       return {
         allowed: false,
         activeBrand: context.brandOverride,

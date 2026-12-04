@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { getAnalyticsModuleAccess } from "./moduleAccess";
-import { plumIngestionBrands } from "@/src/features/plumIngestionSettings/hooks/usePlumIngestionBrandAccess";
+import { plumIngestionBrands } from "@/src/features/plumIngestionSettings/api/types";
 import { ANALYTICS_REGISTRY } from "@/src/config/analyticsRegistry";
 import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/navAccess";
 
