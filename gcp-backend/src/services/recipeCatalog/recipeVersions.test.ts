@@ -1224,7 +1224,8 @@ test(
               ["2", "fl oz"],
             ],
           );
-          // Model a whole-batch interpretation recorded by the previous review form.
+          // An older unscoped whole-batch interpretation cannot displace the
+          // measured volumes for those workbook entries in earlier reports.
           const before = "2026-11-23";
           await db.query(
             `INSERT INTO recipe_catalog.prep_batch_measurements
@@ -1232,11 +1233,11 @@ test(
               VALUES ('mooyah',$1,$2,$3,1,'batch',1)`,
             [batchPrep, before, first.expectedRevision],
           );
-          assert.equal(
-            (await listRecipeFlags("mooyah", before)).filter(
-              (f) => f.subRecipeId === batchPrep,
-            ).length,
-            0,
+          assert.deepEqual(
+            (await listRecipeFlags("mooyah", before))
+              .filter((f) => f.subRecipeId === batchPrep)
+              .map((f) => [f.kind, f.allowedUnits]),
+            [["prep_yield", ["fl oz"]]],
           );
           assert.deepEqual(
             (await getRecipeEditor(sauceItem, date))!.definition.lines.map(

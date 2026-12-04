@@ -282,7 +282,7 @@ test("independent dated measurements apply to exactly the selected workbook line
   assert.equal(cost.total, 3);
 });
 
-test("a reviewed workbook line uses its first measurement before review, only within the same run of the line", () => {
+test("a reviewed workbook line uses its latest measurement throughout its history, only within the same run of the line", () => {
   const menu = row("menu", "menu", "Item", "2");
   const snapshot = (effectiveDate: string, components: HistoryComponent[]) => ({
     effectiveDate,
@@ -311,9 +311,24 @@ test("a reviewed workbook line uses its first measurement before review, only wi
   }
   assert.equal(portion("2026-01-15"), undefined);
   assert.equal(portion("2026-02-15"), undefined);
-  assert.equal(portion("2026-03-15"), 1);
-  assert.equal(portion("2026-04-15"), 1);
+  assert.equal(portion("2026-03-15"), 1.5);
+  assert.equal(portion("2026-04-15"), 1.5);
   assert.equal(portion("2026-05-15"), 1.5);
+  const backdated = { ...first, quantity: 0.25, recordedAt: 3 };
+  const reviews = [
+    { ...second, recordedAt: 2 },
+    backdated,
+    { ...first, recordedAt: 1 },
+  ];
+  assert.equal(portion("2026-01-15", reviews), undefined);
+  assert.equal(portion("2026-03-15", reviews), 0.5);
+  assert.equal(portion("2026-05-15", reviews), 0.5);
+  const earlierReview = {
+    ...first,
+    recordedAt: 4,
+    effectiveDate: "2026-01-10",
+  };
+  assert.equal(portion("2026-04-15", [earlierReview, ...reviews]), 0.5);
   assert.equal(
     portion("2026-03-15", [{ ...first, reviewedMembers: null }]),
     undefined,
