@@ -575,17 +575,42 @@ test("a future workbook answer is recorded without hiding open questions for oth
     ...portion,
     id: "portion:burger:line-42",
     recipeSource: { ...portion.recipeSource, workbookId: portion.recipeId },
-    workbookLine: { file: null, sheet: null, row: null, quantity: "2", unit: "1/6 PAN", cells: [] },
+    workbookLine: {
+      file: null,
+      sheet: null,
+      row: null,
+      quantity: "2",
+      unit: "1/6 PAN",
+      cells: [],
+    },
   };
   const answer: FlagAnswer = {
-    id: "portion:changed-formula", category: "portion", questionId: flag.id,
-    name: "Onion", answer: "2 oz", effectiveDate: "2026-12-01",
-    recipeId: flag.recipeId, ingredientId: null, componentId: flag.componentId, memberIds: [],
+    id: "portion:changed-formula",
+    category: "portion",
+    questionId: flag.id,
+    name: "Onion",
+    answer: "2 oz",
+    effectiveDate: "2026-12-01",
+    recipeId: flag.recipeId,
+    ingredientId: null,
+    componentId: flag.componentId,
+    memberIds: [],
   };
-  assert.equal(flagMeasurementSavedMessage(flag, "2026-12-02", "2025-01-01"), "Measurement saved for matching workbook entries.");
-  for (const questionId of [flag.id, "prep_batch:onions", "workbook_unit:cheese:ea:oz", "portion_group:ice:oz:fl oz"]) {
+  assert.equal(
+    flagMeasurementSavedMessage(flag, "2026-12-02", "2025-01-01"),
+    "Measurement saved for matching workbook entries.",
+  );
+  for (const questionId of [
+    flag.id,
+    "prep_batch:onions",
+    "workbook_unit:cheese:ea:oz",
+    "portion_group:ice:oz:fl oz",
+  ]) {
     const recorded = { ...answer, questionId };
-    assert.deepEqual(queueAnswers([recorded], "2025-01-01"), { answered: [recorded], scheduled: [] });
+    assert.deepEqual(queueAnswers([recorded], "2025-01-01"), {
+      answered: [recorded],
+      scheduled: [],
+    });
     assert.equal(coversQuestion(recorded, { ...flag, id: questionId }), false);
   }
 });
@@ -594,10 +619,19 @@ test("saving a yield from inside a recipe reports its historical scope while dat
   const supplier: RecipeFlag = { ...portion, kind: "product_measurement" };
   const today = "2026-12-01";
   for (const date of ["2026-11-01", "2026-12-02"]) {
-    assert.equal(flagMeasurementSavedMessage(yieldFlag, date, today), "Batch yield saved. This yield applies to every date that uses the same batch recipe.");
+    assert.equal(
+      flagMeasurementSavedMessage(yieldFlag, date, today),
+      "Batch yield saved. This yield applies to every date that uses the same batch recipe.",
+    );
   }
-  assert.equal(flagMeasurementSavedMessage(supplier, "2026-12-02", today), "Measurement scheduled for Dec 2, 2026");
-  assert.equal(flagMeasurementSavedMessage(supplier, "2026-11-01", today), "Measurement saved · Effective Nov 1, 2026");
+  assert.equal(
+    flagMeasurementSavedMessage(supplier, "2026-12-02", today),
+    "Measurement scheduled for Dec 2, 2026",
+  );
+  assert.equal(
+    flagMeasurementSavedMessage(supplier, "2026-11-01", today),
+    "Measurement saved · Effective Nov 1, 2026",
+  );
 });
 
 test("saved yields are recorded for their batch recipes even when viewing an earlier date", () => {

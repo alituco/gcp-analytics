@@ -996,7 +996,9 @@ export function RecipeEditor({
               onChange={(e) => changeDate(e.target.value)}
             />
             <small className={styles.muted}>
-              {mode === "edit" ? "Ingredient changes start on this date." : "Costs use this version from this date."}
+              {mode === "edit"
+                ? "Ingredient changes start on this date."
+                : "Costs use this version from this date."}
             </small>
           </label>
         )}
@@ -1182,7 +1184,9 @@ export function RecipeEditor({
                           )}
                         </div>
                         {mode === "edit" && (
-                          <small className={styles.muted}>{batchYieldHistoryNote}</small>
+                          <small className={styles.muted}>
+                            {batchYieldHistoryNote}
+                          </small>
                         )}
                         {sourceVolume != null && volumeOutput && (
                           <small className={styles.muted}>
@@ -1202,7 +1206,9 @@ export function RecipeEditor({
                           onChange={(e) => changeDate(e.target.value)}
                         />
                         <small className={styles.muted}>
-                          {mode === "edit" ? "Ingredient changes start on this date." : "Costs use this version from this date."}
+                          {mode === "edit"
+                            ? "Ingredient changes start on this date."
+                            : "Costs use this version from this date."}
                         </small>
                       </label>
                     </div>

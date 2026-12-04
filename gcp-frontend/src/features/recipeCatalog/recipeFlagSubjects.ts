@@ -12,7 +12,11 @@ import type {
   RecipeFlag,
   ServingGroup,
 } from "./recipeFlagsApi";
-import { batchYieldHistoryNote, businessDate, dateLabel } from "./recipeEditorDisplay";
+import {
+  batchYieldHistoryNote,
+  businessDate,
+  dateLabel,
+} from "./recipeEditorDisplay";
 
 export type ReviewQuestion =
   | { type: "individual"; id: string; flag: RecipeFlag }
@@ -322,9 +326,15 @@ export function reviewsRecipeMeasurement(flag: RecipeFlag) {
   );
 }
 
-export function flagMeasurementSavedMessage(flag: RecipeFlag, date: string, today = businessDate()) {
-  if (flag.kind === "prep_yield") return "Batch yield saved. " + batchYieldHistoryNote;
-  if (reviewsRecipeMeasurement(flag)) return "Measurement saved for matching workbook entries.";
+export function flagMeasurementSavedMessage(
+  flag: RecipeFlag,
+  date: string,
+  today = businessDate(),
+) {
+  if (flag.kind === "prep_yield")
+    return "Batch yield saved. " + batchYieldHistoryNote;
+  if (reviewsRecipeMeasurement(flag))
+    return "Measurement saved for matching workbook entries.";
   return date > today
     ? "Measurement scheduled for " + dateLabel(date)
     : "Measurement saved · Effective " + dateLabel(date);

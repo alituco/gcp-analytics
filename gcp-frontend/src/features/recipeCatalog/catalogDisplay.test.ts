@@ -280,7 +280,16 @@ test("location state accepts a single store key and rejects repeated or malforme
   assert.equal(parseCostLocation("store-117"), "store-117");
   const purchasingLocation = "267887:MOOYAH BURGERS #356 ROCKWALL";
   assert.equal(parseCostLocation(purchasingLocation), purchasingLocation);
-  for (const input of [["117"], "../117", "", "  ", "a\nb", "a".repeat(161), null, undefined]) {
+  for (const input of [
+    ["117"],
+    "../117",
+    "",
+    "  ",
+    "a\nb",
+    "a".repeat(161),
+    null,
+    undefined,
+  ]) {
     assert.equal(parseCostLocation(input), null);
   }
 });

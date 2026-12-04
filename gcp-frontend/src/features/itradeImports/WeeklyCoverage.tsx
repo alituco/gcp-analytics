@@ -54,7 +54,10 @@ export function WeeklyCoverage() {
       <div className={styles.coverageHeading}>
         <h2 id="purchase-coverage">Last 12 weeks of purchases</h2>
         {coverage && (
-          <span>{coverage.weeks.filter((week) => week.rowCount > 0).length} of 12 weeks have data</span>
+          <span>
+            {coverage.weeks.filter((week) => week.rowCount > 0).length} of 12
+            weeks have data
+          </span>
         )}
       </div>
       <p>Weeks are based on purchase dates. Check weeks with no data first.</p>
@@ -75,26 +78,47 @@ export function WeeklyCoverage() {
       ) : coverage ? (
         <ul className={styles.weeks} aria-label="Purchase coverage by week">
           {coverage.weeks.map(({ weekStart, weekEnd, rowCount, dayCount }) => {
-            const current = weekStart <= coverage.asOf && coverage.asOf <= weekEnd;
+            const current =
+              weekStart <= coverage.asOf && coverage.asOf <= weekEnd;
             return (
               <li key={weekStart} className={styles.week}>
-                <strong>{shortDate(weekStart)} – {shortDate(weekEnd)}</strong>
-                <span className={rowCount ? styles.hasPurchases : styles.noPurchases}>
-                  {rowCount ? number.format(rowCount) + (rowCount === 1 ? " row" : " rows") : "No data"}
+                <strong>
+                  {shortDate(weekStart)} – {shortDate(weekEnd)}
+                </strong>
+                <span
+                  className={
+                    rowCount ? styles.hasPurchases : styles.noPurchases
+                  }
+                >
+                  {rowCount
+                    ? number.format(rowCount) +
+                      (rowCount === 1 ? " row" : " rows")
+                    : "No data"}
                 </span>
                 <small>
                   {current && "This week"}
                   {current && dayCount > 0 && " · "}
-                  {dayCount > 0 && dayCount + (dayCount === 1 ? " purchase day" : " purchase days")}
+                  {dayCount > 0 &&
+                    dayCount +
+                      (dayCount === 1 ? " purchase day" : " purchase days")}
                 </small>
               </li>
             );
           })}
         </ul>
       ) : (
-        <div className={styles.weeks} aria-label="Loading purchase coverage" role="status" aria-busy="true">
+        <div
+          className={styles.weeks}
+          aria-label="Loading purchase coverage"
+          role="status"
+          aria-busy="true"
+        >
           {Array.from({ length: 12 }, (_, index) => (
-            <div key={index} className={styles.weekSkeleton} aria-hidden="true" />
+            <div
+              key={index}
+              className={styles.weekSkeleton}
+              aria-hidden="true"
+            />
           ))}
         </div>
       )}

@@ -4,7 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import Seo from "@/shared/layouts-components/seo/seo";
 import shared from "../reciprofityRecipes/components/ReciprofityRecipeViewer.module.css";
 import { recipeCatalogTarget } from "./brandViewerState";
-import { batchYieldHistoryNote, businessDate, dateLabel } from "./recipeEditorDisplay";
+import {
+  batchYieldHistoryNote,
+  businessDate,
+  dateLabel,
+} from "./recipeEditorDisplay";
 import { RecipeFlagDetail, FlagLinkContext } from "./RecipeFlagDetail";
 import { ServingGroupReview } from "./ServingGroupReview";
 import {
@@ -339,7 +343,9 @@ export function RecipeFlags({
   };
   const saved = (name: string, scope: string) => {
     const scopeLabel = scope ? ` for ${scope}` : "";
-    const dateLabelSuffix = referenceDate ? "." : ` · Effective ${dateLabel(date)}`;
+    const dateLabelSuffix = referenceDate
+      ? "."
+      : ` · Effective ${dateLabel(date)}`;
     setNotice(`${name} saved${scopeLabel}${dateLabelSuffix}`);
     refresh();
     // Once a component's question is answered, return to the remaining work.

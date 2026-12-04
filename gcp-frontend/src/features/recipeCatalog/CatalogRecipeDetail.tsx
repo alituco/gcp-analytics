@@ -605,9 +605,7 @@ export function CatalogRecipeDetail({
                                           componentId: review.componentId,
                                         }),
                                     effectiveDate: basisDate,
-                                    ...(storeId
-                                      ? { costStore: storeId }
-                                      : {}),
+                                    ...(storeId ? { costStore: storeId } : {}),
                                     ...(asOf ? { asOf } : {}),
                                   })}
                                 >
@@ -637,9 +635,7 @@ export function CatalogRecipeDetail({
                             </small>
                           )}
                         {!review && batchRef != null && (
-                          <small>
-                            Prep batch estimate · {money(batchRef)}
-                          </small>
+                          <small>Prep batch estimate · {money(batchRef)}</small>
                         )}
                       </td>
                       <td>{cost?.complete ? money(cost.cost) : "—"}</td>

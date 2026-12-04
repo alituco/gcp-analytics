@@ -310,7 +310,15 @@ function RecipeDetail({
   );
 }
 
-function Supplier({ flag, date, locationId }: { flag: RecipeFlag; date: string; locationId?: string | null }) {
+function Supplier({
+  flag,
+  date,
+  locationId,
+}: {
+  flag: RecipeFlag;
+  date: string;
+  locationId?: string | null;
+}) {
   const id = flag.purchasePortion?.ingredientId ?? flag.ingredientId;
   const load = React.useCallback(
     (signal: AbortSignal) => getCatalogIngredient(id!, signal),
@@ -339,10 +347,21 @@ function Supplier({ flag, date, locationId }: { flag: RecipeFlag; date: string; 
                   .flatMap((series) => series.points)
                   .filter((point) => point.date <= date)
                   .flatMap((point) => {
-                    if (!locationId) return [{ date: point.date, price: point.price }];
-                    const location = point.stores?.find((entry) => entry.storeId === locationId);
+                    if (!locationId)
+                      return [{ date: point.date, price: point.price }];
+                    const location = point.stores?.find(
+                      (entry) => entry.storeId === locationId,
+                    );
                     return location && Number(location.totalCases) > 0
-                      ? [{ date: point.date, price: String(Number(location.totalSpend) / Number(location.totalCases)) }]
+                      ? [
+                          {
+                            date: point.date,
+                            price: String(
+                              Number(location.totalSpend) /
+                                Number(location.totalCases),
+                            ),
+                          },
+                        ]
                       : [];
                   })
                   .sort((a, b) => b.date.localeCompare(a.date))[0];

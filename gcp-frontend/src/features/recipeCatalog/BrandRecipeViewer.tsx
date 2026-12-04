@@ -28,7 +28,8 @@ export default function BrandRecipeViewer() {
     unauthorizedRedirect: "/app/analytics",
   });
   const activeBrand = auth.moduleAccess.activeBrand;
-  const availableBrands = auth.moduleAccess.availableBrands.filter(isRecipeViewerBrand);
+  const availableBrands =
+    auth.moduleAccess.availableBrands.filter(isRecipeViewerBrand);
 
   if (!router.isReady || auth.checking) {
     const { view, editRecipe, recipeId, ingredientId, productId } =
@@ -47,7 +48,8 @@ export default function BrandRecipeViewer() {
       </main>
     );
   }
-  if (!auth.moduleAccess.allowed || !isRecipeViewerBrand(activeBrand)) return null;
+  if (!auth.moduleAccess.allowed || !isRecipeViewerBrand(activeBrand))
+    return null;
   if (invalidBrand)
     return (
       <div className="p-4" role="alert">

@@ -16,7 +16,11 @@ import {
   type FlagUnit,
   type RecipeFlag,
 } from "./recipeFlagsApi";
-import { portionEstimate, portionReviewQuestion, reviewsRecipeMeasurement } from "./recipeFlagSubjects";
+import {
+  portionEstimate,
+  portionReviewQuestion,
+  reviewsRecipeMeasurement,
+} from "./recipeFlagSubjects";
 import RecipeSkeleton from "./RecipeSkeleton";
 import styles from "./RecipeFlags.module.css";
 
@@ -288,7 +292,9 @@ export function RecipeFlagReview({
           </p>
         )}
         <p className={styles.context}>
-          {flag.kind === "prep_yield" ? batchYieldHistoryNote : `${reviewsRecipeMeasurement(flag) ? "Recipe as of" : "Effective"} ${dateLabel(date)}`}
+          {flag.kind === "prep_yield"
+            ? batchYieldHistoryNote
+            : `${reviewsRecipeMeasurement(flag) ? "Recipe as of" : "Effective"} ${dateLabel(date)}`}
         </p>
         {!product && !group && !state && !error && (
           <RecipeSkeleton variant="line" label="Checking affected recipes" />

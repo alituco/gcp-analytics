@@ -313,7 +313,10 @@ test("prep yield and product reviews label their measurement and show admin cont
   assert.match(yieldHtml, /<details[^>]*open=""/);
   assert.ok(yieldHtml.includes(yieldFlag.question));
   assert.match(yieldHtml, /Batch yield/);
-  assert.match(yieldHtml, /This yield applies to every date that uses the same batch recipe/);
+  assert.match(
+    yieldHtml,
+    /This yield applies to every date that uses the same batch recipe/,
+  );
   assert.doesNotMatch(yieldHtml, /Effective Nov 30, 2026/);
   const prod: RecipeFlag = {
     ...flag,

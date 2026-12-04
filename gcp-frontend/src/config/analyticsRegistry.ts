@@ -46,7 +46,9 @@ export type AnalyticsEntry = {
   category?: "analytics" | "plum_admin" | "admin" | "catering" | "intelligence";
   showOnHome?: boolean;
   adminOnly?: boolean;
-  requiredCapabilityByBrand?: Partial<Record<AnalyticsBrand, AnalyticsCapability>>;
+  requiredCapabilityByBrand?: Partial<
+    Record<AnalyticsBrand, AnalyticsCapability>
+  >;
   beta?: boolean;
   accessScope?: "capability";
   brandAvailability: AnalyticsBrandAvailability;

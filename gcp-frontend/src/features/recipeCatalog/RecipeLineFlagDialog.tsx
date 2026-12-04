@@ -205,7 +205,10 @@ export default function RecipeLineFlagDialog({
       : null;
   const questionId = step?.question.id;
   useEffect(() => {
-    if (dialog.current?.open && (questionId || snapshot?.asOf === date || error)) {
+    if (
+      dialog.current?.open &&
+      (questionId || snapshot?.asOf === date || error)
+    ) {
       dialog.current.scrollTop = 0;
       document.getElementById(title)?.focus({ preventScroll: true });
     }
@@ -262,14 +265,17 @@ export default function RecipeLineFlagDialog({
             date={date}
             draft={draft.current}
             onDate={(newDate, currentDraft) => {
-              draft.current = step.flag.kind === "prep_yield" ? null : currentDraft;
+              draft.current =
+                step.flag.kind === "prep_yield" ? null : currentDraft;
               setDate(newDate);
             }}
             titleId={title}
             canReview={data.canReview && snapshot.canReview}
             clickedId={recipeId}
             clickedName={recipeName}
-            onSaved={() => onSaved(flagMeasurementSavedMessage(step.flag, date))}
+            onSaved={() =>
+              onSaved(flagMeasurementSavedMessage(step.flag, date))
+            }
             onRefresh={refresh}
             setBusy={setSaving}
           />
@@ -559,11 +565,17 @@ function Answer({
             </span>
           )}
         </div>
-        <h2 id={titleId} tabIndex={-1}>{prompt}</h2>
+        <h2 id={titleId} tabIndex={-1}>
+          {prompt}
+        </h2>
       </header>
       {isYield && (
         <section className={styles.section} aria-label="Prep recipe">
-          <BatchRecipeInputs id={flag.recipeId} date={date} locationId={locationId} />
+          <BatchRecipeInputs
+            id={flag.recipeId}
+            date={date}
+            locationId={locationId}
+          />
         </section>
       )}
       <section className={styles.section}>
@@ -613,7 +625,11 @@ function Answer({
               {reviewsRecipeMeasurement(flag) ? "Recipe as of" : "Starts"}{" "}
               {editDate ? (
                 <input
-                  aria-label={reviewsRecipeMeasurement(flag) ? "Recipe as of" : "Effective date"}
+                  aria-label={
+                    reviewsRecipeMeasurement(flag)
+                      ? "Recipe as of"
+                      : "Effective date"
+                  }
                   type="date"
                   value={date}
                   disabled={saving}
@@ -658,7 +674,11 @@ function Answer({
         )}
       </section>
       {!isYield && (
-        <div className={styles.tabs} role="group" aria-label="Measurement details">
+        <div
+          className={styles.tabs}
+          role="group"
+          aria-label="Measurement details"
+        >
           {(["recipes", "source"] as const).map((t) => (
             <button
               type="button"
