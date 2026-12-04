@@ -941,11 +941,9 @@ export async function getCatalogMealRecipePrices(
       complete: boolean;
       total: number | null;
       knownSubtotal: number | null;
-      componentCosts: {
-        componentId: string;
-        complete: boolean;
-        cost: number | null;
-      }[];
+      componentCosts: ReturnType<
+        typeof currentRecipeSummary
+      >["histories"][number]["summary"]["componentCosts"];
       assumptions: string[];
       opsConfirmations: string[];
     }
