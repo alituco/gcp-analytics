@@ -2,7 +2,6 @@ import React, { useRef, useState, type ReactNode } from "react";
 import { ApiError } from "@/src/lib/api/client";
 import shared from "../reciprofityRecipes/components/ReciprofityRecipeViewer.module.css";
 import { savePortionGroup } from "./recipeEditorApi";
-import { dateLabel } from "./recipeEditorDisplay";
 import {
   portionGroupScope,
   type RecipeFlag,
@@ -84,7 +83,6 @@ export function WorkbookUnitReview({
           ? { quantity: measuredRatio, unit }
           : undefined,
       )}
-      <p className={styles.context}>Recipe as of {dateLabel(date)}</p>
       {error && (
         <p role="alert" className={styles.error}>
           {error}

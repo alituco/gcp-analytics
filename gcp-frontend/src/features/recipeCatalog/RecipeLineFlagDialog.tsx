@@ -27,6 +27,7 @@ import {
   portionReviewQuestion,
   questionCategory,
   reviewsRecipeMeasurement,
+  workbookQuantity,
 } from "./recipeFlagSubjects";
 import type { RecipeLineQuestion } from "./recipeLineFlags";
 import { publishFlagMeasurement } from "./publishFlagMeasurement";
@@ -285,7 +286,7 @@ export default function RecipeLineFlagDialog({
               {error
                 ? "Couldn’t load this flag"
                 : snapshot && snapshot.asOf === date
-                  ? "No open question for this date"
+                  ? "No open question"
                   : "Review measurement"}
             </h2>
             {error ? (
@@ -296,23 +297,11 @@ export default function RecipeLineFlagDialog({
                 </button>
               </>
             ) : snapshot && snapshot.asOf === date ? (
-              <>
-                <label>
-                  Recipe as of{" "}
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(e) => {
-                      if (e.target.value) setDate(e.target.value);
-                    }}
-                  />
-                </label>
-                {nextIndex >= 0 && (
-                  <button type="button" onClick={() => setIndex(nextIndex)}>
-                    Next question
-                  </button>
-                )}
-              </>
+              nextIndex >= 0 && (
+                <button type="button" onClick={() => setIndex(nextIndex)}>
+                  Next question
+                </button>
+              )
             ) : (
               <RecipeSkeleton variant="rows" />
             )}
@@ -464,8 +453,12 @@ function Answer({
   );
   if (group && group.sourceUnit !== "Batch" && sourceAmount) {
     prompt = `How many ${unit === "ea" ? "pieces" : unit || units[0]} of ${target} are in the workbook’s ${sourceAmount}?`;
-  } else if (question.type === "shared" && sourceAmount) {
-    prompt = `For ${flag.recipeName}, how many ${unit === "ea" ? "pieces" : unit || units[0]} of ${target} does ${sourceAmount} represent?`;
+  } else if (
+    question.type === "shared" &&
+    question.group.perWorkbookUnit &&
+    flag.workbookLine?.unit
+  ) {
+    prompt = `For ${flag.recipeName}, how many ${unit === "ea" ? "pieces" : unit || units[0]} of ${target} does ${workbookQuantity(flag.workbookLine)} × “${flag.workbookLine.unit}” represent?`;
   }
   const isYield = flag.kind === "prep_yield";
   const sourceLabel = flag.subRecipeId ? "Batch" : "Supplier";
@@ -621,42 +614,40 @@ function Answer({
                     : "Save measurement"}
               </button>
             </div>
-            <div className={styles.meta}>
-              {reviewsRecipeMeasurement(flag) ? "Recipe as of" : "Starts"}{" "}
-              {editDate ? (
-                <input
-                  aria-label={
-                    reviewsRecipeMeasurement(flag)
-                      ? "Recipe as of"
-                      : "Effective date"
-                  }
-                  type="date"
-                  value={date}
-                  disabled={saving}
-                  onChange={(e) => {
-                    if (e.target.value)
-                      onDate(e.target.value, {
-                        questionId: question.id,
-                        sourceQuantity,
-                        amount,
-                        unit,
-                        excluded,
-                      });
-                  }}
-                />
-              ) : (
-                <>
-                  {dateLabel(date)} ·{" "}
-                  <button
-                    type="button"
+            {!reviewsRecipeMeasurement(flag) && (
+              <div className={styles.meta}>
+                Starts{" "}
+                {editDate ? (
+                  <input
+                    aria-label="Effective date"
+                    type="date"
+                    value={date}
                     disabled={saving}
-                    onClick={() => setEditDate(true)}
-                  >
-                    Change date
-                  </button>
-                </>
-              )}
-            </div>
+                    onChange={(e) => {
+                      if (e.target.value)
+                        onDate(e.target.value, {
+                          questionId: question.id,
+                          sourceQuantity,
+                          amount,
+                          unit,
+                          excluded,
+                        });
+                    }}
+                  />
+                ) : (
+                  <>
+                    {dateLabel(date)} ·{" "}
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setEditDate(true)}
+                    >
+                      Change date
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </form>
         ) : (
           <p>Only platform admins can enter measurements.</p>
