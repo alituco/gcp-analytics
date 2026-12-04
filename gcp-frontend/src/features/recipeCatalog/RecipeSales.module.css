@@ -1,0 +1,157 @@
+.section {
+  margin-top: 24px;
+}
+.body {
+  padding: 20px 24px;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.filters label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+.filters select,
+.filters input,
+.filters button {
+  background: var(--custom-white);
+  color: var(--default-text-color);
+  border: 1px solid var(--default-border);
+  border-radius: 6px;
+  font: inherit;
+  padding: 8px 12px;
+  min-height: 38px;
+}
+.filters button {
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+.scope {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  margin: 14px 0;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+.metrics div {
+  padding: 0 16px;
+  border-left: 1px solid var(--default-border);
+}
+.metrics div:first-child {
+  padding-left: 0;
+  border: 0;
+}
+.metrics dt {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  margin-bottom: 8px;
+}
+.metrics dd {
+  font-size: 1.4rem;
+  font-weight: 600;
+  margin: 0;
+}
+.breakdown {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.8rem;
+}
+.breakdown caption {
+  caption-side: top;
+  color: var(--default-text-color);
+  font-size: 0.82rem;
+  padding: 8px 0 14px;
+  text-align: left;
+}
+.breakdown th,
+.breakdown td {
+  border-bottom: 1px solid var(--default-border);
+  text-align: left;
+  padding: 12px 10px;
+}
+.breakdown th:last-child,
+.breakdown td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.breakdown small {
+  display: block;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+.breakdown tfoot {
+  font-weight: 600;
+}
+.link {
+  background: none;
+  border: 0;
+  color: rgb(var(--primary-rgb));
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-align: left;
+}
+.warning {
+  color: #b88127;
+  font-size: 0.8rem;
+}
+.evidence {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  margin-top: 18px;
+  line-height: 1.6;
+}
+.evidence summary {
+  color: var(--default-text-color);
+  cursor: pointer;
+}
+.evidence h3 {
+  font-size: 0.8rem;
+  margin-top: 14px;
+}
+.evidence ul {
+  padding-left: 20px;
+}
+.evidence li {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metrics div {
+    padding: 0;
+    border: 0;
+  }
+}
+@media (max-width: 520px) {
+  .body {
+    padding: 16px;
+  }
+  .filters label {
+    width: 100%;
+  }
+  .filters input,
+  .filters select {
+    width: 100%;
+  }
+  .breakdown {
+    min-width: 420px;
+  }
+  .metrics dd {
+    font-size: 1.2rem;
+  }
+}

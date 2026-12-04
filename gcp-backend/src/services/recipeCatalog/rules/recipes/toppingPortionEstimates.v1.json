@@ -1,0 +1,472 @@
+{
+  "version": "mooyah-topping-portion-estimates-v1",
+  "provenance": {
+    "source": "User-authorized reuse of supported portion assumptions in the recipe viewer",
+    "acceptedAt": "2026-10-25",
+    "operationsApproval": "Estimate; Operations review pending",
+    "scope": "Only the listed current menu rows and unchanged prep definitions. These estimates do not confirm their serving portions, cooking yields, or prices."
+  },
+  "rules": [
+    {
+      "id": "onion-strings-one-topping-equivalent-v1",
+      "parentIds": [
+        "156",
+        "679",
+        "164",
+        "1149",
+        "968",
+        "1165",
+        "70",
+        "1171",
+        "1167",
+        "234",
+        "420",
+        "426",
+        "438",
+        "444",
+        "454",
+        "682",
+        "971"
+      ],
+      "prepId": "2046",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "1/3 PAN",
+      "allocationNumerator": "1",
+      "allocationDenominator": "19",
+      "displayQuantity": "1",
+      "displayUnit": "oz",
+      "assumption": "Assumption \u2014 Ops pending: use one 1-oz onion-string topping, or 1/19 of the listed prep, for this matching one-unit recipe row. Ops confirmed the portions for burgers #51 and #53 and the prep's 19-portion yield; this recipe's serving portion is inferred.",
+      "sourceRefs": [
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/mushroom-swiss-51-onion-strings",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/quesonario-53-onion-strings",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/fried-onion-strings-2046-prep-yield"
+      ],
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1104",
+          "quantity": "2.5",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1011",
+          "quantity": "16",
+          "unit": "fl oz"
+        },
+        {
+          "ingredientSourceId": "1080",
+          "quantity": "32",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1044",
+          "quantity": "17",
+          "unit": "oz"
+        }
+      ],
+      "requiredAllocations": []
+    },
+    {
+      "id": "well-d-onion-1165-spicy-ranch-one-sixteenth-bottle-v1",
+      "parentIds": ["1165"],
+      "prepId": "2044",
+      "sourceRecipeQuantity": "0.0625",
+      "sourceRecipeUnit": "BOTTLE",
+      "allocationNumerator": "1",
+      "allocationDenominator": "16",
+      "displayQuantity": "1",
+      "displayUnit": "fl oz",
+      "assumption": "Assumption \u2014 Ops pending: the listed spicy-ranch prep makes a nominal 16-fl-oz bottle (8 fl oz Cholula plus 8 fl oz ranch). Use this recipe's 0.0625 BOTTLE as 1 fl oz, or 1/16 of that prep. The saved Store 145 reference supports this interpretation; the serving estimate is not Ops confirmed.",
+      "sourceRefs": [
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#recoveryReview/five-file-backed-recoveries-v1",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeAssumptions.v1.json#portionRules/ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1"
+      ],
+      "referenceAcceptedAt": "2026-10-16T05:48:16.212132Z",
+      "referenceScope": "The saved recovery was a Store 145 reference for recipe #1165 only; the viewer uses its portion interpretation as a marked estimate and calculates prices from the selected purchasing stores.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1099",
+          "quantity": "8",
+          "unit": "fl oz"
+        },
+        {
+          "prepId": "2045",
+          "quantity": "8",
+          "unit": "BATCH"
+        }
+      ],
+      "requiredAllocations": [
+        {
+          "prepId": "2045",
+          "ruleId": "ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1",
+          "expectedPrepInputs": [
+            {
+              "ingredientSourceId": "1041",
+              "quantity": "1",
+              "unit": "ea"
+            },
+            {
+              "ingredientSourceId": "1074",
+              "quantity": "64",
+              "unit": "fl oz"
+            },
+            {
+              "ingredientSourceId": "1011",
+              "quantity": "64",
+              "unit": "fl oz"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "spicy-ranch-burger-one-fl-oz-serving-v1",
+      "parentIds": [
+        "156",
+        "166",
+        "175",
+        "177",
+        "454",
+        "456",
+        "464",
+        "468",
+        "875",
+        "881"
+      ],
+      "prepId": "2044",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "BOTTLE",
+      "allocationNumerator": "1",
+      "allocationDenominator": "16",
+      "displayQuantity": "1",
+      "displayUnit": "fl oz",
+      "assumption": "Assumption \u2014 Ops pending: treat this burger's exported 1 BOTTLE as one 1-fl-oz serving. The listed spicy-ranch prep makes a nominal 16-fl-oz bottle (8 fl oz Cholula plus 8 fl oz ranch), so this estimated serving costs 1/16 of the batch. The serving size is inferred from the #1165 reference and user-authorized reuse for these burger rows; it is not an Ops-confirmed portion or a whole bottle per burger.",
+      "sourceRefs": [
+        "scratch/cogs/mooyah/onion_portion_reuse_2026-10-25/spicy_ranch_parent_audit.json",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/toppingPortionEstimates.v1.json#rules/well-d-onion-1165-spicy-ranch-one-sixteenth-bottle-v1",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeAssumptions.v1.json#portionRules/ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1"
+      ],
+      "referenceAcceptedAt": "2026-10-25",
+      "referenceScope": "User authorized inferring the nominal bottle volume and reusing the supported 1-fl-oz serving estimate for these ten audited burger/combo rows. The earlier Store 145 reference remains specific to #1165; these burger servings are new marked estimates, not confirmed portions. Standalone Spicy Ranch #255 and other BOTTLE units are excluded.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1099",
+          "quantity": "8",
+          "unit": "fl oz"
+        },
+        {
+          "prepId": "2045",
+          "quantity": "8",
+          "unit": "BATCH"
+        }
+      ],
+      "requiredAllocations": [
+        {
+          "prepId": "2045",
+          "ruleId": "ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1",
+          "expectedPrepInputs": [
+            {
+              "ingredientSourceId": "1041",
+              "quantity": "1",
+              "unit": "ea"
+            },
+            {
+              "ingredientSourceId": "1074",
+              "quantity": "64",
+              "unit": "fl oz"
+            },
+            {
+              "ingredientSourceId": "1011",
+              "quantity": "64",
+              "unit": "fl oz"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "onion-strings-side-seven-topping-portions-v1",
+      "keepForCosting": true,
+      "parentIds": ["1175"],
+      "prepId": "2046",
+      "sourceRecipeQuantity": "7",
+      "sourceRecipeUnit": "1/3 PAN",
+      "allocationNumerator": "7",
+      "allocationDenominator": "19",
+      "displayQuantity": "7",
+      "displayUnit": "oz",
+      "assumption": "Assumption \u2014 Ops pending: interpret the side's seven exported onion-string units as seven of the same 1-oz topping portions, or 7/19 of the listed prep. Ops confirmed the 19-portion batch yield and one-unit burger topping; the seven-portion side is an inferred scaling authorized by the user.",
+      "sourceRefs": [
+        "gcp-backend/data/recipeCatalog/recovery/2026-10-28/decisions/raw/assumption-reviews/mooyah_assumptions_reviewed(3).csv#Fried Onion Strings Side → FRIED ONION STRINGS: Keep",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/mushroom-swiss-51-onion-strings",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/quesonario-53-onion-strings",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/fried-onion-strings-2046-prep-yield"
+      ],
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1104",
+          "quantity": "2.5",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1011",
+          "quantity": "16",
+          "unit": "fl oz"
+        },
+        {
+          "ingredientSourceId": "1080",
+          "quantity": "32",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1044",
+          "quantity": "17",
+          "unit": "oz"
+        }
+      ],
+      "requiredAllocations": [],
+      "referenceAcceptedAt": "2026-10-25",
+      "referenceScope": "Reuse the reviewed one-unit onion topping consistently for the exact seven-unit side definition. This is a new inferred side portion, not a separate Ops confirmation."
+    },
+    {
+      "id": "spicy-ranch-standalone-one-fl-oz-serving-v1",
+      "parentIds": ["255"],
+      "prepId": "2044",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "BOTTLE",
+      "allocationNumerator": "1",
+      "allocationDenominator": "16",
+      "displayQuantity": "1",
+      "displayUnit": "fl oz",
+      "assumption": "Assumption \u2014 Ops pending: interpret the standalone Spicy Ranch's exported 1 BOTTLE as one 1-fl-oz condiment serving, using the same serving estimate as the reviewed burger rows. The nominal 16-fl-oz prep is allocated at 1/16. The condiment serving size is inferred under the user's instruction to apply all verified assumptions; it is not Ops confirmed.",
+      "sourceRefs": [
+        "scratch/cogs/mooyah/onion_portion_reuse_2026-10-25/spicy_ranch_parent_audit.json",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/toppingPortionEstimates.v1.json#rules/well-d-onion-1165-spicy-ranch-one-sixteenth-bottle-v1",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/acceptedRecipeAssumptions.v1.json#portionRules/ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1"
+      ],
+      "referenceAcceptedAt": "2026-10-25",
+      "referenceScope": "The user authorized applying the same verified serving assumptions to matching recipe rows, including this one-unit condiment. Keep the nominal bottle volume distinct from the inferred one-fl-oz serving; do not reinterpret unrelated BOTTLE units.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1099",
+          "quantity": "8",
+          "unit": "fl oz"
+        },
+        {
+          "prepId": "2045",
+          "quantity": "8",
+          "unit": "BATCH"
+        }
+      ],
+      "requiredAllocations": [
+        {
+          "prepId": "2045",
+          "ruleId": "ranch-2045-one-fl-oz-per-unit-128-fl-oz-batch-v1",
+          "expectedPrepInputs": [
+            {
+              "ingredientSourceId": "1041",
+              "quantity": "1",
+              "unit": "ea"
+            },
+            {
+              "ingredientSourceId": "1074",
+              "quantity": "64",
+              "unit": "fl oz"
+            },
+            {
+              "ingredientSourceId": "1011",
+              "quantity": "64",
+              "unit": "fl oz"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chips-14-raw-oz-equivalent-portion-v1",
+      "keepForCosting": true,
+      "parentIds": ["96"],
+      "prepId": "2049",
+      "sourceRecipeQuantity": "14",
+      "sourceRecipeUnit": "HOTEL PAN",
+      "allocationNumerator": "14",
+      "allocationDenominator": "164",
+      "displayQuantity": "14",
+      "displayUnit": "oz",
+      "assumption": "Assumption \u2014 Ops pending: interpret this recipe's 14 exported chip-prep units as 14 oz raw potato, preserving the same unit-to-ounce scaling Ops confirmed for Personal Chips (7 units = 7 oz). Allocate 14/164 of the listed prep, including seasoning. This matching recipe portion is inferred, not separately Ops confirmed.",
+      "sourceRefs": [
+        "gcp-backend/data/recipeCatalog/recovery/2026-10-28/decisions/raw/assumption-reviews/mooyah_assumptions_reviewed(3).csv#Recipe amounts: HOUSE-MADE CHIPS - COOK",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/personal-chips-94-raw-potato"
+      ],
+      "referenceAcceptedAt": "2026-10-25",
+      "referenceScope": "User explicitly authorized applying all verified assumptions to matching recipe definitions; these equivalent portions remain inferred and Operations review pending.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1093",
+          "quantity": "164",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1104",
+          "quantity": "0.5",
+          "unit": "oz"
+        }
+      ],
+      "requiredAllocations": []
+    },
+    {
+      "id": "chips-2-raw-oz-equivalent-portion-v1",
+      "keepForCosting": true,
+      "parentIds": ["1209", "1227"],
+      "prepId": "2049",
+      "sourceRecipeQuantity": "2",
+      "sourceRecipeUnit": "HOTEL PAN",
+      "allocationNumerator": "2",
+      "allocationDenominator": "164",
+      "displayQuantity": "2",
+      "displayUnit": "oz",
+      "assumption": "Assumption \u2014 Ops pending: interpret this recipe's 2 exported chip-prep units as 2 oz raw potato, preserving the same unit-to-ounce scaling Ops confirmed for Personal Chips (7 units = 7 oz). Allocate 2/164 of the listed prep, including seasoning. This matching recipe portion is inferred, not separately Ops confirmed.",
+      "sourceRefs": [
+        "gcp-backend/data/recipeCatalog/recovery/2026-10-28/decisions/raw/assumption-reviews/mooyah_assumptions_reviewed(3).csv#Recipe amounts: HOUSE-MADE CHIPS - COOK",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/personal-chips-94-raw-potato"
+      ],
+      "referenceAcceptedAt": "2026-10-25",
+      "referenceScope": "User explicitly authorized applying all verified assumptions to matching recipe definitions; these equivalent portions remain inferred and Operations review pending.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1093",
+          "quantity": "164",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1104",
+          "quantity": "0.5",
+          "unit": "oz"
+        }
+      ],
+      "requiredAllocations": []
+    },
+    {
+      "id": "chips-1-raw-oz-equivalent-portion-v1",
+      "keepForCosting": true,
+      "parentIds": ["330"],
+      "prepId": "2049",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "HOTEL PAN",
+      "allocationNumerator": "1",
+      "allocationDenominator": "164",
+      "displayQuantity": "1",
+      "displayUnit": "oz",
+      "assumption": "Assumption \u2014 Ops pending: interpret this recipe's 1 exported chip-prep units as 1 oz raw potato, preserving the same unit-to-ounce scaling Ops confirmed for Personal Chips (7 units = 7 oz). Allocate 1/164 of the listed prep, including seasoning. This matching recipe portion is inferred, not separately Ops confirmed.",
+      "sourceRefs": [
+        "gcp-backend/data/recipeCatalog/recovery/2026-10-28/decisions/raw/assumption-reviews/mooyah_assumptions_reviewed(3).csv#Recipe amounts: HOUSE-MADE CHIPS - COOK",
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/personal-chips-94-raw-potato"
+      ],
+      "referenceAcceptedAt": "2026-10-25",
+      "referenceScope": "User explicitly authorized applying all verified assumptions to matching recipe definitions; these equivalent portions remain inferred and Operations review pending.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1093",
+          "quantity": "164",
+          "unit": "oz"
+        },
+        {
+          "ingredientSourceId": "1104",
+          "quantity": "0.5",
+          "unit": "oz"
+        }
+      ],
+      "requiredAllocations": []
+    },
+    {
+      "id": "iceburger-cup-one-third-head-equivalent-portion-v1",
+      "parentIds": [
+        "12",
+        "375",
+        "432",
+        "66",
+        "436",
+        "440",
+        "62",
+        "875",
+        "873",
+        "879",
+        "881"
+      ],
+      "prepId": "2007",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "1/3 PAN",
+      "allocationNumerator": "1",
+      "allocationDenominator": "9",
+      "displayQuantity": "1/3",
+      "displayUnit": "head",
+      "assumption": "Assumption \u2014 Ops pending: use the same one-third-head lettuce serving Ops confirmed for The Low Cal for this matching one-unit iceburger-cup row. The listed prep contains three heads, so allocate 1/9 of it. This recipe's lettuce portion is inferred, not separately Ops confirmed.",
+      "sourceRefs": [
+        "gcp-backend/src/services/recipeCatalog/rules/recipes/opsRecipeConfirmations.v1.json#answers/low-cal-64-lettuce"
+      ],
+      "referenceAcceptedAt": "2026-10-25",
+      "referenceScope": "User explicitly authorized applying all verified assumptions to matching recipe definitions; these equivalent portions remain inferred and Operations review pending.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1062",
+          "quantity": "3",
+          "unit": "ea"
+        }
+      ],
+      "requiredAllocations": []
+    },
+    {
+      "id": "shake-145-named-prep-one-serving-estimate-v1",
+      "parentIds": ["145"],
+      "prepId": "2039",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "14 OZ SHAKE",
+      "allocationNumerator": "1",
+      "allocationDenominator": "1",
+      "displayQuantity": "1",
+      "displayUnit": "serving",
+      "assumption": "Assumption \u2014 Ops pending: one named shake prep represents one serving of its listed base mix. Use the current listed 8 weight oz of mix once. This is base mix only; flavor additions and packaging are separate. The finished shake label does not replace the listed mix weight.",
+      "sourceRefs": [
+        "gcp-backend/src/scripts/mooyah_assumption_costs.py#shake-named-prep-one-serving-estimate-v1",
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#shakeFlavorPortionConfirmations/shake-flavour-portions-same-for-little-big-v1"
+      ],
+      "referenceAcceptedAt": "2026-10-25",
+      "referenceScope": "User explicitly authorized applying all verified assumptions to matching recipe definitions; these equivalent portions remain inferred and Operations review pending.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1052",
+          "quantity": "8",
+          "unit": "oz"
+        }
+      ],
+      "requiredAllocations": [],
+      "baseMixOnly": true
+    },
+    {
+      "id": "shake-147-named-prep-one-serving-estimate-v1",
+      "parentIds": ["147"],
+      "prepId": "2040",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "20 OZ SHAKE",
+      "allocationNumerator": "1",
+      "allocationDenominator": "1",
+      "displayQuantity": "1",
+      "displayUnit": "serving",
+      "assumption": "Assumption \u2014 Ops pending: one named shake prep represents one serving of its listed base mix. Use the current listed 10 weight oz of mix once. This is base mix only; flavor additions and packaging are separate. The finished shake label does not replace the listed mix weight.",
+      "sourceRefs": [
+        "gcp-backend/src/scripts/mooyah_assumption_costs.py#shake-named-prep-one-serving-estimate-v1",
+        "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json#shakeFlavorPortionConfirmations/shake-flavour-portions-same-for-little-big-v1"
+      ],
+      "referenceAcceptedAt": "2026-10-25",
+      "referenceScope": "User explicitly authorized applying all verified assumptions to matching recipe definitions; these equivalent portions remain inferred and Operations review pending.",
+      "expectedPrepInputs": [
+        {
+          "ingredientSourceId": "1052",
+          "quantity": "10",
+          "unit": "oz"
+        }
+      ],
+      "requiredAllocations": [],
+      "baseMixOnly": true
+    }
+  ]
+}

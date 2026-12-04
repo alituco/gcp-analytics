@@ -1,0 +1,136 @@
+{
+  "version": "mooyah-scoped-whole-patty-count-estimates-v1",
+  "sourceFile": "scratch/cogs/mooyah/recipe_cost_review_2026-10-13/local_recipe_confirmations.json",
+  "sourceSha256": "29bf266fcdda2ca25f7c9d6ffe4ea2941615571ec4ee154f837f0c86c073b476",
+  "scope": "Only the two exact single-patty menu definitions and five reviewed stores. Use latest observed prices for the available approved SKU subset. Original purchase statuses, product catalog identities and all other recipe prices stay unchanged.",
+  "products": [
+    {
+      "sku": "7236418",
+      "supplier": "Sysco",
+      "pattiesPerCase": "54",
+      "pattyWeightOz": "4",
+      "gtin": "10889356130879",
+      "description": "BEEF PATTY 80/20 RND FRSH"
+    },
+    {
+      "sku": "7201488",
+      "supplier": "Sysco",
+      "pattiesPerCase": "54",
+      "pattyWeightOz": "4",
+      "gtin": "10734730705269",
+      "description": "BEEF PATTY CHK 80/20 STKBRG RD"
+    },
+    {
+      "sku": "7201480",
+      "supplier": "Sysco",
+      "pattiesPerCase": "54",
+      "pattyWeightOz": "4",
+      "gtin": "10734730705443",
+      "description": "BEEF PATTY CHUCK STKBRG RND"
+    },
+    {
+      "sku": "7495229",
+      "supplier": "Sysco",
+      "pattiesPerCase": "128",
+      "pattyWeightOz": "3.8",
+      "gtin": "10885023813403",
+      "description": "BEEF PATTY 78/22 CAB PUCK"
+    },
+    {
+      "sku": "7496868",
+      "supplier": "Sysco",
+      "pattiesPerCase": "128",
+      "pattyWeightOz": "3.8",
+      "gtin": "10885023813403",
+      "description": "BEEF PATTY 78/22 CAB PUCK FRZ"
+    },
+    {
+      "sku": "7495800",
+      "supplier": "Sysco",
+      "pattiesPerCase": "108",
+      "pattyWeightOz": "3.8",
+      "gtin": "00810081104203",
+      "description": "BEEF PATTY CAB CHUCK"
+    },
+    {
+      "sku": "7496867",
+      "supplier": "Sysco",
+      "pattiesPerCase": "108",
+      "pattyWeightOz": "3.8",
+      "gtin": "00810081104203",
+      "description": "BEEF PATTY CAB CHUCK FRZ"
+    }
+  ],
+  "rules": [
+    {
+      "id": "beef-1008-store340-whole-patty-average-v1",
+      "storeId": "340",
+      "ingredientId": "1008",
+      "menuRecipeIds": ["213", "593"],
+      "recipeWeightOz": "3.8",
+      "supplierSkus": ["7236418", "7495229", "7496868"],
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:07:13.509670Z",
+      "operationsApproval": "Pending",
+      "averageNote": "Costed as one whole purchased patty: this location buys 3.8-oz CAB pucks and 4-oz 80/20 patties. The 4-oz product is an accepted working substitute. Cost uses the purchase average per patty. Operations review pending.",
+      "scope": "Local estimate for Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 340 only, using the validated latest-period pool of SKUs 7236418, 7495229 and 7496868. Original source quantities remain unchanged; the local cost is calculated per whole purchased patty. Prep batches and other locations or mixtures are not changed.",
+      "storeLabels": ["340", "340:MOOYAH 340"]
+    },
+    {
+      "id": "beef-1008-store187-whole-patty-average-v1",
+      "storeId": "187",
+      "ingredientId": "1008",
+      "menuRecipeIds": ["213", "593"],
+      "recipeWeightOz": "3.8",
+      "supplierSkus": ["7201488", "7495229", "7496868"],
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:09:51.289934Z",
+      "operationsApproval": "Pending",
+      "averageNote": "Costed as one whole purchased patty: this location buys 3.8-oz CAB patties and 4-oz chuck patties (SKU 7201488). The 4-oz product is an accepted working substitute. Cost uses the purchase average per patty. Operations review pending.",
+      "scope": "Local estimate for Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 187 only, using the validated latest-period pool of SKUs 7201488, 7495229, 7496868. Original source quantities remain unchanged. Local costs use purchased whole-patty counts. Prep batches, other stores, other mixtures and older prices remain separate.",
+      "storeLabels": ["187", "187:MOOYAH.187"]
+    },
+    {
+      "id": "beef-1008-store263-whole-patty-average-v1",
+      "storeId": "263",
+      "ingredientId": "1008",
+      "menuRecipeIds": ["213", "593"],
+      "recipeWeightOz": "3.8",
+      "supplierSkus": ["7201480", "7495800", "7496867"],
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:09:51.290458Z",
+      "operationsApproval": "Pending",
+      "averageNote": "Costed as one whole purchased patty: this location buys 3.8-oz CAB patties and 4-oz chuck patties (SKU 7201480). The 4-oz product is an accepted working substitute. Cost uses the purchase average per patty. Operations review pending.",
+      "scope": "Local estimate for Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 263 only, using the validated latest-period pool of SKUs 7201480, 7495800, 7496867. Original source quantities remain unchanged. Local costs use purchased whole-patty counts. Prep batches, other stores, other mixtures and older prices remain separate.",
+      "storeLabels": ["263", "263:MOOYAH.263"]
+    },
+    {
+      "id": "beef-1008-store300-whole-patty-average-v1",
+      "storeId": "300",
+      "ingredientId": "1008",
+      "menuRecipeIds": ["213", "593"],
+      "recipeWeightOz": "3.8",
+      "supplierSkus": ["7201488", "7495229", "7496868"],
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:09:51.290734Z",
+      "operationsApproval": "Pending",
+      "averageNote": "Costed as one whole purchased patty: this location buys 3.8-oz CAB patties and 4-oz chuck patties (SKU 7201488). The 4-oz product is an accepted working substitute. Cost uses the purchase average per patty. Operations review pending.",
+      "scope": "Local estimate for Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 300 only, using the validated latest-period pool of SKUs 7201488, 7495229, 7496868. Original source quantities remain unchanged. Local costs use purchased whole-patty counts. Prep batches, other stores, other mixtures and older prices remain separate.",
+      "storeLabels": ["300", "300:MOOYAH.300"]
+    },
+    {
+      "id": "beef-1008-store321-whole-patty-average-v1",
+      "storeId": "321",
+      "ingredientId": "1008",
+      "menuRecipeIds": ["213", "593"],
+      "recipeWeightOz": "3.8",
+      "supplierSkus": ["7201488", "7495229"],
+      "acceptedBy": "User instruction in conversation",
+      "acceptedAt": "2026-10-15T23:09:51.291000Z",
+      "operationsApproval": "Pending",
+      "averageNote": "Costed as one whole purchased patty: this location buys 3.8-oz CAB patties and 4-oz chuck patties (SKU 7201488). The 4-oz product is an accepted working substitute. Cost uses the purchase average per patty. Operations review pending.",
+      "scope": "Local estimate for Extra Beef Patty #213 and Catering Extra Beef Patty #593 at Store 321 only, using the validated latest-period pool of SKUs 7201488, 7495229. Original source quantities remain unchanged. Local costs use purchased whole-patty counts. Prep batches, other stores, other mixtures and older prices remain separate.",
+      "storeLabels": ["321", "321:MOOYAH.321"]
+    }
+  ]
+}

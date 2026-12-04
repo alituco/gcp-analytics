@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "provenance": {
+    "acceptedBy": "User interpretation in conversation",
+    "acceptedAt": "2026-10-26",
+    "operationsApproval": "Not an Operations confirmation",
+    "sourceFile": "Mooayh_recipe - EXPORT 9.29.26.xlsx",
+    "sourceSha256": "e64ca6958f616d71992b3a208843f501dbfaca2f81e55043b26893244c58d44d"
+  },
+  "rules": [
+    {
+      "id": "diablo-1173-whole-listed-bottle-prep-v1",
+      "parentId": "1173",
+      "parentKind": "menu",
+      "parentComponentCount": 1,
+      "prepId": "2059",
+      "sourceRecipeQuantity": "1",
+      "sourceRecipeUnit": "BOTTLE",
+      "allocationNumerator": "1",
+      "allocationDenominator": "1",
+      "displayQuantity": "1",
+      "displayUnit": "BOTTLE",
+      "interpretation": "Read this source row's 1 BOTTLE literally as one complete listed Diablo Sauce Bottle - LINE prep. Charge all 8 fl oz mayonnaise and all 8 fl oz Cholula. This is a source-based composition interpretation, not an Operations confirmation of customer serving size, physical bottle capacity, or measured finished yield. No smaller condiment serving is inferred, and unrelated BOTTLE rows are unchanged.",
+      "sourceRefs": [
+        "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx#in:row:530",
+        "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx#in:row:528",
+        "scratch/cogs/mooyah/Mooayh_recipe - EXPORT 9.29.26.xlsx#in:row:529"
+      ],
+      "expectedPrepInputs": [
+        { "ingredientSourceId": "1074", "quantity": "8", "unit": "fl oz" },
+        { "ingredientSourceId": "1099", "quantity": "8", "unit": "fl oz" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+.skeleton {
+  width: 100%;
+  min-width: 0;
+  pointer-events: none;
+}
+.skeleton span,
+.line {
+  display: block;
+  height: 0.8rem;
+  border-radius: 0.3rem;
+  background-color: rgba(132, 149, 166, 0.24);
+}
+.line {
+  display: inline-block;
+  width: min(3.5rem, 100%);
+  vertical-align: middle;
+}
+.list,
+.detail,
+.form,
+.flags,
+.heading,
+.tile,
+.rows {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.heading span:first-child {
+  width: min(16rem, 65%);
+  height: 1.8rem;
+}
+.heading span:last-child {
+  width: min(23rem, 80%);
+}
+.controls,
+.tiles,
+.panes {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.tiles {
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+}
+.tile,
+.controls,
+.list > .rows,
+.detail > .rows,
+.panes > .rows {
+  padding: 1rem;
+  border: 1px solid var(--default-border);
+  border-radius: 0.7rem;
+}
+.controls span {
+  height: 2.2rem;
+}
+.tile span:first-child {
+  width: 55%;
+}
+.tile span:last-child {
+  width: 34%;
+  height: 1.2rem;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: center;
+  min-height: 1.6rem;
+}
+.row span:first-child {
+  width: 76%;
+}
+.row:nth-child(even) span:first-child {
+  width: 62%;
+}
+.row span:nth-child(2) {
+  width: 60%;
+}
+.row span:last-child {
+  justify-self: end;
+  width: 44%;
+}
+.skeleton > .rows {
+  gap: 0;
+}
+.panes {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+.plot {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 230px;
+  padding: 8px 12px 20px 42px;
+  fill: none;
+}
+.gridLines {
+  stroke: var(--default-border);
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+.trendLine {
+  stroke: rgba(132, 149, 166, 0.4);
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+@media (max-width: 600px) {
+  .panes {
+    grid-template-columns: 1fr;
+  }
+  .panes > :last-child {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton,
+  .line {
+    animation: pulse 1.6s ease-in-out infinite alternate;
+  }
+}
+@keyframes pulse {
+  from {
+    opacity: 0.68;
+  }
+  to {
+    opacity: 1;
+  }
+}

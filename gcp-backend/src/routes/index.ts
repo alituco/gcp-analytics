@@ -17,6 +17,9 @@ import { shopifyCustomerOrderReviewRoutes } from "./shopifyCustomerOrderReview.r
 import { shopifyCustomerOrderRoutingRoutes } from "./shopifyCustomerOrderRouting.routes";
 import { shopifyOrderShippingRoutes } from "./shopifyOrderShipping.routes";
 
+import { recipeCatalogRoutes } from "./recipeCatalog.routes";
+import { itradeRoutes } from "./itrade.routes";
+
 export const routes = Router();
 
 routes.use(healthRoutes);
@@ -36,3 +39,5 @@ routes.use(shopifyChannelsRoutes);
 routes.use(shopifyCustomerOrderReviewRoutes);
 routes.use(shopifyCustomerOrderRoutingRoutes);
 routes.use(shopifyOrderShippingRoutes);
+routes.use(recipeCatalogRoutes);
+routes.use("/admin/itrade", itradeRoutes);
