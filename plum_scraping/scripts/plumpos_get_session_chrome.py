@@ -1307,6 +1307,35 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
     return False
 
 
+def maybe_click_mooyah_org_card(driver: webdriver.Chrome) -> bool:
+    """Click the named SSO card once and wait for the MOOYAH tenant."""
+    chooser = urlsplit(driver.current_url or "")
+    if (chooser.scheme, chooser.netloc) != ("https", "sso.plumpos.com"):
+        return False
+    if "custlangpage" not in chooser.fragment.lower():
+        return False
+
+    for card in driver.find_elements(By.CSS_SELECTOR, ".org_wrap"):
+        if not card.is_displayed():
+            continue
+        labels = [line.strip().lower().replace("’", "'") for line in card.text.splitlines()]
+        if "mooyah's organization" not in labels:
+            continue
+
+        card.click()
+        # The chooser navigates on this click. Clicking Continue or selecting
+        # again during the redirect can send the browser back to SSO.
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            switch_to_latest_window(driver)
+            if is_target_org_app_context(driver.current_url or "", "mooyah"):
+                print("[•] MOOYAH organization confirmed by tenant navigation")
+                return True
+            time.sleep(0.25)
+        raise SystemExit("MOOYAH organization card did not open the MOOYAH tenant within 20 seconds.")
+    return False
+
+
 def maybe_click_dunn_franchise_group(
     driver: webdriver.Chrome,
     timeout: int = 10,
@@ -2273,6 +2302,8 @@ def main() -> None:
                         drv,
                         timeout=click_timeout,
                     )
+                elif target_org == "mooyah":
+                    org_selection_submitted = maybe_click_mooyah_org_card(drv)
                 else:
                     org_selection_submitted = maybe_pick_org(drv, ns.org, timeout=2)
                 org_click_attempts += 1

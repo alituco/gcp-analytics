@@ -181,6 +181,39 @@ class MooyahHostTests(unittest.TestCase):
                     self.assertFalse(session_helper.maybe_submit_sso_login(driver, org="mooyah"))
                 driver.execute_script.assert_not_called()
 
+    def test_mooyah_chooser_clicks_only_named_card_and_waits_for_its_tenant(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = "https://sso.plumpos.com/hwsso/#/context/custLangPage"
+        cards = [mock.MagicMock() for _ in range(3)]
+        for card, label in zip(cards, ["Dunn Brothers Coffee", "Mooyah’s Organization", "Rusty Taco"]):
+            card.text = label
+            card.is_displayed.return_value = True
+        driver.find_elements.return_value = cards
+        def finish_redirect(_):
+            driver.current_url = "https://pmooyahu2.plumpos.com/mooyah01/#/launch-app"
+
+        with mock.patch.object(session_helper.time, "sleep", side_effect=finish_redirect):
+            self.assertTrue(session_helper.maybe_click_mooyah_org_card(driver))
+        driver.find_elements.assert_called_once_with(session_helper.By.CSS_SELECTOR, ".org_wrap")
+        cards[1].click.assert_called_once_with()
+        cards[0].click.assert_not_called()
+        cards[2].click.assert_not_called()
+
+    def test_mooyah_chooser_rejects_redirect_to_other_brand_without_clicking_again(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = "https://sso.plumpos.com/hwsso/#/context/custLangPage"
+        card = mock.MagicMock()
+        card.text = "Mooyah's Organization"
+        driver.find_elements.return_value = [card]
+        card.click.side_effect = lambda: setattr(driver, "current_url", "https://dbcu1.plumpos.com/dbc/")
+        with (
+            mock.patch.object(session_helper.time, "monotonic", side_effect=[0, 1, 21]),
+            mock.patch.object(session_helper.time, "sleep"),
+            self.assertRaisesRegex(SystemExit, "did not open the MOOYAH tenant"),
+        ):
+            session_helper.maybe_click_mooyah_org_card(driver)
+        card.click.assert_called_once_with()
+
     def test_app_context_requires_mooyah_origin_and_root(self) -> None:
         for host in ("pmooyahu1.plumpos.com", "pmooyahu2.plumpos.com"):
             self.assertTrue(session_helper.is_target_org_app_context(f"https://{host}/mooyah01/", "mooyah"))
