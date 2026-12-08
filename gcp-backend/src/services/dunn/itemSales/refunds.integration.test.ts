@@ -15,6 +15,7 @@ type FixtureItem = {
   pjn?: number;
   itemDiscount?: number;
   ticketDiscount?: number;
+  tacitItems?: string;
 };
 type FixtureCheck = {
   items: FixtureItem[];
@@ -49,14 +50,16 @@ function literal(value: string): string {
 // Replace physical tables in the complete production query, so latest receipt
 // selection, status handling, exact item identity, coverage and adjustments all
 // execute unchanged. These inline fixtures must never read a real source table.
-function fixtureSql(cases: FixtureCase[]): { sql: string; checkCount: number } {
-  const date = "2026-10-26";
-  const sourceThroughDate = "2026-10-27";
-  const selections = cases.map((entry, index) => ({
+function fixtureSql(
+  cases: Pick<FixtureCase, "label" | "checks">[],
+  selections = cases.map((entry, index) => ({
     itemId: String(10000 + index),
     itemName: entry.label,
     buttonNames: [entry.label],
-  }));
+  })),
+): { sql: string; checkCount: number } {
+  const date = "2026-10-26";
+  const sourceThroughDate = "2026-10-27";
   const checkValues: string[] = [];
   const itemValues: string[] = [];
   const checkIdentities = new Set<string>();
@@ -159,6 +162,32 @@ function fixtureSql(cases: FixtureCase[]): { sql: string; checkCount: number } {
   return {
     sql: `WITH ${fixtures},\n${production}`,
     checkCount: checkIdentities.size,
+  };
+}
+
+async function runFixture({ sql, checkCount }: ReturnType<typeof fixtureSql>) {
+  const rows: AthenaQueryRow[] = [];
+  const result = await streamAthenaQueryRows(
+    sql,
+    async (batch) => {
+      rows.push(...batch);
+    },
+    { timeoutMs: 100_000 },
+  );
+  assert.equal(
+    result.dataScannedBytes,
+    0,
+    "Fixtures must not scan source tables",
+  );
+  const coverage = rows.filter((row) => row.row_type === "coverage");
+  assert.equal(coverage.length, 1);
+  assert.equal(Number(coverage[0].check_count), checkCount);
+  assert.equal(Number(coverage[0].item_check_count), checkCount);
+  assert.equal(Number(coverage[0].source_conflict), 0);
+  return {
+    result,
+    checkCount,
+    totals: rows.filter((row) => row.row_type === "item"),
   };
 }
 
@@ -891,26 +920,7 @@ test(
         unresolved: true,
       },
     ];
-    const { sql, checkCount } = fixtureSql(cases);
-    const rows: AthenaQueryRow[] = [];
-    const result = await streamAthenaQueryRows(
-      sql,
-      async (batch) => {
-        rows.push(...batch);
-      },
-      { timeoutMs: 100_000 },
-    );
-    assert.equal(
-      result.dataScannedBytes,
-      0,
-      "Fixtures must not scan source tables",
-    );
-    const coverage = rows.filter((row) => row.row_type === "coverage");
-    assert.equal(coverage.length, 1);
-    assert.equal(Number(coverage[0].check_count), checkCount);
-    assert.equal(Number(coverage[0].item_check_count), checkCount);
-    assert.equal(Number(coverage[0].source_conflict), 0);
-    const totals = rows.filter((row) => row.row_type === "item");
+    const { result, checkCount, totals } = await runFixture(fixtureSql(cases));
     assert.equal(totals.length, cases.length);
     for (const [index, expected] of cases.entries()) {
       const matches = totals.filter(
@@ -936,5 +946,127 @@ test(
     context.diagnostic(
       `Athena ${result.queryExecutionId}: ${cases.length} cases, ${checkCount} covered checks, zero source bytes scanned`,
     );
+  },
+);
+
+test(
+  "Croissant defaults respect receipt-level selections, parent voids and exact POS IDs",
+  {
+    skip: process.env.RUN_DUNN_ITEM_SALES_ATHENA_TESTS !== "true",
+    timeout: 220_000,
+  },
+  async () => {
+    const bread = {
+      itemId: "4128",
+      itemName: "Sandwich bread",
+      buttonNames: ["Croissant"],
+    };
+    const sandwich = {
+      itemId: "3034",
+      itemName: "Ham & Swiss",
+      buttonNames: ["Ham&SwissCroissant"],
+    };
+    const removal = {
+      itemId: "4128",
+      itemName: "Omit bread",
+      buttonNames: ["NoCroissant"],
+    };
+    const pending = { itemId: "2778", itemName: "Croissant", buttonNames: [] };
+    function ham(qty: number, defaults = true): FixtureItem {
+      return {
+        itemID: "3034",
+        buttonName: "Ham&SwissCroissant",
+        qty,
+        amount: 800 * qty,
+        ...(defaults ? { tacitItems: '["4128","4107","4113","4199"]' } : {}),
+      };
+    }
+    const explicit = { itemID: "4128", buttonName: "Croissant", pjn: 2 };
+    const checks: FixtureCheck[] = [
+      { items: [ham(30)] },
+      {
+        items: [
+          ham(1),
+          {
+            itemID: "4127",
+            buttonName: "GFEnglishMuffin",
+            qty: 1,
+            amount: 0,
+            pjn: 1,
+          },
+        ],
+      },
+      { items: [ham(7)], voids: [{ itemID: "3034", qty: 2, amount: 1600 }] },
+      // Explicit bread on a different sandwich overrides the default elsewhere on this check.
+      {
+        items: [
+          ham(2),
+          {
+            itemID: "3000",
+            buttonName: "CustomSandwich",
+            qty: 6,
+            amount: 4800,
+          },
+          { ...explicit, qty: 6, amount: 0 },
+        ],
+      },
+      { items: [{ ...explicit, qty: 5, amount: 550, ticketDiscount: 48 }] },
+      {
+        items: [
+          ham(2),
+          { ...explicit, buttonName: "NoCroissant", qty: 1, amount: 0, pjn: 1 },
+        ],
+      },
+      { items: [ham(1)], isRefund: true },
+      { items: [ham(1)], checkStatus: "Cancelled" },
+      // The ledger and final check totals identify a full void with duplicate retained lines.
+      {
+        items: [ham(1), ham(1)],
+        voids: [{ itemID: "3034", qty: 1, amount: 800 }],
+        grossAmount: 0,
+        netSales: 0,
+      },
+      { checkNum: "9900", items: [ham(1)] },
+      { checkNum: "9900", sourceDate: "2026-10-27", items: [ham(1, false)] },
+    ];
+    const { totals } = await runFixture(
+      fixtureSql(
+        [{ label: "Croissant", checks }],
+        [bread, sandwich, removal, pending],
+      ),
+    );
+    const values = totals
+      .sort((a, b) => Number(a.selection_index) - Number(b.selection_index))
+      .map((row) => [
+        row.selection_index,
+        Number(row.quantity),
+        Number(row.net_sales_cents),
+        Number(row.adjustment_unresolved),
+      ]);
+    assert.deepEqual(values, [
+      ["0", 47, 502, 0],
+      // Refund checks contribute no sold units, but retain their recorded amount.
+      ["1", 41, 33600, 0],
+      ["2", 1, 0, 0],
+    ]);
+
+    const ambiguous = await runFixture(
+      fixtureSql(
+        [
+          {
+            label: "Croissant",
+            checks: [
+              {
+                items: [ham(1), ham(1, false)],
+                voids: [{ itemID: "3034", qty: 1, amount: 800 }],
+              },
+            ],
+          },
+        ],
+        [bread],
+      ),
+    );
+    assert.equal(ambiguous.totals.length, 1);
+    assert.equal(Number(ambiguous.totals[0].adjustment_unresolved), 1);
   },
 );

@@ -16,6 +16,7 @@ Rusty Item Sales is not registered in the API for this release. Other Rusty rout
 
 ## Quantities and source coverage
 
+- Selecting Plum `4128` / `Croissant` also counts bread listed in a parent item's `tacitItems`. A check with any explicit `4128` line uses its explicit selections, including the distinction between `Croissant` and `NoCroissant`. Default bread contributes the eligible parent quantity and zero additional cents. A partial parent void with ambiguous bread quantity makes the result unverified.
 - Business-date × authorized store number × selected POS ID/exact name. Saved display names are not fuzzy matching rules. Empty source-name lists mean a pending, unverified product and cannot act as an ID-only wildcard.
 - This first source supports the modern Plum window, January 19, 2026 onward. Grouping old/new pilot IDs does not merge their sales. The observed catalog captures its configured publication window within this source.
 - Reuses `buildDunnLatestSourceCtes`: choose the latest whole check, then its exact source-file items. Open and closed receipts both contribute to PMix quantities and receipt coverage; payment completion is not an eligibility filter. A later receipt revision replaces the earlier version instead of adding another sale. Source partition scans extend through the extraction date to catch late corrections.

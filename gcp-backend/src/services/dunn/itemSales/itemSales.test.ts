@@ -135,6 +135,25 @@ test("exact source aliases preserve whitespace and apostrophes; IDs alone never 
   );
 });
 
+test("only the exact Croissant bread selection requests receipt defaults", () => {
+  function sql(itemId: string, buttonNames: string[]) {
+    return buildItemSalesExportSql({
+      ...source,
+      items: [{ itemId, itemName: "Croissant", buttonNames }],
+    });
+  }
+  assert.match(sql("4128", ["Croissant"]), /\$\.tacitItems/);
+  for (const [id, names] of [
+    ["2778", []],
+    ["2778", ["Croissant"]],
+    ["4128", []],
+    ["4128", ["NoCroissant"]],
+    ["3940", ["CroissantButter"]],
+  ] as const) {
+    assert.doesNotMatch(sql(id, [...names]), /\$\.tacitItems/);
+  }
+});
+
 test("catalog includes exact ID and name variants, bounded results and escaped search text", () => {
   const sql = buildItemSalesCatalogSql({
     ...source,
