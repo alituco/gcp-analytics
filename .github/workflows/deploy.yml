@@ -195,7 +195,7 @@ jobs:
           sudo -n install -m 0644 deploy/ezcater.compose.yml /opt/gcp-analytics/deploy/ezcater.compose.yml
           sudo -n install -m 0755 deploy/deploy_ezcater.sh /opt/gcp-analytics/deploy/deploy_ezcater.sh
 
-      - name: Configure iTrade upload limits on the dashboard proxy
+      - name: Configure iTrade upload limits and Dunn item sales export timeout
         run: sudo -n python3 deploy/configure_itrade_uploads.py
 
       - name: Deploy on VPS
