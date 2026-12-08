@@ -1,4 +1,4 @@
-"""Give the two iTrade endpoints the app's 128 MiB limit on the production VPS."""
+"""Apply route-specific limits to the production dashboard proxy."""
 
 from glob import glob
 import os
@@ -10,9 +10,12 @@ import tempfile
 
 
 DOMAIN = "dashboard360.cloud"
-ROUTES = [f"/api/admin/itrade/{action}" for action in ("preview", "import")]
+UPLOAD_ROUTES = [f"/api/admin/itrade/{action}" for action in ("preview", "import")]
 BEGIN = "# BEGIN Dashboard360 iTrade uploads"
 END = "# END Dashboard360 iTrade uploads"
+EXPORT_ROUTE = "/api/dunn/item-sales/export"
+EXPORT_BEGIN = "# BEGIN Dashboard360 Dunn item sales export"
+EXPORT_END = "# END Dashboard360 Dunn item sales export"
 # Preserve original directive text and locations, ignoring braces inside quotes/comments.
 TOKENS = re.compile(r'''\#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\\.|\$\{[^}]+\}|[^\s{};\#"'\\])+|[{};]''')
 
@@ -44,7 +47,7 @@ def directives(text):
                 words.append(word.strip("\"'"))
 
 
-def upload_location(entries, route):
+def proxy_location(entries, route, directive, value):
     candidates = []
     for key, args, _, _, body in entries:
         if key != "location":
@@ -75,15 +78,16 @@ def upload_location(entries, route):
     replacement = []
     if upstream[2] is not None:
         replacement.append((start, end, f"proxy_pass {upstream[1]}{upstream[2]}{route[len(prefix):]};"))
-    replacement.extend((a, b, "") for k, _, a, b, _ in entries if k == "client_max_body_size")
-    for a, b, value in sorted(replacement, reverse=True):
-        body = body[:a] + value + body[b:]
-    return f"    location = {route} {{\n        client_max_body_size 128m;\n        {body.strip()}\n    }}"
+    replacement.extend((a, b, "") for k, _, a, b, _ in entries if k == directive)
+    for a, b, substitute in sorted(replacement, reverse=True):
+        body = body[:a] + substitute + body[b:]
+    return f"    location = {route} {{\n        {directive} {value};\n        {body.strip()}\n    }}"
 
 
 def configure(text, confdir=None):
     # Regenerate from the live forwarding configuration on every deployment.
-    text = re.sub(rf"(?ms)\n    {BEGIN}\n.*?^    {END}\n", "", text)
+    for begin, end in ((BEGIN, END), (EXPORT_BEGIN, EXPORT_END)):
+        text = re.sub(rf"(?ms)\n    {begin}\n.*?^    {end}\n", "", text)
 
     def expanded(entries):
         for entry in entries:
@@ -115,8 +119,13 @@ def configure(text, confdir=None):
             entries = list(expanded(local))
             if not any(k == "listen" and "ssl" in args for k, args, *_ in entries):
                 continue
-            locations = "\n".join(upload_location(entries, route) for route in ROUTES)
-            block = f"\n    {BEGIN}\n{locations}\n    {END}\n"
+            uploads = "\n".join(
+                proxy_location(entries, route, "client_max_body_size", "128m")
+                for route in UPLOAD_ROUTES
+            )
+            export = proxy_location(entries, EXPORT_ROUTE, "proxy_read_timeout", "250s")
+            block = (f"\n    {BEGIN}\n{uploads}\n    {END}\n"
+                     f"\n    {EXPORT_BEGIN}\n{export}\n    {EXPORT_END}\n")
             updates.append((end - 1, end - 1, block))
             count += 1
         for a, b, value in reversed(updates):
@@ -157,7 +166,7 @@ def main():
         raise ValueError(f"Expected one active HTTPS vhost configuration for {DOMAIN}, found {len(sites)}")
     path, before, after = sites[0]
     if before == after:
-        print("iTrade upload limits already configured")
+        print("Dashboard proxy route limits already configured")
         return
     replace(path, after)
     try:
@@ -168,7 +177,7 @@ def main():
         subprocess.run(["nginx", "-t"], check=True)
         subprocess.run(["systemctl", "reload", "nginx"], check=True)
         raise
-    print("Applied 128 MiB limit to the two iTrade upload routes")
+    print("Applied iTrade upload limits and the Dunn item sales export timeout")
 
 
 if __name__ == "__main__":
