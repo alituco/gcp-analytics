@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assembleItemSalesRows, itemSalesRowsToCsv } from "./itemSales.service";
+import {
+  AthenaClient,
+  StartQueryExecutionCommand,
+  GetQueryExecutionCommand,
+  GetQueryResultsCommand,
+} from "@aws-sdk/client-athena";
+import { pool } from "../../../config/db";
+import {
+  assembleItemSalesRows,
+  buildDunnItemSalesCsv,
+  itemSalesRowsToCsv,
+} from "./itemSales.service";
 import { buildItemSalesCatalogSql, buildItemSalesExportSql } from "./queries";
 import { centralToday, validateExport, validateItems } from "./validation";
 import type { ItemSalesExportInput, ItemSelection } from "./types";
@@ -406,4 +417,46 @@ test("explicitly empty zero-value check documents count toward coverage without 
     sql,
     /CAST\(c\.checks_accounted_for AS varchar\) AS item_check_count/,
   );
+});
+
+test("Dunn exports use a 210-second query deadline and log scope and stages under the same request ID", async (t) => {
+  const timeouts = t.mock.method(AbortSignal, "timeout");
+  t.mock.method(pool, "query", async () => ({ rows: [] }));
+  t.mock.method(AthenaClient.prototype, "send", async (command: unknown) => {
+    if (command instanceof StartQueryExecutionCommand)
+      return { QueryExecutionId: "export-id" };
+    if (command instanceof GetQueryExecutionCommand)
+      return { QueryExecution: { Status: { State: "SUCCEEDED" } } };
+    assert.ok(command instanceof GetQueryResultsCommand);
+    return {};
+  });
+  const logs = t.mock.method(console, "info", () => {});
+  const result = await buildDunnItemSalesCsv(input, {
+    requestId: "scope-test",
+    savedGroup: { id: 5, version: 2 },
+    signal: new AbortController().signal,
+  });
+  assert.equal(result.rowCount, 1);
+  assert.ok(timeouts.mock.calls.some((call) => call.arguments[0] === 210_000));
+  const events = logs.mock.calls.map((call) => JSON.parse(call.arguments[1]));
+  assert.deepEqual(
+    events.map((event) => event.stage),
+    [
+      "start",
+      "coverage_complete",
+      "athena_submitted",
+      "athena_succeeded",
+      "result_pages_complete",
+      "csv_complete",
+    ],
+  );
+  assert.ok(
+    events.every(
+      (event) => event.requestId === "scope-test" && event.stageMs >= 0,
+    ),
+  );
+  assert.deepEqual(events[0].itemIds, ["123"]);
+  assert.deepEqual(events[0].storeIds, [42]);
+  assert.deepEqual(events[0].group, { id: 5, version: 2 });
+  assert.equal(events[2].queryExecutionId, "export-id");
 });

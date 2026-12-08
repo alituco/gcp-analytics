@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { AthenaQueryTimeoutError } from "../services/athena/athena.service";
 import { auditUser } from "../services/auth/impersonation";
 import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
 import type { Request, Response } from "express";
@@ -356,9 +358,20 @@ export async function postDunnItemSalesExport(
   req: Request,
   res: Response,
 ): Promise<void> {
+  const incomingId = req.headers["x-request-id"];
+  const requestId =
+    typeof incomingId === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(incomingId)
+      ? incomingId
+      : randomUUID();
+  res.setHeader("X-Request-Id", requestId);
   const canDeliver = createAccessDeliveryGuard(req);
   const authz = await requireAccess(req, res);
   if (!authz) return;
+  const disconnect = new AbortController();
+  const abort = () => disconnect.abort();
+  res.once("close", abort);
+  if (res.destroyed) abort();
   try {
     const storeIds = scopeStores(
       authz,
@@ -412,15 +425,18 @@ export async function postDunnItemSalesExport(
       );
     }
     const stores = await listDunnItemSalesStores(storeIds);
-    const result = await buildDunnItemSalesCsv({
-      startDate: req.body.startDate,
-      endDate: req.body.endDate,
-      storeIds,
-      items,
-      storeNames: Object.fromEntries(
-        stores.map((store) => [store.id, store.name]),
-      ),
-    });
+    const result = await buildDunnItemSalesCsv(
+      {
+        startDate: req.body.startDate,
+        endDate: req.body.endDate,
+        storeIds,
+        items,
+        storeNames: Object.fromEntries(
+          stores.map((store) => [store.id, store.name]),
+        ),
+      },
+      { requestId, savedGroup, signal: disconnect.signal },
+    );
     if (
       !(await canDeliver(res, async () => {
         if (!savedGroup) return true;
@@ -456,6 +472,37 @@ export async function postDunnItemSalesExport(
     );
     res.send(result.csv);
   } catch (error) {
+    if (disconnect.signal.aborted) {
+      console.info(
+        "[dunn/item-sales/export]",
+        JSON.stringify({ requestId, stage: "client_disconnected" }),
+      );
+      return;
+    }
+    if (error instanceof AthenaQueryTimeoutError) {
+      console.warn(
+        "[dunn/item-sales/export]",
+        JSON.stringify({
+          requestId,
+          stage: "athena_timeout",
+          queryExecutionId: error.queryExecutionId,
+          timeoutMs: error.timeoutMs,
+        }),
+      );
+      res
+        .status(504)
+        .json({
+          error: "export_query_timeout",
+          detail: `The export query timed out after ${error.timeoutMs / 1000} seconds. Choose fewer stores or a shorter date range and try again.`,
+        });
+      return;
+    }
+    console.warn(
+      "[dunn/item-sales/export]",
+      JSON.stringify({ requestId, stage: "failed" }),
+    );
     fail(res, error);
+  } finally {
+    res.off("close", abort);
   }
 }
