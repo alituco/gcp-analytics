@@ -373,3 +373,18 @@ export function queueAnswers(history: FlagAnswer[], date: string) {
 export function coversQuestion(answer: FlagAnswer, flag: RecipeFlag) {
   return !reviewsRecipeMeasurement(flag) && answer.questionId === flag.id;
 }
+
+export function nextScheduledMeasurement(
+  answers: FlagAnswer[],
+  date: string,
+  questionIds: ReadonlySet<string>,
+) {
+  const matching = answers.filter(
+    (answer) =>
+      questionIds.has(answer.questionId) ||
+      answer.memberIds.some((id) => questionIds.has(id)),
+  );
+  return queueAnswers(matching, date).scheduled.sort((a, b) =>
+    a.effectiveDate.localeCompare(b.effectiveDate),
+  )[0];
+}

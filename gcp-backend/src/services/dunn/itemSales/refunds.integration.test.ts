@@ -178,6 +178,23 @@ test(
       total: 0,
       totalAmount: 0,
     };
+    function discountedVoid(itemID: string): FixtureCheck {
+      return {
+        ...zeroTotals,
+        orderType: "QuickSale",
+        isRefund: false,
+        discount: 0,
+        discounts: [{ amount: 0 }, { amount: 0 }, { amount: 0 }, { amount: 0 }],
+        items: [{ qty: 1, amount: 2300, ticketDiscount: 1600 }],
+        voids: [
+          { itemID: "3985", qty: 1, amount: 0 },
+          { itemID: "3997", qty: 1, amount: 125 },
+          { itemID: "4051", qty: 1, amount: 0 },
+          { itemID: "3598", qty: 1, amount: 439 },
+          { itemID, qty: 1, amount: 2300 },
+        ],
+      };
+    }
     const cases: FixtureCase[] = [
       {
         label: "Explicit refund",
@@ -765,6 +782,113 @@ test(
         ],
         quantity: 1,
         netCents: 699,
+      },
+      {
+        label: "Arden Hills Holiday Blend sales and discounted full void",
+        checks: [
+          {
+            checkNum: "119766",
+            discount: 300,
+            discounts: [{ amount: 300 }],
+            grossAmount: 3041,
+            netSales: 2689,
+            total: 2741,
+            totalAmount: 2741,
+            items: [
+              { qty: 1, amount: 2300, ticketDiscount: 231 },
+              {
+                itemID: "3403",
+                buttonName: "LBuildYourOwnLatte",
+                qty: 1,
+                amount: 569,
+                ticketDiscount: 57,
+              },
+              {
+                itemID: "3985",
+                buttonName: "Hot/Steamed",
+                qty: 1,
+                amount: 0,
+                pjn: 2,
+              },
+              {
+                itemID: "3989",
+                buttonName: "CoconutMilk",
+                qty: 1,
+                amount: 120,
+                ticketDiscount: 12,
+                pjn: 2,
+              },
+            ],
+          },
+          { checkNum: "119875", ...discountedVoid("10039") },
+          {
+            checkNum: "119876",
+            discount: 800,
+            discounts: [{ amount: 800 }],
+            items: [{ qty: 1, amount: 2300, ticketDiscount: 800 }],
+          },
+        ],
+        quantity: 2,
+        netCents: 3569,
+      },
+      {
+        label:
+          "Partial discounted void on a zero-total check remains unresolved",
+        checks: [
+          {
+            ...discountedVoid("10040"),
+            items: [{ qty: 2, amount: 4600, ticketDiscount: 1600 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 700,
+        unresolved: true,
+      },
+      {
+        label: "Unvoided free root prevents discounted whole-receipt proof",
+        checks: [
+          {
+            ...discountedVoid("10041"),
+            items: [
+              { qty: 1, amount: 2300, ticketDiscount: 1600 },
+              {
+                itemID: "8000",
+                buttonName: "Unvoided free root",
+                qty: 1,
+                amount: 0,
+              },
+            ],
+          },
+        ],
+        quantity: 0,
+        netCents: -1600,
+        unresolved: true,
+      },
+      {
+        label:
+          "Nonzero discount history prevents discounted whole-receipt proof",
+        checks: [{ ...discountedVoid("10042"), discounts: [{ amount: 1 }] }],
+        quantity: 0,
+        netCents: -1600,
+        unresolved: true,
+      },
+      {
+        label:
+          "Unreadable discount history prevents discounted whole-receipt proof",
+        checks: [
+          { ...discountedVoid("10043"), discounts: [{ amount: "invalid" }] },
+        ],
+        quantity: 0,
+        netCents: -1600,
+        unresolved: true,
+      },
+      {
+        label:
+          "Missing discount amount prevents discounted whole-receipt proof",
+        checks: [{ ...discountedVoid("10044"), discounts: [{}] }],
+        quantity: 0,
+        netCents: -1600,
+        unresolved: true,
       },
     ];
     const { sql, checkCount } = fixtureSql(cases);

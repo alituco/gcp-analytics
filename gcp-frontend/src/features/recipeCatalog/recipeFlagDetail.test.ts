@@ -308,7 +308,10 @@ test("prep yield and product reviews label their measurement and show admin cont
     workbookLine: null,
     question: "What does one batch yield?",
   };
-  assert.match(render(flag, true), /Recipe as of Nov 30, 2026/);
+  assert.doesNotMatch(
+    render(flag, true),
+    /Recipe as of|Effective Nov 30, 2026/,
+  );
   const yieldHtml = render(yieldFlag, true);
   assert.match(yieldHtml, /<details[^>]*open=""/);
   assert.ok(yieldHtml.includes(yieldFlag.question));
@@ -317,7 +320,7 @@ test("prep yield and product reviews label their measurement and show admin cont
     yieldHtml,
     /This yield applies to every date that uses the same batch recipe/,
   );
-  assert.doesNotMatch(yieldHtml, /Effective Nov 30, 2026/);
+  assert.doesNotMatch(yieldHtml, /Recipe as of|Effective Nov 30, 2026/);
   const prod: RecipeFlag = {
     ...flag,
     kind: "product_measurement",

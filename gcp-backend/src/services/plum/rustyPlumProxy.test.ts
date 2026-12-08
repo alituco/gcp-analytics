@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  buildPlumHostServiceUrls,
   formatPlumError,
   PlumProxyError,
+  runRustyPlumDailyFlashReport,
   rustyPlumProxyTestUtils,
 } from "./rustyPlumProxy.service";
 
@@ -30,6 +32,59 @@ test("formats ordinary errors without adding proxy metadata", () => {
 test("bounds stored Plum error details", () => {
   const error = new PlumProxyError("failed", 500, "x".repeat(100));
   assert.equal(formatPlumError(error, 40).length, 40);
+});
+
+for (const [error, statusCode] of [
+  [
+    new TypeError("fetch failed", {
+      cause: Object.assign(new Error(), { code: "UND_ERR_HEADERS_TIMEOUT" }),
+    }),
+    504,
+  ],
+  [
+    new TypeError("fetch failed", {
+      cause: Object.assign(new Error(), { code: "ECONNRESET" }),
+    }),
+    502,
+  ],
+  [new DOMException("deadline", "TimeoutError"), 504],
+  [new TypeError("fetch failed"), 502],
+] as const) {
+  const detail = error.cause
+    ? (error.cause as NodeJS.ErrnoException).code
+    : error.name;
+  test(`does not resubmit a flash report after ${detail}`, async (t) => {
+    const fetch = t.mock.method(globalThis, "fetch", async () => {
+      throw error;
+    });
+    await assert.rejects(
+      runRustyPlumDailyFlashReport("2026-12-04", [2621]),
+      (err) =>
+        err instanceof PlumProxyError &&
+        err.statusCode === statusCode &&
+        err.detail?.includes(String(detail)) === true,
+    );
+    assert.equal(fetch.mock.callCount(), 1);
+  });
+}
+
+test("tries the next host after a connection refusal and retries an explicit busy response there", async (t) => {
+  const urls = buildPlumHostServiceUrls("/rusty_plum_daily_flash_report");
+  const attempts: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    attempts.push(url);
+    if (attempts.length === 1) {
+      const cause = new AggregateError([
+        Object.assign(new Error(), { code: "ECONNREFUSED" }),
+      ]);
+      throw new TypeError("fetch failed", { cause });
+    }
+    if (attempts.length === 2) return new Response("busy", { status: 409 });
+    return Response.json({ stores: [], reportType: "daily_flash" });
+  });
+  const report = await runRustyPlumDailyFlashReport("2026-12-04", [2621]);
+  assert.equal(report.reportType, "daily_flash");
+  assert.deepEqual(attempts, [urls[0], urls[1], urls[1]]);
 });
 
 test("retains normalized Dunn hourly labor rows from the host payload", () => {

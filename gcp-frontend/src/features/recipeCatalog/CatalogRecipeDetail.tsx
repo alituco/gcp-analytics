@@ -11,6 +11,7 @@ import {
   recipeComponentQuantityLabel,
 } from "./recipeCostHistoryDisplay";
 import { businessDate, dateLabel } from "./recipeEditorDisplay";
+import { nextScheduledMeasurement } from "./recipeFlagSubjects";
 import {
   CatalogRecipeCostHistory,
   CatalogRecipeCostHistorySkeleton,
@@ -283,13 +284,7 @@ export function CatalogRecipeDetail({
         ids.add(question.id);
       }
     }
-    return flags.answers
-      .filter(
-        (a) =>
-          a.effectiveDate > basisDate &&
-          (ids.has(a.questionId) || a.memberIds.some((id) => ids.has(id))),
-      )
-      .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))[0];
+    return nextScheduledMeasurement(flags.answers, basisDate, ids);
   }, [basisDate, canReview, flags, questionsByLine, recipe]);
   const cutoff = purchaseCutoffLabel(history?.asOf ?? history?.sourceEnd);
   const hasWorkbook = Boolean(recipe.source.fileName);

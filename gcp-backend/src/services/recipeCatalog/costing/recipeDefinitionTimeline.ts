@@ -67,49 +67,77 @@ function matchesSource(
   );
 }
 
-/** A confirmation measures the existing workbook entry. Stop at any intervening
- * edit of its target, amount or unit, even if the original line later returns.
- * Versions are ordered by descending effective date and write sequence. */
-function subsequentWorkbookReview(
+/** Identify the uninterrupted life of a workbook entry and its last recorded
+ * portion. Recipe edits bound the window; recording or correcting the measured
+ * equivalent of that same entry does not start a new formula. */
+function workbookReviewWindow(
   versions: CostVersion[],
   selectedIndex: number,
   source: HistoryComponent,
-): { measurement?: HistoryComponent; endsOn?: string } {
-  let review: { measurement: HistoryComponent; endsOn: string } | undefined;
-  for (let i = selectedIndex - 1; i >= 0; i--) {
-    const version = versions[i];
-    const endsOn = version.effectiveDate;
-    if (review && review.endsOn !== endsOn) return review;
-    const next = version.components.find((line) => line.id === source.id);
-    if (
-      !next ||
-      next.ingredientId !== source.ingredientId ||
-      next.childId !== source.childId
-    )
-      return { endsOn };
-    if (next.portionConfirmed) {
-      // Changing a tea bag count is also marked confirmed by the editor.
-      const editedCount =
-        (source.sourceUnit ?? source.unit) === "ea" &&
-        next.unit === "ea" &&
-        !sameQuantity(source.sourceQuantity ?? source.quantity, next.quantity);
-      if (editedCount) return { endsOn };
-      if (next.portionRecordedHere) {
-        review = { measurement: next, endsOn };
-      } else if (
-        !review ||
-        next.unit !== review.measurement.unit ||
-        !sameQuantity(next.quantity, review.measurement.quantity)
-      ) {
-        return { endsOn };
+): { measurement?: HistoryComponent; startsOn?: string; endsOn?: string } {
+  let start: number | undefined;
+  let carried: HistoryComponent | undefined;
+  const answers: { index: number; measurement: HistoryComponent }[] = [];
+  for (let i = versions.length - 1; i >= -1; i--) {
+    const next = versions[i]?.components.find((line) => line.id === source.id);
+    const raw =
+      next &&
+      !next.portionConfirmed &&
+      !next.purchasePortion &&
+      matchesSource(next, source);
+    const sameTarget =
+      next &&
+      next.ingredientId === source.ingredientId &&
+      next.childId === source.childId;
+    // A change in tea bag count is a dated formula edit, even when the
+    // workbook editor marks the new count as confirmed.
+    const countEdit =
+      next &&
+      (source.sourceUnit ?? source.unit) === "ea" &&
+      next.unit === "ea" &&
+      !sameQuantity(source.sourceQuantity ?? source.quantity, next.quantity);
+    const confirmed =
+      sameTarget &&
+      next.portionConfirmed &&
+      !countEdit &&
+      (next.portionRecordedHere ||
+        (carried &&
+          next.unit === carried.unit &&
+          sameQuantity(next.quantity, carried.quantity)));
+    if ((!raw && !confirmed) || (raw && carried)) {
+      if (start !== undefined && selectedIndex <= start && selectedIndex > i) {
+        const endsOn = versions[i]?.effectiveDate;
+        // The final same-day write wins, including a retraction or real edit.
+        const surviving = answers.filter(
+          ({ index }) => !endsOn || versions[index].effectiveDate < endsOn,
+        );
+        surviving.sort(
+          (a, b) =>
+            (versions[b.index].sequence ?? -b.index) -
+            (versions[a.index].sequence ?? -a.index),
+        );
+        return {
+          measurement: surviving[0]?.measurement,
+          startsOn:
+            start < versions.length - 1
+              ? versions[start].effectiveDate
+              : undefined,
+          endsOn,
+        };
       }
-      // A later write on the review date may correct or clear this portion.
-      continue;
+      start = undefined;
+      carried = undefined;
+      answers.length = 0;
     }
-    if (review || next.purchasePortion || !matchesSource(next, source))
-      return { endsOn };
+    if (raw || confirmed) {
+      start ??= i;
+      if (confirmed && next.portionRecordedHere) {
+        carried = next;
+        answers.push({ index: i, measurement: next });
+      }
+    }
   }
-  return review ?? {};
+  return {};
 }
 
 /** Resolve the formula in effect on the business date and the measured yield
@@ -166,16 +194,16 @@ export function costGraphAt(
     const selectedIndex = versions.indexOf(version);
     const components = version.components.map((storedLine) => {
       const source = sourceLines.get(storedLine.id);
-      const futureReview =
+      const review =
         brand === "mooyah" &&
         !row.editorCreated &&
         !row.originRecipeId &&
-        !storedLine.portionConfirmed &&
+        source &&
         !storedLine.purchasePortion &&
-        matchesSource(storedLine, source)
-          ? subsequentWorkbookReview(versions, selectedIndex, source)
+        (storedLine.portionConfirmed || matchesSource(storedLine, source))
+          ? workbookReviewWindow(versions, selectedIndex, source)
           : undefined;
-      const line = futureReview?.measurement ?? storedLine;
+      const line = review?.measurement ?? storedLine;
       if (line.purchasePortion && line.childId) hasNestedPurchasePortion = true;
       if (line.portionConfirmed) {
         const inRecipe =
@@ -188,7 +216,8 @@ export function costGraphAt(
         ? {
             ...source,
             name: line.name,
-            workbookEntryEndsOn: futureReview?.endsOn,
+            workbookEntryStartsOn: review?.startsOn,
+            workbookEntryEndsOn: review?.endsOn,
             ...(line.purchasePortion && {
               purchasePortion: line.purchasePortion,
             }),

@@ -27,6 +27,23 @@ function sameEditorLine(a: RecipeLine, b: RecipeLine) {
   );
 }
 
+export function isBatchYieldOnlyChange(
+  before: RecipeDefinition | null | undefined,
+  after: RecipeDefinition,
+) {
+  return (
+    before?.kind === "prep" &&
+    after.kind === "prep" &&
+    (before.batchYieldOz !== after.batchYieldOz ||
+      (before.batchYieldFlOz ?? null) !== (after.batchYieldFlOz ?? null)) &&
+    before.name === after.name &&
+    before.lines.length === after.lines.length &&
+    before.lines.every((line, index) =>
+      sameEditorLine(line, after.lines[index]),
+    )
+  );
+}
+
 // Preserve independent draft edits when a measurement updates the published recipe.
 export function mergeReviewedLines(
   before: RecipeDefinition,

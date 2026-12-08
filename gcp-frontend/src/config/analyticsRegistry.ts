@@ -255,7 +255,6 @@ export const ANALYTICS_REGISTRY = [
     href: "/app/analytics/plum-ingestion-settings",
     status: "ready",
     category: "plum_admin",
-    accessScope: "capability",
     brandAvailability: { ...BOTH_READY, mooyah: "ready" },
     requiredAnyCapabilities: [
       "rusty.plum.admin",

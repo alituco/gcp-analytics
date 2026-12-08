@@ -484,7 +484,7 @@ test("a workbook measurement carries back across an unrelated edit while recipe 
   ]);
 });
 
-test("historical portions use the surviving confirmation on its first review date", () => {
+test("the latest portion correction applies throughout the matching formula, including backdated corrections", () => {
   const source = line("topping", "1", "1/6 PAN", "onions");
   const extra = line("extra", "2", "oz");
   const first = {
@@ -526,6 +526,21 @@ test("historical portions use the surviving confirmation on its first review dat
     ["2", "oz"],
     ["2", "oz"],
   ]);
+
+  const april = {
+    ...revision(4, [{ ...first, quantity: "2.5" }, extra]),
+    effectiveDate: "2026-04-01",
+  };
+  const later = { ...menu, versions: [april, ...menu.versions!] };
+  const backdated = {
+    ...revision(5, [{ ...first, quantity: "0.75" }, extra]),
+    effectiveDate: "2026-03-15",
+  };
+  const latest = { ...menu, versions: [april, backdated, ...menu.versions!] };
+  for (const date of ["2026-02-28", "2026-03-15", "2026-04-01"]) {
+    assert.deepEqual(amounts(later, date)[0], ["2.5", "oz"]);
+    assert.deepEqual(amounts(latest, date)[0], ["0.75", "oz"]);
+  }
 
   const actualEdit = revision(4, [{ ...source, quantity: "3" }, extra]);
   const revised = { ...menu, versions: [actualEdit, ...menu.versions!] };

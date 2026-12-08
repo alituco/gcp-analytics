@@ -251,6 +251,11 @@ export function assembleItemSalesRows(
 
 export async function buildDunnItemSalesCsv(
   raw: ItemSalesExportInput,
+  trace: {
+    requestId: string;
+    savedGroup?: { id: number; version: number };
+    signal: AbortSignal;
+  },
 ): Promise<{
   csv: string;
   rowCount: number;
@@ -268,7 +273,30 @@ export async function buildDunnItemSalesCsv(
     throw new ItemSalesInputError(
       "This date range has not completed yet. Choose a start date before today.",
     );
+  let stageStartedAt = performance.now();
+  const log = (stage: string, details: object = {}) => {
+    const now = performance.now();
+    console.info(
+      "[dunn/item-sales/export]",
+      JSON.stringify({
+        requestId: trace.requestId,
+        stage,
+        stageMs: Math.round(now - stageStartedAt),
+        ...details,
+      }),
+    );
+    stageStartedAt = now;
+  };
+  log("start", {
+    startDate: input.startDate,
+    endDate: input.endDate,
+    storeIds: input.storeIds,
+    itemIds: input.items.map((item) => item.itemId),
+    group: trace.savedGroup,
+  });
+  trace.signal.throwIfAborted();
   const { days, names } = await dailyCoverage(input);
+  log("coverage_complete");
   const sourceRows: AthenaQueryRow[] = [];
   const execution = await streamAthenaQueryRows(
     buildItemSalesExportSql({
@@ -283,7 +311,17 @@ export async function buildDunnItemSalesCsv(
           "The export source exceeded its row limit. Please select a smaller range.",
         );
     },
+    {
+      timeoutMs: 210_000,
+      signal: trace.signal,
+      onExecutionStage: (stage, queryExecutionId) =>
+        log(`athena_${stage}`, { queryExecutionId }),
+    },
   );
+  log("result_pages_complete", {
+    queryExecutionId: execution.queryExecutionId,
+    sourceRows: execution.rowCount,
+  });
   const rows = assembleItemSalesRows(
     input,
     sourceRows,
@@ -314,8 +352,10 @@ export async function buildDunnItemSalesCsv(
       .map((day) => day.businessDate)
       .sort()
       .at(-1) ?? null;
+  const csv = itemSalesRowsToCsv(rows);
+  log("csv_complete", { rows: rows.length });
   return {
-    csv: itemSalesRowsToCsv(rows),
+    csv,
     rowCount: rows.length,
     filename: `Dunn_Item_Sales_${input.startDate}_to_${input.endDate}.csv`,
     availableThrough,

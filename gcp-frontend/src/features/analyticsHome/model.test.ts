@@ -387,3 +387,38 @@ test("a late administrator bootstrap cannot replace the switched target’s empt
     globalThis.window = originalWindow;
   }
 });
+
+test("Plum appears once in Admin tools for the operator's authorized brands", () => {
+  const id = "plum-ingestion-settings";
+  const operator = v2({
+    rusty_taco: [id],
+    dunn_brothers: ["daily-sales"],
+    mooyah: [id],
+  });
+  for (const filter of ["all", "rusty_taco", "mooyah"] as const) {
+    const home = buildAnalyticsHomeModel(operator, filter);
+    assert.deepEqual(
+      home.adminTools.map((card) => card.entry.id),
+      [id],
+    );
+    assert.deepEqual(home.adminTools[0].brands, ["rusty_taco", "mooyah"]);
+    assert.ok(home.reports.every((card) => card.entry.id !== id));
+  }
+  assert.deepEqual(
+    buildAnalyticsHomeModel(operator, "dunn_brothers").adminTools,
+    [],
+  );
+  assert.deepEqual(
+    buildAnalyticsHomeModel(v2({ mooyah: ["daily-sales"] })).adminTools,
+    [],
+  );
+  const bootstrap = buildAnalyticsHomeModel({
+    accessibleBrands: [],
+    capabilities: ["mooyah.plum.admin"],
+    releaseChannel: "production",
+  });
+  assert.deepEqual(
+    bootstrap.adminTools.map((card) => [card.entry.id, card.brands]),
+    [[id, ["mooyah"]]],
+  );
+});

@@ -14,6 +14,7 @@ export type RecipeUnitConversion = {
   /** Purchase units in one source unit. */
   quantity: number;
   effectiveDate: string;
+  recordedAt?: number;
   reviewKind?: "measurement" | "workbook_unit";
   /** Older measurements applied ingredient-wide. New reviews identify each workbook line. */
   reviewedMembers?: Record<
@@ -31,7 +32,7 @@ export async function listRecipeUnitConversions(
   const result = await db.query<RecipeUnitConversion>(
     `SELECT ingredient_id AS "ingredientId", source_unit AS "sourceUnit",
        purchase_unit AS "purchaseUnit", quantity::float8 AS quantity, effective_date::text AS "effectiveDate",
-       review_kind AS "reviewKind", reviewed_members AS "reviewedMembers"
+       review_kind AS "reviewKind", reviewed_members AS "reviewedMembers", EXTRACT(EPOCH FROM recorded_at)::float8 AS "recordedAt"
      FROM recipe_catalog.recipe_unit_conversions WHERE brand_key=$1${ingredientIds ? " AND ingredient_id=ANY($2::uuid[])" : ""}
      ORDER BY effective_date DESC, recorded_at DESC, review_revision DESC`,
     ingredientIds ? [brand, ingredientIds] : [brand],
@@ -140,8 +141,11 @@ export function applyRecipeUnitConversions(
       const interpretation = workbookUnitInterpretation(line);
       for (const entry of entries) {
         if (
-          line.workbookEntryEndsOn &&
-          entry.effectiveDate >= line.workbookEntryEndsOn
+          (line.workbookEntryEndsOn &&
+            entry.effectiveDate >= line.workbookEntryEndsOn) ||
+          (entry.reviewedMembers &&
+            line.workbookEntryStartsOn &&
+            entry.effectiveDate < line.workbookEntryStartsOn)
         )
           continue;
         const member = entry.reviewedMembers?.[key];

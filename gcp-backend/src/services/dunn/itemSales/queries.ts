@@ -146,8 +146,13 @@ export function buildItemSalesExportSql(input: {
  AND TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.total') AS bigint)=0
  AND TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.totalAmount') AS bigint)=0
  AND TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.discount') AS bigint)=0
- AND (JSON_EXTRACT(d.check_json,'$.discounts') IS NULL OR TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.discounts')))=0)
- THEN 1 ELSE 0 END) AS undiscounted_zero_total,
+ THEN 1 ELSE 0 END) AS zero_total,
+ MIN(CASE WHEN JSON_EXTRACT(d.check_json,'$.discounts') IS NULL OR TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.discounts')))=0
+ THEN 1 ELSE 0 END) AS empty_discount_history,
+ MIN(CASE WHEN LOWER(TRIM(c.check_status))='closed' AND (JSON_EXTRACT(d.check_json,'$.discounts') IS NULL OR
+ ALL_MATCH(TRY_CAST(JSON_EXTRACT(d.check_json,'$.discounts') AS ARRAY(JSON)),
+ entry -> COALESCE(TRY_CAST(JSON_EXTRACT_SCALAR(entry,'$.amount') AS bigint)=0,false)))
+ THEN 1 ELSE 0 END) AS closed_without_applied_discount,
  MIN(CASE WHEN TRY(JSON_ARRAY_LENGTH(JSON_EXTRACT(d.check_json,'$.items')))=0
  AND TRY_CAST(d.net_sales AS bigint)=0 AND TRY_CAST(d.gross_amount AS bigint)=0 THEN 1 ELSE 0 END) AS confirmed_empty,
  COUNT(DISTINCT CAST(d.check_json AS varchar)) AS document_versions
@@ -233,19 +238,28 @@ export function buildItemSalesExportSql(input: {
  ),
  full_void_checks AS (
  SELECT c.store_id_num,c.busi_date,c.check_num,c.order_key,
- MIN(CASE WHEN l.physical_versions=1 AND IS_FINITE(l.quantity) AND l.quantity>0
+ GREATEST(
+ -- Undiscounted checks may retain duplicate copies of a voided line.
+ MIN(CASE WHEN c.empty_discount_history=1 AND l.physical_versions=1 AND IS_FINITE(l.quantity) AND l.quantity>0
  AND l.gross_sales_cents>=0 AND l.net_sales_cents=l.gross_sales_cents
  AND v.invalid_void=0 AND v.void_quantity>0
  AND v.void_quantity<=n.quantity AND v.void_cents<=n.gross_sales_cents
  AND l.gross_sales_cents*v.void_quantity=v.void_cents*l.quantity
  AND (l.gross_sales_cents>0 OR n.quantity=v.void_quantity OR parent.item_jn IS NOT NULL)
- THEN 1 ELSE 0 END) AS fully_voided,
- MIN(CASE WHEN l.physical_versions=1 AND IS_FINITE(l.quantity) AND l.quantity>=0
+ THEN 1 ELSE 0 END),
+ -- A closed check can retain an allocated discount on a voided line. Require the
+ -- ledger to cover every retained item's full quantity and gross amount in this case.
+ MIN(CASE WHEN c.closed_without_applied_discount=1 AND l.physical_versions=1
+ AND IS_FINITE(l.quantity) AND l.quantity>0 AND n.name_count=1 AND NULLIF(TRIM(l.item_name),'') IS NOT NULL
+ AND (l.net_sales_cents BETWEEN 1 AND l.gross_sales_cents OR (l.gross_sales_cents=0 AND l.net_sales_cents=0))
+ AND v.void_quantity=n.quantity AND v.void_cents=n.gross_sales_cents
+ THEN 1 ELSE 0 END)) AS fully_voided,
+ MIN(CASE WHEN c.empty_discount_history=1 AND l.physical_versions=1 AND IS_FINITE(l.quantity) AND l.quantity>=0
  AND l.gross_sales_cents>=0 AND l.net_sales_cents=l.gross_sales_cents
  THEN 1 ELSE 0 END) AS nonnegative_undiscounted_lines
  FROM check_documents c JOIN checked_lines l ON l.store_id_num=c.store_id_num AND l.busi_date=c.busi_date
  AND l.check_key=c.check_num AND l.order_key=c.order_key
- JOIN item_names_per_check n ON n.store_id_num=l.store_id_num AND n.busi_date=l.busi_date
+ LEFT JOIN item_names_per_check n ON n.store_id_num=l.store_id_num AND n.busi_date=l.busi_date
  AND n.check_key=l.check_key AND n.order_key=l.order_key AND n.item_id=l.item_id
  LEFT JOIN void_by_item v ON v.store_id_num=l.store_id_num AND v.busi_date=l.busi_date
  AND v.check_num=l.check_key AND v.order_key=l.order_key AND v.item_id=l.item_id
@@ -254,7 +268,8 @@ export function buildItemSalesExportSql(input: {
  LEFT JOIN checked_lines parent ON parent.store_id_num=l.store_id_num AND parent.busi_date=l.busi_date
  AND parent.check_key=l.check_key AND parent.order_key=l.order_key AND parent.timeslip_key=l.timeslip_key
  AND parent.item_jn=l.parent_jn AND parent.gross_sales_cents>0
- WHERE c.undiscounted_zero_total=1 AND c.is_refund=0 AND c.document_versions=1
+ WHERE c.zero_total=1 AND (c.empty_discount_history=1 OR c.closed_without_applied_discount=1)
+ AND c.is_refund=0 AND c.document_versions=1
  AND c.comp_unresolved=0 AND c.voids_unparsed=0
  AND vs.unknown_item_void=0 AND vs.invalid_void=0 AND vs.void_cents>0
  GROUP BY 1,2,3,4
@@ -273,7 +288,8 @@ export function buildItemSalesExportSql(input: {
  OR (c.is_refund=0 AND c.is_cancelled=0 AND f.fully_voided=0 AND f.nonnegative_undiscounted_lines=1
  AND l.net_sales_cents-COALESCE(v.void_cents,0)>0)
  OR (v.item_id IS NOT NULL AND (v.invalid_void>0 OR n.name_count<>1 OR l.quantity<v.void_quantity
- OR l.quantity<0 OR l.gross_sales_cents<v.void_cents OR l.net_sales_cents<>l.gross_sales_cents))
+ OR l.quantity<0 OR l.gross_sales_cents<v.void_cents
+ OR (l.net_sales_cents<>l.gross_sales_cents AND COALESCE(f.fully_voided,0)=0)))
  THEN 1 ELSE 0 END AS adjustment_unresolved
  FROM selected_check_totals l
  JOIN check_documents c ON c.store_id_num=l.store_id_num AND c.busi_date=l.busi_date AND c.check_num=l.check_key AND c.order_key=l.order_key

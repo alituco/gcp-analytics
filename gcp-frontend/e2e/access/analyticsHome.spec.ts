@@ -185,6 +185,10 @@ test("platform home separates reports and administration in the scoped design", 
       .getByRole("region", { name: "Admin tools", exact: true })
       .getByRole("link", { name: /ezCater Connection/ }),
   ).toBeVisible();
+  const plum = home
+    .getByRole("region", { name: "Admin tools", exact: true })
+    .getByRole("link", { name: /Plum Ingestion Settings/ });
+  await expect(plum).toBeVisible();
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -203,7 +207,7 @@ test("platform home separates reports and administration in the scoped design", 
     });
   }
   const brands = home.getByRole("tablist", { name: "Filter by brand" });
-  await expect(brands.getByRole("tab", { name: /^MOOYAH\b/i })).toBeVisible();
+  await expect(brands.getByRole("tab", { name: /^MOOYAH\b/ })).toBeVisible();
   await brands.getByRole("tab", { name: /^Dunn Brothers\b/ }).click();
   await brands.getByRole("tab", { name: /^All brands\b/ }).click();
   await expect(page).toHaveURL(/\/app\/analytics$/);

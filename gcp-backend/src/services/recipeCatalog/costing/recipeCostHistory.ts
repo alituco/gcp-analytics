@@ -67,7 +67,8 @@ export type HistoryComponent = {
   portionConfirmed?: boolean;
   portionRecordedHere?: boolean;
   sharedSourceIneligible?: boolean;
-  /** First change to this workbook line after the pricing date. */
+  /** Date range of this uninterrupted workbook entry. */
+  workbookEntryStartsOn?: string;
   workbookEntryEndsOn?: string;
   workbookUnitConfirmed?: boolean;
   // Computed on the effective graph only when a complete costing rule matches.

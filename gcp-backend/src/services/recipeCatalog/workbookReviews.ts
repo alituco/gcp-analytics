@@ -1,21 +1,20 @@
-/** Prefer reviews in effect on the requested date. Before the first review,
- * a measurement can describe only the exact workbook lines that Ops reviewed. */
+/** A scoped review measures specific workbook entries. The last answer applies
+ * throughout those entries' life. Older unscoped records retain their dates. */
 export function workbookReviewsForDate<
   T extends {
     effectiveDate: string;
+    recordedAt?: number;
     reviewedMembers?: object | null;
   },
 >(reviews: readonly T[], date: string): T[] {
   return reviews
-    .filter((r) => r.effectiveDate <= date || r.reviewedMembers != null)
+    .filter((r) => r.reviewedMembers != null || r.effectiveDate <= date)
     .sort((a, b) => {
-      const futureA = a.effectiveDate > date;
-      const futureB = b.effectiveDate > date;
-      if (futureA !== futureB) return futureA ? 1 : -1;
-      const byDate = a.effectiveDate.localeCompare(b.effectiveDate);
-      return (
-        (futureA ? byDate : -byDate) ||
-        Number(!!b.reviewedMembers) - Number(!!a.reviewedMembers)
-      );
+      const scoped = Number(!!b.reviewedMembers) - Number(!!a.reviewedMembers);
+      if (scoped) return scoped;
+      if (a.reviewedMembers && a.recordedAt != null && b.recordedAt != null) {
+        return b.recordedAt - a.recordedAt;
+      }
+      return b.effectiveDate.localeCompare(a.effectiveDate);
     });
 }

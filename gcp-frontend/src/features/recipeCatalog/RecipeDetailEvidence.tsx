@@ -2,7 +2,11 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import RecipeSkeleton from "./RecipeSkeleton";
 import { FullWorkbookRecipe } from "./RecipeFlagDetail";
 import { getRecipeEditorState, type RecipeChange } from "./recipeEditorApi";
-import { dateLabel, describeChange } from "./recipeEditorDisplay";
+import {
+  dateLabel,
+  describeChange,
+  isBatchYieldOnlyChange,
+} from "./recipeEditorDisplay";
 import type { CatalogRecipe } from "./types";
 import css from "./CatalogDetail.module.css";
 
@@ -146,8 +150,13 @@ export function CatalogRecipeHistory({
                   <li key={entry.recordedAt + entry.effectiveDate}>
                     <b>{describeChange(entry, names).join(" · ")}</b>
                     <small>
-                      Effective {dateLabel(entry.effectiveDate)} ·{" "}
-                      {entry.actorEmail}
+                      {isBatchYieldOnlyChange(
+                        entry.previousDefinition,
+                        entry.definition,
+                      )
+                        ? "Saved " + new Date(entry.recordedAt).toLocaleString()
+                        : "Effective " + dateLabel(entry.effectiveDate)}{" "}
+                      · {entry.actorEmail}
                     </small>
                   </li>
                 ))}
