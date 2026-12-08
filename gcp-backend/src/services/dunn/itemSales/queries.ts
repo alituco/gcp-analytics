@@ -123,6 +123,26 @@ export function buildItemSalesExportSql(input: {
   const selection = pairs.length
     ? `VALUES ${pairs.join(",")}`
     : `SELECT CAST(NULL AS integer),CAST(NULL AS varchar),CAST(NULL AS varchar) WHERE false`;
+  const includeCroissantDefaults = items.some(
+    (item) => item.itemId === "4128" && item.buttonNames.includes("Croissant"),
+  );
+  // Plum can encode tacitItems as a JSON string containing an array.
+  const croissantFlag = includeCroissantDefaults
+    ? `COALESCE(CONTAINS(COALESCE(
+   TRY(CAST(JSON_PARSE(JSON_EXTRACT_SCALAR(i.item_json,'$.tacitItems')) AS ARRAY(varchar))),
+   TRY_CAST(JSON_EXTRACT(i.item_json,'$.tacitItems') AS ARRAY(varchar))), '4128'),false) AS includes_croissant,`
+    : "";
+  // Explicit bread choices and removals anywhere on the check take precedence.
+  // Expand only the selection input, after physical receipt lines have been deduplicated.
+  const selectionSource = includeCroissantDefaults
+    ? `(SELECT l.*,COUNT_IF(l.item_id='4128') OVER (
+     PARTITION BY store_id_num,busi_date,check_key,order_key) AS explicit_croissant_lines
+   FROM checked_lines l) l
+ CROSS JOIN UNNEST(IF(l.includes_croissant AND l.explicit_croissant_lines=0,
+   ARRAY[false,true],ARRAY[false])) AS bread(is_default)
+ JOIN selected_items s ON s.item_id=IF(bread.is_default,'4128',l.item_id)
+ AND s.item_name=IF(bread.is_default,'Croissant',l.item_name)`
+    : "checked_lines l JOIN selected_items s ON l.item_id=s.item_id AND l.item_name=s.item_name";
   const checkTable = dunnHotColdAthenaSourceTables().checks;
   // PMix quantities and receipt coverage include open checks. Payment status
   // does not define quantity sold; latest-source selection still prevents a
@@ -171,6 +191,7 @@ export function buildItemSalesExportSql(input: {
  COALESCE(NULLIF(TRIM(CAST(i.item_jn AS varchar)),''),NULLIF(JSON_EXTRACT_SCALAR(i.item_json,'$.jn'),'')) AS item_jn,
  NULLIF(JSON_EXTRACT_SCALAR(i.item_json,'$.pjn'),'') AS parent_jn,
  TRIM(CAST(i.item_id AS varchar)) AS item_id,COALESCE(i.button_name,'') AS item_name,
+ ${croissantFlag}
  COALESCE(TRY_CAST(i.qty AS double),TRY_CAST(JSON_EXTRACT_SCALAR(i.item_json,'$.qty') AS double),TRY_CAST(JSON_EXTRACT_SCALAR(i.item_json,'$.quantity') AS double)) AS quantity,
  TRY_CAST(i.amount AS bigint) AS gross_sales_cents,
  TRY_CAST(i.amount AS bigint)-COALESCE(TRY_CAST(JSON_EXTRACT_SCALAR(i.item_json,'$.ticketDiscount') AS bigint),0)
@@ -276,20 +297,28 @@ export function buildItemSalesExportSql(input: {
  ),
  selected_check_totals AS (
  SELECT l.store_id_num,l.busi_date,l.check_key,l.order_key,l.item_id,s.selection_index,
+ ${includeCroissantDefaults ? "bread.is_default" : "false"} AS is_default_croissant,
  SUM(l.quantity) AS quantity,SUM(l.net_sales_cents) AS net_sales_cents,SUM(l.gross_sales_cents) AS gross_sales_cents
- FROM checked_lines l JOIN selected_items s ON l.item_id=s.item_id AND l.item_name=s.item_name
- GROUP BY 1,2,3,4,5,6
+ FROM ${selectionSource}
+ GROUP BY 1,2,3,4,5,6,7
  ),
  adjusted_check_totals AS (
  SELECT l.store_id_num,l.busi_date,l.selection_index,
- CASE WHEN c.is_refund=1 OR c.is_cancelled=1 OR COALESCE(f.fully_voided,0)=1 THEN 0 ELSE l.quantity-COALESCE(v.void_quantity,0) END AS quantity,
- CASE WHEN c.is_cancelled=1 OR COALESCE(f.fully_voided,0)=1 THEN 0 ELSE l.net_sales_cents-COALESCE(v.void_cents,0) END AS net_sales_cents,
- CASE WHEN c.comp_unresolved>0 OR c.voids_unparsed>0 OR COALESCE(vs.unknown_item_void,0)>0
+ CASE WHEN c.is_refund=1 OR c.is_cancelled=1 OR COALESCE(f.fully_voided,0)=1 THEN 0
+ WHEN l.is_default_croissant AND v.void_quantity=n.quantity THEN 0
+ ELSE l.quantity-COALESCE(v.void_quantity,0) END AS quantity,
+ CASE WHEN l.is_default_croissant OR c.is_cancelled=1 OR COALESCE(f.fully_voided,0)=1 THEN 0 ELSE l.net_sales_cents-COALESCE(v.void_cents,0) END AS net_sales_cents,
+ CASE WHEN l.is_default_croissant AND (c.is_refund=1 OR c.is_cancelled=1 OR COALESCE(f.fully_voided,0)=1) THEN 0
+ WHEN c.comp_unresolved>0 OR c.voids_unparsed>0 OR COALESCE(vs.unknown_item_void,0)>0
  OR (c.is_refund=0 AND c.is_cancelled=0 AND f.fully_voided=0 AND f.nonnegative_undiscounted_lines=1
  AND l.net_sales_cents-COALESCE(v.void_cents,0)>0)
- OR (v.item_id IS NOT NULL AND (v.invalid_void>0 OR n.name_count<>1 OR l.quantity<v.void_quantity
- OR l.quantity<0 OR l.gross_sales_cents<v.void_cents
- OR (l.net_sales_cents<>l.gross_sales_cents AND COALESCE(f.fully_voided,0)=0)))
+ OR (v.item_id IS NOT NULL AND (v.invalid_void>0 OR l.quantity<0 OR
+ CASE WHEN l.is_default_croissant THEN
+   -- A partial parent void cannot be allocated if only some of its units include bread.
+   v.void_quantity>n.quantity OR v.void_cents>n.gross_sales_cents
+   OR (v.void_quantity>0 AND v.void_quantity<n.quantity AND l.quantity<>n.quantity)
+ ELSE n.name_count<>1 OR l.quantity<v.void_quantity OR l.gross_sales_cents<v.void_cents
+   OR (l.net_sales_cents<>l.gross_sales_cents AND COALESCE(f.fully_voided,0)=0) END))
  THEN 1 ELSE 0 END AS adjustment_unresolved
  FROM selected_check_totals l
  JOIN check_documents c ON c.store_id_num=l.store_id_num AND c.busi_date=l.busi_date AND c.check_num=l.check_key AND c.order_key=l.order_key
