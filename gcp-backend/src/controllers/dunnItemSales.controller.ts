@@ -489,12 +489,10 @@ export async function postDunnItemSalesExport(
           timeoutMs: error.timeoutMs,
         }),
       );
-      res
-        .status(504)
-        .json({
-          error: "export_query_timeout",
-          detail: `The export query timed out after ${error.timeoutMs / 1000} seconds. Choose fewer stores or a shorter date range and try again.`,
-        });
+      res.status(504).json({
+        error: "export_query_timeout",
+        detail: `The export query timed out after ${error.timeoutMs / 1000} seconds. Choose fewer stores or a shorter date range and try again.`,
+      });
       return;
     }
     console.warn(
