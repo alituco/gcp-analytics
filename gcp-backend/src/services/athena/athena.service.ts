@@ -18,6 +18,7 @@ import {
   StopQueryExecutionCommand,
   type ResultSet,
 } from "@aws-sdk/client-athena";
+import { setTimeout as delay } from "node:timers/promises";
 import { defaultProvider } from "@aws-sdk/credential-provider-node";
 
 const envAccessKeyId = process.env.AWS_ACCESS_KEY_ID?.trim();
@@ -69,7 +70,25 @@ export type RunAthenaQueryOptions = {
 
 export type AthenaQueryRow = Record<string, string | null>;
 
-export type StreamAthenaQueryOptions = Pick<RunAthenaQueryOptions, "timeoutMs">;
+export type StreamAthenaQueryOptions = Pick<
+  RunAthenaQueryOptions,
+  "timeoutMs"
+> & {
+  signal?: AbortSignal;
+  onExecutionStage?: (
+    stage: "submitted" | "succeeded",
+    queryId: string,
+  ) => void;
+};
+
+export class AthenaQueryTimeoutError extends Error {
+  constructor(
+    readonly queryExecutionId: string,
+    readonly timeoutMs: number,
+  ) {
+    super(`Athena query timed out after ${timeoutMs / 1000}s`);
+  }
+}
 
 export type StreamAthenaQueryResult = {
   queryExecutionId: string;
@@ -155,6 +174,7 @@ export async function streamAthenaQueryRows(
   // when ATHENA_USE_MANAGED_RESULTS is not "true".
   const useManagedResults = process.env.ATHENA_USE_MANAGED_RESULTS === "true";
 
+  options.signal?.throwIfAborted();
   const startResp = await athena.send(
     new StartQueryExecutionCommand({
       QueryString: sql,
@@ -174,47 +194,51 @@ export async function streamAthenaQueryRows(
     Number.isFinite(options.timeoutMs) && Number(options.timeoutMs) > 0
       ? Number(options.timeoutMs)
       : TIMEOUT_MS;
-  const deadline = Date.now() + timeoutMs;
-  let state: string | undefined;
+  const deadline = AbortSignal.timeout(Math.ceil(timeoutMs));
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, deadline])
+    : deadline;
   let dataScannedBytes: number | null = null;
   let pollMs = INITIAL_POLL_MS;
+  options.onExecutionStage?.("submitted", queryId);
 
-  while (Date.now() < deadline) {
-    await sleep(pollMs);
-    pollMs = Math.min(Math.round(pollMs * 1.5), MAX_POLL_MS);
+  try {
+    for (;;) {
+      await delay(pollMs, undefined, { signal });
+      pollMs = Math.min(Math.round(pollMs * 1.5), MAX_POLL_MS);
+      const exec = await athena.send(
+        new GetQueryExecutionCommand({ QueryExecutionId: queryId }),
+        { abortSignal: signal },
+      );
+      const state = exec.QueryExecution?.Status?.State;
+      if (state === QueryExecutionState.SUCCEEDED) {
+        dataScannedBytes =
+          exec.QueryExecution?.Statistics?.DataScannedInBytes ?? null;
+        break;
+      }
 
-    const exec = await athena.send(
-      new GetQueryExecutionCommand({ QueryExecutionId: queryId }),
-    );
-    state = exec.QueryExecution?.Status?.State;
-
-    if (state === QueryExecutionState.SUCCEEDED) {
-      dataScannedBytes =
-        exec.QueryExecution?.Statistics?.DataScannedInBytes ?? null;
-      break;
+      if (
+        state === QueryExecutionState.FAILED ||
+        state === QueryExecutionState.CANCELLED
+      ) {
+        const reason =
+          exec.QueryExecution?.Status?.StateChangeReason ?? "unknown error";
+        throw new Error(`Athena query ${state}: ${reason}`);
+      }
     }
-
-    if (
-      state === QueryExecutionState.FAILED ||
-      state === QueryExecutionState.CANCELLED
-    ) {
-      const reason =
-        exec.QueryExecution?.Status?.StateChangeReason ?? "unknown error";
-      throw new Error(`Athena query ${state}: ${reason}`);
-    }
-
-    // still running / queued — next iteration will sleep and retry
-  }
-
-  if (state !== QueryExecutionState.SUCCEEDED) {
-    // A client-side timeout does not stop Athena. Cancel best-effort before
-    // surfacing the timeout so a retry cannot leave the original paid query
-    // running in the background.
+  } catch (error) {
+    if (!signal.aborted) throw error;
+    // Cancelling a local wait does not stop Athena. Use a fresh, bounded
+    // signal so we can still request cancellation after the deadline.
     await athena
-      .send(new StopQueryExecutionCommand({ QueryExecutionId: queryId }))
+      .send(new StopQueryExecutionCommand({ QueryExecutionId: queryId }), {
+        abortSignal: AbortSignal.timeout(2_000),
+      })
       .catch(() => undefined);
-    throw new Error(`Athena query timed out after ${timeoutMs / 1000}s`);
+    options.signal?.throwIfAborted();
+    throw new AthenaQueryTimeoutError(queryId, timeoutMs);
   }
+  options.onExecutionStage?.("succeeded", queryId);
 
   // 3. Paginate through results
   let rowCount = 0;
@@ -227,6 +251,7 @@ export async function streamAthenaQueryRows(
         QueryExecutionId: queryId,
         NextToken: nextToken,
       }),
+      { abortSignal: options.signal },
     );
 
     const rs: ResultSet | undefined = page.ResultSet;
@@ -257,9 +282,4 @@ export async function streamAthenaQueryRows(
   } while (nextToken);
 
   return { queryExecutionId: queryId, rowCount, dataScannedBytes };
-}
-
-// ── helpers ─────────────────────────────────────────────────────────────────
-function sleep(ms: number) {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }

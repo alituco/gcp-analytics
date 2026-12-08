@@ -10,6 +10,10 @@ Rusty Item Sales is not registered in the API for this release. Other Rusty rout
 
 `npm run test:item-sales` verifies the real HTTP route registrations and current-user authorization with isolated data-source fixtures, alongside group transactions, catalogue search and CSV calculation tests. CI and the production build gate both run this suite. The live Athena fixture remains opt-in and is not needed by CI.
 
+## Export timeouts
+
+`POST /api/dunn/item-sales/export` has a dedicated Next.js proxy with a 235-second deadline. The backend gives the Athena query 210 seconds after submission and then fetches the result pages and assembles the CSV. Production Nginx allows 250 seconds between reads from Next.js. The 25-second difference between the proxy and query limits also covers authentication, submission, pagination, and response delivery.
+
 ## Quantities and source coverage
 
 - Business-date × authorized store number × selected POS ID/exact name. Saved display names are not fuzzy matching rules. Empty source-name lists mean a pending, unverified product and cannot act as an ID-only wildcard.

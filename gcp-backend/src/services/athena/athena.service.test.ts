@@ -24,6 +24,7 @@ function mockQuery(
     pages: GetQueryResultsCommandOutput[];
     start?: StartQueryExecutionCommandOutput;
     execution?: GetQueryExecutionCommandOutput;
+    poll?: (signal: AbortSignal) => Promise<GetQueryExecutionCommandOutput>;
   },
 ) {
   const commands: QueryCommand[] = [];
@@ -31,12 +32,16 @@ function mockQuery(
   t.mock.method(
     AthenaClient.prototype,
     "send",
-    async (command: QueryCommand) => {
+    async (command: QueryCommand, options?: { abortSignal?: AbortSignal }) => {
       commands.push(command);
       if (command instanceof StartQueryExecutionCommand) {
         return input.start ?? { QueryExecutionId: "query-123" };
       }
       if (command instanceof GetQueryExecutionCommand) {
+        if (input.poll) {
+          assert.ok(options?.abortSignal);
+          return input.poll(options.abortSignal);
+        }
         return (
           input.execution ?? {
             QueryExecution: {
@@ -362,4 +367,54 @@ test("streaming retains the configured execution timeout", async (t) => {
   );
   assert.ok(stop);
   assert.deepEqual(stop.input, { QueryExecutionId: "query-123" });
+});
+
+test("execution deadline interrupts an in-flight status request, reports its query ID and requests cancellation", async (t) => {
+  const { streamAthenaQueryRows, AthenaQueryTimeoutError, commands } =
+    mockQuery(t, {
+      pages: [],
+      poll: (signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+        }),
+    });
+  // AbortSignal.timeout alone does not keep a mocked SDK socket alive.
+  const keepAlive = setTimeout(() => {}, 3000);
+  t.after(() => clearTimeout(keepAlive));
+  await assert.rejects(
+    streamAthenaQueryRows("SELECT stalled", async () => {}, { timeoutMs: 400 }),
+    (err: unknown) =>
+      err instanceof AthenaQueryTimeoutError &&
+      err.queryExecutionId === "query-123" &&
+      err.timeoutMs === 400,
+  );
+  assert.deepEqual(
+    commands.map((cmd) => cmd.constructor.name),
+    [
+      "StartQueryExecutionCommand",
+      "GetQueryExecutionCommand",
+      "StopQueryExecutionCommand",
+    ],
+  );
+});
+
+test("closing an export cancels a running query before results are fetched", async (t) => {
+  const { streamAthenaQueryRows, commands } = mockQuery(t, { pages: [] });
+  const client = new AbortController();
+  const reason = new Error("client disconnected");
+  await assert.rejects(
+    streamAthenaQueryRows("SELECT cancelled", async () => {}, {
+      signal: client.signal,
+      onExecutionStage(stage) {
+        if (stage === "submitted") client.abort(reason);
+      },
+    }),
+    reason,
+  );
+  assert.deepEqual(
+    commands.map((cmd) => cmd.constructor.name),
+    ["StartQueryExecutionCommand", "StopQueryExecutionCommand"],
+  );
 });
