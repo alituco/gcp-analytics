@@ -58,6 +58,7 @@ export class DunnHotColdError extends Error {
       | "backfill_confirmation_required"
       | "not_published",
     message: string,
+    public readonly incompleteDates?: readonly string[],
   ) {
     super(message);
     this.name = "DunnHotColdError";
@@ -111,6 +112,7 @@ export function validateDunnHotColdPublicationReadiness(input: {
     throw new DunnHotColdError(
       "source_incomplete",
       `Source failed Dunn daily completeness checks for: ${detail}`,
+      incompleteDates,
     );
   }
 
