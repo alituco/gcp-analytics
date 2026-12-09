@@ -52,12 +52,12 @@ for (const account of ["corporate", "platform"] as const) {
     let canManageGroups = true;
     let catalogRequests = 0;
     const coffee = {
-      itemId: "3470",
+      itemId: "xf:3470",
       itemName: "Synthetic coffee",
       buttonNames: ["Synthetic coffee"],
     };
     const espresso = {
-      itemId: "1234",
+      itemId: "xf:1234",
       itemName: "Synthetic espresso",
       buttonNames: ["Synthetic espresso"],
     };
@@ -71,27 +71,31 @@ for (const account of ["corporate", "platform"] as const) {
       updatedAt: "2026-11-01",
       archivedAt: null,
     };
-    await page.route("**/api/dunn/item-sales/bootstrap", (route) =>
-      route.fulfill({
-        json: {
-          availableThrough: "2026-11-10",
-          stores: [
-            { id: 9001, name: "Coffee Central" },
-            { id: 9002, name: "Coffee East" },
-          ],
-          groups: [group],
-          canManageGroups,
-          canExport: true,
-        },
-      }),
+    await page.route(
+      "**/api/dunn/item-sales/bootstrap?groupCodeSystem=xformity",
+      (route) =>
+        route.fulfill({
+          json: {
+            availableThrough: "2026-11-10",
+            stores: [
+              { id: 9001, name: "Coffee Central" },
+              { id: 9002, name: "Coffee East" },
+            ],
+            groups: [group],
+            canManageGroups,
+            canSearchCatalog: canManageGroups,
+            canExport: true,
+          },
+        }),
     );
     await page.route("**/api/dunn/item-sales/catalog", (route) => {
       catalogRequests++;
       const input = route.request().postDataJSON();
+      expect(input.codeSystem).toBe("xformity");
       const items = [coffee, espresso].filter((item) =>
         input.search
           ? item.itemName.includes(input.search)
-          : input.ids.includes(item.itemId),
+          : input.ids.includes(item.itemId.slice(3)),
       );
       return route.fulfill({
         json: {
@@ -105,31 +109,62 @@ for (const account of ["corporate", "platform"] as const) {
         },
       });
     });
-    await page.route("**/api/dunn/item-sales/groups/81", (route) =>
-      route.fulfill({
-        json: {
-          group: { ...group, ...route.request().postDataJSON(), version: 4 },
-        },
-      }),
-    );
-    await page.route("**/api/dunn/item-sales/groups", (route) =>
-      route.fulfill({
-        json: {
-          group: {
-            ...group,
-            ...route.request().postDataJSON(),
-            id: 82,
-            version: 1,
+    await page.route(
+      "**/api/dunn/item-sales/groups/81?groupCodeSystem=xformity",
+      (route) =>
+        route.fulfill({
+          json: {
+            group: { ...group, ...route.request().postDataJSON(), version: 4 },
           },
-        },
-      }),
+        }),
     );
-    await page.route("**/api/dunn/item-sales/export", (route) =>
-      route.fulfill({
-        contentType: "text/csv",
-        headers: { "content-disposition": 'attachment; filename="items.csv"' },
-        body: "store_id,item_id,quantity\n9001,3470,2\n",
-      }),
+    await page.route(
+      "**/api/dunn/item-sales/groups?groupCodeSystem=xformity",
+      (route) =>
+        route.fulfill({
+          json: {
+            group: {
+              ...group,
+              ...route.request().postDataJSON(),
+              id: 82,
+              version: 1,
+            },
+          },
+        }),
+    );
+    await page.route("**/api/dunn/item-sales/audit?**", (route) => {
+      expect(
+        new URL(route.request().url()).searchParams.get("groupCodeSystem"),
+      ).toBe("xformity");
+      return route.fulfill({
+        json: {
+          entries: [
+            {
+              id: 1,
+              groupId: group.id,
+              version: 3,
+              action: "updated",
+              actorEmail: "editor@example.test",
+              createdAt: "2026-11-10T12:00:00Z",
+              before: group,
+              after: group,
+              changes: ["Added Synthetic coffee (#xf:3470)."],
+            },
+          ],
+          nextCursor: null,
+        },
+      });
+    });
+    await page.route(
+      "**/api/dunn/item-sales/export?groupCodeSystem=xformity",
+      (route) =>
+        route.fulfill({
+          contentType: "text/csv",
+          headers: {
+            "content-disposition": 'attachment; filename="items.csv"',
+          },
+          body: "store_id,item_id,quantity\n9001,3470,2\n",
+        }),
     );
     await login(page, account);
     if (account === "platform") await page.goto("/app/analytics");
@@ -148,6 +183,7 @@ for (const account of ["corporate", "platform"] as const) {
         await page.goto("/app/analytics/item-sales");
 
         const controls = page.getByRole("region", { name: "Report controls" });
+        await expect(page.getByText("No items selected yet")).toBeVisible();
         await controls
           .getByRole("button", { name: /^Saved item group/ })
           .click();
@@ -190,15 +226,22 @@ for (const account of ["corporate", "platform"] as const) {
             await expect(history).toHaveCount(0);
           }
           await manage.click();
+          if (account === "platform") {
+            await history.click();
+            await expect(
+              page.getByText("Added Synthetic coffee (#3470)."),
+            ).toBeVisible();
+            await history.click();
+          }
         } else {
           await expect(
             page.getByRole("button", {
-              name: /New group|Save changes|Save as copy|More group options|Archive group|Group change history|Paste IDs|Remove Synthetic coffee/,
+              name: /New group|Save changes|Save as copy|More group options|Archive group|Group change history|Paste codes|Remove Synthetic coffee/,
             }),
           ).toHaveCount(0);
           await expect(
             page.getByRole("searchbox", {
-              name: "Search products by name or POS item ID",
+              name: "Search products by name or xFormity code",
             }),
           ).toHaveCount(0);
         }
@@ -218,22 +261,23 @@ for (const account of ["corporate", "platform"] as const) {
           endDate: "2026-11-10",
           storeIds: [9001],
         };
-        expect(savedExport).toMatchObject(savedParameters);
+        expect(savedExport).toEqual(savedParameters);
         expect((await download).suggestedFilename()).toEqual("items.csv");
         if (!canManageGroups) {
-          expect(savedExport).toEqual(savedParameters);
           expect(catalogRequests).toBe(0);
           return;
         }
         await page
           .getByRole("searchbox", {
-            name: "Search products by name or POS item ID",
+            name: "Search products by name or xFormity code",
           })
           .fill("espresso");
         await page
           .getByRole("button", { name: "Add Synthetic espresso, item 1234" })
           .click();
-        const itemExport = page.waitForRequest("**/api/dunn/item-sales/export");
+        const itemExport = page.waitForRequest(
+          "**/api/dunn/item-sales/export?groupCodeSystem=xformity",
+        );
         const itemDownload = page.waitForEvent("download");
         await controls.getByRole("button", { name: "Export CSV" }).click();
         expect((await itemExport).postDataJSON()).toMatchObject({
@@ -242,7 +286,9 @@ for (const account of ["corporate", "platform"] as const) {
         });
         expect((await itemDownload).suggestedFilename()).toBe("items.csv");
 
-        const update = page.waitForRequest("**/api/dunn/item-sales/groups/81");
+        const update = page.waitForRequest(
+          "**/api/dunn/item-sales/groups/81?groupCodeSystem=xformity",
+        );
         await page
           .getByRole("button", { name: "Save changes", exact: true })
           .click();
@@ -259,7 +305,9 @@ for (const account of ["corporate", "platform"] as const) {
         await page.getByRole("button", { name: "New group" }).click();
         const dialog = page.getByRole("dialog");
         await dialog.getByLabel("Group name").fill("Morning drinks");
-        const create = page.waitForRequest("**/api/dunn/item-sales/groups");
+        const create = page.waitForRequest(
+          "**/api/dunn/item-sales/groups?groupCodeSystem=xformity",
+        );
         await dialog.getByRole("button", { name: "Save group" }).click();
         expect((await create).postDataJSON()).toMatchObject({
           name: "Morning drinks",

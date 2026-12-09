@@ -30,11 +30,13 @@ export type ItemSalesDataStatus =
   | "missing_store_data"
   | "incomplete_item_data"
   | "unverified_item"
+  | "unresolved_portion"
   | "unresolved_adjustment"
   | "source_conflict"
   | "not_yet_available";
 
 export type ItemSalesExportRow = {
+  codeSystem?: "plum" | "xformity";
   businessDate: string;
   storeId: number;
   storeName: string;

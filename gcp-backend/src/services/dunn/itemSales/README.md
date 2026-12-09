@@ -47,7 +47,11 @@ The November 6 receipt-rule correction passed 39 inline Athena cases covering 45
 
 ## Item search catalog
 
-Search and pasted-ID lookup read the shared PostgreSQL observed catalog after `0068_item_catalog.sql` and initial publication. The controller checks current permissions; database search filters selected authorized stores before aggregating exact ID/name pairs and their dates/counts. It returns at most 200 results and reports truncation. CSV exports still query Athena.
+Dunn Item Sales searches xFormity product codes and names. Catalog requests with `codeSystem: "xformity"` resolve against the versioned Dunn product mapping. The PostgreSQL observed catalog supplies dates and store counts for source buttons within the selected authorized stores. The response identifies candidate mappings and codes without a mapped source. For example, xFormity `2778` resolves to Croissant, including eligible default bread on Plum receipts.
+
+Mapped selections use the key `xf:<code>` in group storage and export requests. Previously saved groups keep their original selections in storage. The interactive Dunn item picker uses xFormity product codes. Exports containing xFormity selections include a `code_system` column identifying each item's numeric code as `xformity` or `plum`.
+
+Plum search and pasted-ID lookup read the shared PostgreSQL observed catalog after `0068_item_catalog.sql` and initial publication. The controller checks current permissions; database search filters selected authorized stores before aggregating exact ID/name pairs and their dates/counts. It returns at most 200 results and reports truncation. CSV exports still query Athena.
 
 See the [catalog schema and publisher contract](../../itemCatalog/README.md) for incremental corrections, atomic publication, pending retries, readiness and rollout. An uninitialized catalog returns 503; a failed later refresh preserves the last good catalog. Search does not fall back to Athena or JSON.
 

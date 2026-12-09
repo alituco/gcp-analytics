@@ -104,10 +104,11 @@ function cell(value: string, isText = false): string {
 export function itemSalesRowsToCsv(
   rows: readonly ItemSalesExportRow[],
 ): string {
+  const includeCodeSystem = rows.some((row) => row.codeSystem === "xformity");
   const header =
     "business_date,store_number,store_name,item_id,item_name,quantity_sold,net_item_sales,data_status,quantity_review_checks,net_review_checks";
   return `${[
-    header,
+    includeCodeSystem ? header + ",code_system" : header,
     ...rows.map((row) =>
       [
         cell(row.businessDate),
@@ -120,6 +121,7 @@ export function itemSalesRowsToCsv(
         row.dataStatus,
         row.quantityReviewChecks,
         row.netReviewChecks,
+        ...(includeCodeSystem ? [row.codeSystem ?? "plum"] : []),
       ].join(","),
     ),
   ].join("\r\n")}\r\n`;
@@ -269,6 +271,10 @@ export function assembleItemSalesRows(
         let dataStatus: ItemSalesExportRow["dataStatus"] = dayStatus;
         if (dataStatus === "available" && !item.buttonNames.length)
           dataStatus = "unverified_item";
+        const total = totals.get(`${key}|${index}`);
+        if (dataStatus === "available" && total?.portion_unresolved === "1")
+          dataStatus = "unresolved_portion";
+        const mapped = item.itemId.startsWith("xf:");
         output.push({
           businessDate: date,
           storeId,
@@ -276,10 +282,11 @@ export function assembleItemSalesRows(
             input.storeNames?.[storeId] ??
             names.get(storeId) ??
             `Store ${storeId}`,
-          itemId: item.itemId,
+          itemId: mapped ? item.itemId.slice(3) : item.itemId,
+          ...(mapped ? { codeSystem: "xformity" as const } : {}),
           itemName: item.itemName,
           ...(dataStatus === "available"
-            ? confirmedItemTotals(totals.get(`${key}|${index}`))
+            ? confirmedItemTotals(total)
             : { ...unavailableValues, dataStatus }),
         });
       });
@@ -373,6 +380,8 @@ export async function buildDunnItemSalesCsv(
     if (row.dataStatus !== "available")
       counts.set(row.dataStatus, (counts.get(row.dataStatus) ?? 0) + 1);
   const labels: Record<string, string> = {
+    unresolved_portion:
+      "rows have shot portions that could not be reconciled with a receipt void",
     missing_store_data: "rows have missing store data",
     incomplete_item_data: "rows have incomplete item data",
     unverified_item: "rows have an item ID that has not been verified",
