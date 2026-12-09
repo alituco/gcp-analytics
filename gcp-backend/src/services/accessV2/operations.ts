@@ -516,6 +516,7 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/recipe-catalog/mooyah/recipes",
     "/recipe-catalog/mooyah/recipes/:recipeId/versions",
     "/rusty/plum/ingestion-sales-anomalies/:id/resolve",
+    "/dunn/plum/item-mappings/:id/review",
     "/rusty/plum/manual-ingestion",
     "/rusty/plum/manual-dry-ingestion",
     "/rusty/plum/daily-sales-report",

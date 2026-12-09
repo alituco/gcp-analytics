@@ -1,3 +1,4 @@
+import type { XformityRegistry } from "./xformityRegistry";
 import { mappedComponents, type MappedComponent } from "./mappedSelections";
 import {
   buildDunnLatestSourceCtes,
@@ -126,6 +127,21 @@ scoped_items AS (
 )`;
 }
 
+/** All receipt identities and sites in the same chain-wide day as the PMix report. */
+export function buildMappingReceiptIdentitiesSql(
+  date: string,
+  through: string,
+): string {
+  return boundedSql(`WITH ${buildDunnLatestSourceCtes(date, date, through)}
+    SELECT DISTINCT trim(cast(item_id AS varchar)) AS item_id, button_name, CAST(NULL AS varchar) AS site
+    FROM latest_source_items
+    WHERE regexp_like(trim(cast(item_id AS varchar)), '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+      AND length(button_name) BETWEEN 1 AND 300 AND trim(button_name) <> ''
+    UNION ALL
+    SELECT DISTINCT NULL,NULL,coalesce(cast(${storeId("c")} AS varchar),'unknown') FROM latest_source_checks c
+    ORDER BY 1,2,3`);
+}
+
 export function buildItemSalesCatalogSql(input: {
   startDate: string;
   endDate: string;
@@ -219,14 +235,17 @@ function shotPortionCtes(
 /** Select latest whole checks first, deduplicate physical lines, then aggregate selections.
  * Check-level adjustments are detected, not arbitrarily assigned to products.
  */
-export function buildItemSalesExportSql(input: {
-  startDate: string;
-  endDate: string;
-  sourceThroughDate: string;
-  storeIds: number[];
-  items: ItemSelection[];
-}): string {
-  const items = validateItems(input.items);
+export function buildItemSalesExportSql(
+  input: {
+    startDate: string;
+    endDate: string;
+    sourceThroughDate: string;
+    storeIds: number[];
+    items: ItemSelection[];
+  },
+  rules?: XformityRegistry,
+): string {
+  const items = validateItems(input.items, rules);
   const pairs = items.flatMap((item, index) =>
     item.buttonNames.map(
       (name) => `(${index},${text(item.itemId)},${text(name)})`,
@@ -256,7 +275,7 @@ export function buildItemSalesExportSql(input: {
  AND s.item_name=IF(bread.is_default,'Croissant',l.item_name)`
     : "checked_lines l JOIN selected_items s ON l.item_id=s.item_id AND l.item_name=s.item_name";
   const isMapped = items.some((item) => item.itemId.startsWith("xf:"));
-  const components = isMapped ? mappedComponents(items) : [];
+  const components = isMapped ? mappedComponents(items, rules) : [];
   const defaults = [
     ...new Set(components.filter((c) => c.implicit).map((c) => c.itemId)),
   ];

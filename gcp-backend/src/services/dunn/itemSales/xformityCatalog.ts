@@ -1,3 +1,4 @@
+import { loadXformityRegistry } from "./publishedXformityRules";
 import { pool } from "../../../config/db";
 import { ItemCatalogUnavailableError } from "../../itemCatalog/errors";
 import { ItemSalesInputError, validateStores } from "./validation";
@@ -55,7 +56,14 @@ export async function searchXformityCatalog(input: {
     throw new ItemSalesInputError("Paste up to 250 numeric xFormity codes.");
   }
 
-  const matches = findXformityRules(input.search, input.ids);
+  const term = input.search?.trim();
+  const codes = input.ids?.length
+    ? input.ids
+    : term && /^(?:xf:)?[0-9]+$/i.test(term)
+      ? [term.toLowerCase()]
+      : undefined;
+  const registry = await loadXformityRegistry(codes);
+  const matches = findXformityRules(input.search, input.ids, registry);
   const rules = matches.slice(0, limit);
   const selectors = rules.flatMap(observationSelectors);
   let publication: CatalogPublication | undefined;

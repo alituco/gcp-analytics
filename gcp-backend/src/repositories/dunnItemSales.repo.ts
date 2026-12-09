@@ -1,6 +1,10 @@
+import { loadSelectionRegistry } from "../services/dunn/itemSales/publishedXformityRules";
 import type { PoolClient } from "pg";
 import { pool } from "../config/db";
-import { getXformityRule } from "../services/dunn/itemSales/xformityRegistry";
+import {
+  getXformityRule,
+  type XformityRegistry,
+} from "../services/dunn/itemSales/xformityRegistry";
 import { listDunnDailyReportStores } from "./dunnDailyReport.repo";
 import { getReportDeliveryConfig } from "./reportDelivery.repo";
 import {
@@ -84,6 +88,7 @@ function text(value: unknown, label: string, max: number, trim = true): string {
 
 export function normalizeDunnItemSelections(
   value: unknown,
+  rules?: XformityRegistry,
 ): DunnItemSelection[] {
   if (!Array.isArray(value) || value.length > 250) {
     badRequest("Select no more than 250 items.");
@@ -115,7 +120,7 @@ export function normalizeDunnItemSelections(
         ),
       ),
     ].sort();
-    const rule = isXformity ? getXformityRule(itemId) : undefined;
+    const rule = isXformity ? getXformityRule(itemId, rules) : undefined;
     if (
       isXformity &&
       buttonNames.length &&
@@ -148,13 +153,14 @@ export function normalizeDunnItemSelections(
 
 export function normalizeDunnItemSalesGroupInput(
   value: unknown,
+  rules?: XformityRegistry,
 ): DunnItemSalesGroupInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     badRequest("A group name, items and default stores are required.");
   }
   const raw = value as Row;
   const name = text(raw.name, "Group name", 100);
-  const items = normalizeDunnItemSelections(raw.items);
+  const items = normalizeDunnItemSelections(raw.items, rules);
   if (!Array.isArray(raw.defaultStoreIds) || raw.defaultStoreIds.length > 500) {
     badRequest(
       "Default stores must be a list of no more than 500 store numbers.",
@@ -176,6 +182,11 @@ export function normalizeDunnItemSalesGroupInput(
     ),
   ].sort((a, b) => a - b);
   return { name, items, defaultStoreIds };
+}
+
+async function normalizeGroupForSave(input: unknown) {
+  const rules = await loadSelectionRegistry((input as Row | null)?.items);
+  return normalizeDunnItemSalesGroupInput(input, rules);
 }
 
 function iso(value: unknown): string {
@@ -347,7 +358,7 @@ export async function createDunnItemSalesGroup(
   input: unknown,
   actor: DunnItemSalesActor,
 ): Promise<DunnItemSalesGroup> {
-  const group = normalizeDunnItemSalesGroupInput(input);
+  const group = await normalizeGroupForSave(input);
   validateActor(actor);
   const client = await pool.connect();
   try {
@@ -388,7 +399,7 @@ export async function updateDunnItemSalesGroup(
   return mutateGroup(
     id,
     expectedVersion,
-    normalizeDunnItemSalesGroupInput(input),
+    await normalizeGroupForSave(input),
     actor,
   );
 }

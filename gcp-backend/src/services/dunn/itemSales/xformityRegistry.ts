@@ -39,30 +39,37 @@ for (const row of products) {
   });
 }
 
-export function getXformityRule(code: string): XformityRule | undefined {
-  return byCode.get(code.replace(/^xf:/, ""));
+export type XformityRegistry = ReadonlyMap<string, XformityRule>;
+export const bundledXformityRules: XformityRegistry = byCode;
+
+export function getXformityRule(
+  code: string,
+  rules = bundledXformityRules,
+): XformityRule | undefined {
+  return rules.get(code.replace(/^xf:/, ""));
 }
 
 export function findXformityRules(
   search = "",
   ids: readonly string[] = [],
+  rules = bundledXformityRules,
 ): XformityRule[] {
   if (ids.length) {
     const found = ids
-      .map(getXformityRule)
+      .map((id) => getXformityRule(id, rules))
       .filter((r): r is XformityRule => r !== undefined);
     return [...new Set(found)];
   }
   const term = search.trim().toLowerCase();
   if (/^(?:xf:)?[0-9]+$/.test(term)) {
-    const rule = getXformityRule(term);
+    const rule = getXformityRule(term, rules);
     return rule ? [rule] : [];
   }
   const normalized = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
   const key = normalized(term);
   if (term && !key) return [];
   const words = term.match(/[a-z0-9]+/g) ?? [];
-  return [...byCode.values()]
+  return [...rules.values()]
     .filter((r) => {
       const name = normalized(r.name);
       return (

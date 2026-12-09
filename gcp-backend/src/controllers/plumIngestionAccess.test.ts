@@ -8,6 +8,7 @@ import { adapterExecution } from "../services/accessV2/adapterTestSupport";
 import {
   getPlumIngestionSettings,
   runPlumManualIngestion,
+  reviewDunnItemMapping,
 } from "./rusty.controller";
 
 function request(brand: string, capability: string): Request {
@@ -96,6 +97,24 @@ test("manual runs check the requested brand and its capability before creating a
     const out = response();
     await runPlumManualIngestion(req, out.res);
     assert.equal(out.status(), 403);
+  }
+  assert.equal(db.mock.callCount(), 0);
+});
+
+test("only a Dunn ingestion admin may review a mapping, and a choice is required", async (t) => {
+  const db = t.mock.method(pool, "query", () => {
+    throw new Error("unexpected mapping write");
+  });
+  for (const [brand, capability, expected] of [
+    ["rusty_taco", "rusty.plum.admin", 403],
+    ["dunn_brothers", "rusty.plum.admin", 403],
+    ["dunn_brothers", "dunn.plum.admin", 400],
+  ] as const) {
+    const req = request(brand, capability);
+    req.params = { id: "23" };
+    const out = response();
+    await reviewDunnItemMapping(req, out.res);
+    assert.equal(out.status(), expected);
   }
   assert.equal(db.mock.callCount(), 0);
 });

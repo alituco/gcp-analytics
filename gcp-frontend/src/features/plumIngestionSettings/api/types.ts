@@ -140,7 +140,26 @@ export type PlumIngestionSalesAnomaly = {
   resolvedAt: string | null;
 };
 
+export type DunnMappingCandidate = { itemId: string; buttonName: string };
+
+export type DunnItemMappingRun = {
+  runId: number;
+  businessDate: string;
+  status: "running" | "complete" | "failed";
+  error: string | null;
+  mappedCount: number;
+  reviewCount: number;
+  waitingCount: number;
+  items: {
+    code: string;
+    name: string;
+    status: "mapped" | "review" | "waiting";
+    candidates: DunnMappingCandidate[];
+  }[];
+};
+
 export type PlumIngestionRunsResponse = {
+  itemMappingRuns?: DunnItemMappingRun[];
   runs: PlumIngestionRun[];
   invoiceRuns?: PlumInvoiceIngestionRun[];
   salesAnomalies?: PlumIngestionSalesAnomaly[];

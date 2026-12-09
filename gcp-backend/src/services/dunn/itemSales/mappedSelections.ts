@@ -1,4 +1,4 @@
-import { getXformityRule } from "./xformityRegistry";
+import { getXformityRule, type XformityRegistry } from "./xformityRegistry";
 import type { ItemSelection } from "./types";
 
 // A component shares receipt-level void allocation. Alternative labels of a
@@ -17,11 +17,12 @@ export type MappedComponent = {
 
 export function mappedComponents(
   items: readonly ItemSelection[],
+  rules?: XformityRegistry,
 ): MappedComponent[] {
   const components: MappedComponent[] = [];
   for (const [index, item] of items.entries()) {
     const rule = item.itemId.startsWith("xf:")
-      ? getXformityRule(item.itemId)
+      ? getXformityRule(item.itemId, rules)
       : undefined;
     const add = (
       itemId: string,

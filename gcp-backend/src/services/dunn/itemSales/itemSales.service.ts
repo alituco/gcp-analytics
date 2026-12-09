@@ -1,3 +1,5 @@
+import { loadSelectionRegistry } from "./publishedXformityRules";
+import type { XformityRegistry } from "./xformityRegistry";
 import { searchItemCatalog } from "../../itemCatalog/itemCatalog.service";
 import { pool } from "../../../config/db";
 import {
@@ -199,8 +201,9 @@ export function assembleItemSalesRows(
   throughDate: string,
   names: ReadonlyMap<number, string> = new Map(),
   minimumDate = ITEM_SALES_MIN_DATE,
+  rules?: XformityRegistry,
 ): ItemSalesExportRow[] {
-  const validated = validateExport(input, minimumDate);
+  const validated = validateExport(input, minimumDate, rules);
   assertDate(throughDate, "throughDate");
   const allowed = new Set(validated.storeIds);
   const coverage = new Map<string, AthenaQueryRow>();
@@ -302,6 +305,7 @@ export async function buildDunnItemSalesCsv(
     savedGroup?: { id: number; version: number };
     signal: AbortSignal;
   },
+  registry?: XformityRegistry,
 ): Promise<{
   csv: string;
   rowCount: number;
@@ -312,7 +316,8 @@ export async function buildDunnItemSalesCsv(
   queryExecutionId: string;
   dataScannedBytes: number | null;
 }> {
-  const input = validateExport(raw);
+  const rules = registry ?? (await loadSelectionRegistry(raw.items));
+  const input = validateExport(raw, ITEM_SALES_MIN_DATE, rules);
   const today = centralToday(),
     throughDate = [input.endDate, shiftDate(today, -1)].sort()[0];
   if (input.startDate > throughDate)
@@ -345,11 +350,14 @@ export async function buildDunnItemSalesCsv(
   log("coverage_complete");
   const sourceRows: AthenaQueryRow[] = [];
   const execution = await streamAthenaQueryRows(
-    buildItemSalesExportSql({
-      ...input,
-      endDate: throughDate,
-      sourceThroughDate: new Date().toISOString().slice(0, 10),
-    }),
+    buildItemSalesExportSql(
+      {
+        ...input,
+        endDate: throughDate,
+        sourceThroughDate: new Date().toISOString().slice(0, 10),
+      },
+      rules,
+    ),
     async (rows) => {
       sourceRows.push(...rows);
       if (sourceRows.length > ITEM_SALES_MAX_ROWS + 80_000)
@@ -374,6 +382,8 @@ export async function buildDunnItemSalesCsv(
     days,
     throughDate,
     names,
+    ITEM_SALES_MIN_DATE,
+    rules,
   );
   const counts = new Map<string, number>();
   for (const row of rows)

@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pool } from "../../config/db";
 
 import type {
   PlumHourlyStoreLabor,
   PlumSessionPayload,
   PlumStoreNetSales,
 } from "../plum/rustyPlumProxy.service";
-import { dunnPlumIngestionTestUtils } from "./dunnPlumIngestionExecutor.service";
+import {
+  dunnPlumIngestionTestUtils,
+  executeDunnPlumIngestion,
+} from "./dunnPlumIngestionExecutor.service";
 import { rustyPlumIngestionObservationTestUtils } from "../rusty/plumIngestionExecutor.service";
 
 function dailyStore(
@@ -267,4 +271,58 @@ test("classifies Rusty labor data and no-data observations after fact upsert", (
     observations.map((row) => row.outcome),
     ["success_data", "source_no_data"],
   );
+});
+
+test("a failed item mix report records a mapping failure and leaves the sales run successful", async (t) => {
+  const date = "2026-08-24";
+  const reports: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    const path = new URL(url).pathname;
+    reports.push(path);
+    if (path === "/dunn_plum_item_mix_report") {
+      return Response.json({ error: "PMix unavailable" }, { status: 500 });
+    }
+    return Response.json(
+      payload(
+        [dailyStore()],
+        Array.from({ length: 24 }, (_, hour) => hourlyRow(hour)),
+      ),
+    );
+  });
+
+  const writes: { sql: string; values: unknown[] }[] = [];
+  const saved = { store_id: 101, business_date: date };
+  t.mock.method(pool, "query", async (sql: string, values: unknown[]) => {
+    if (sql.includes("FROM public.plum_ingestion_store_configs"))
+      return { rows: [{ store_id: 101, store_key: "6" }] };
+    if (sql.includes("INSERT INTO plum_daily_store_"))
+      return { rows: [saved], rowCount: 1 };
+    if (sql.includes("INSERT INTO plum_hourly_store_labor"))
+      return { rows: Array(24).fill(saved), rowCount: 24 };
+    if (sql.trimStart().startsWith("UPDATE")) writes.push({ sql, values });
+    return { rows: [], rowCount: 1 };
+  });
+  // The daily serving-table refresh uses its own SQL transaction.
+  t.mock.method(pool, "connect", async () => ({
+    query: async () => ({ rows: [], rowCount: 1 }),
+    release() {},
+  }));
+
+  await executeDunnPlumIngestion(12, date, {
+    lookbackDays: 1,
+    alertRecipients: [],
+  });
+  assert.deepEqual(reports, [
+    "/dunn_plum_daily_sales_report",
+    "/dunn_plum_daily_labor_report",
+    "/dunn_plum_item_mix_report",
+  ]);
+  const mapping = writes.find((w) =>
+    w.sql.includes("UPDATE serving.dunn_item_mapping_runs"),
+  );
+  assert.match(mapping?.sql ?? "", /status='failed'/);
+  assert.equal(mapping?.values[0], 12);
+  assert.match(String(mapping?.values[2]), /PMix unavailable/);
+  const sales = writes.find((w) => /status\s*=\s*'succeeded'/.test(w.sql));
+  assert.deepEqual(sales?.values.slice(0, 4), [12, 1, 1, 0]);
 });

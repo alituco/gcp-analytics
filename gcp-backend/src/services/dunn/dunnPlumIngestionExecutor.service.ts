@@ -11,8 +11,14 @@ import type { MetricIngestionOutcome } from "../dataQuality/metricReliability.ty
 import {
   formatPlumError,
   runDunnPlumDailyLaborReport,
+  runDunnPlumItemMixReport,
   type PlumSessionPayload,
 } from "../plum/rustyPlumProxy.service";
+import {
+  startMappingRun,
+  finishMappingRun,
+  failMappingRun,
+} from "./itemSales/mappingIngestion";
 import { sendPlumFailureAlert } from "../rusty/rustyOpsAlert.service";
 import { refreshDunnDailyStoreSales } from "./dunnDailyStoreSalesRefresh.service";
 
@@ -405,6 +411,22 @@ function partialRunSummary(
   return `${laborIssueCount} Dunn labor issue(s) were detected; sales ingestion completed`;
 }
 
+async function checkItemMappings(runId: number, date: string) {
+  let claim: string | null = null;
+  try {
+    claim = await startMappingRun(runId);
+    if (!claim) return;
+    const rows = await runDunnPlumItemMixReport(date);
+    await finishMappingRun(runId, date, rows, claim);
+  } catch (error) {
+    const detail = formatPlumError(error);
+    console.error(
+      `[dunn-plum-ingestion] run=${runId} item mapping failed: ${detail}`,
+    );
+    if (claim) await failMappingRun(runId, detail, claim);
+  }
+}
+
 export async function executeDunnPlumIngestion(
   runId: number,
   targetBusiDate: string,
@@ -415,6 +437,18 @@ export async function executeDunnPlumIngestion(
   const windowStart = windowDates[0] ?? targetBusiDate;
   const audit = createSalesWindowAudit();
   const { counts, failures, upsertedRows } = audit;
+
+  let mappingCheck: Promise<void> | undefined;
+  function checkMappingsOnce() {
+    if (options.dryRun) return;
+    mappingCheck ??= checkItemMappings(runId, targetBusiDate).catch((error) => {
+      console.error(
+        `[dunn-plum-ingestion] run=${runId} could not record mapping status`,
+        error,
+      );
+    });
+    return mappingCheck;
+  }
 
   try {
     const {
@@ -578,6 +612,7 @@ export async function executeDunnPlumIngestion(
       );
     }
 
+    await checkMappingsOnce();
     const failedRows = [...failures.values()];
     const { salesFailures, laborFailures } = partitionFailures(failedRows);
     counts.rowsFailed = Math.max(counts.rowsFailed, failedRows.length);
@@ -629,6 +664,7 @@ export async function executeDunnPlumIngestion(
       `[dunn-plum-ingestion] run=${runId} completed rows=${counts.rowsUpserted} dry_run=${options.dryRun === true}`,
     );
   } catch (error) {
+    await checkMappingsOnce();
     const detail = formatPlumError(error);
     const failedRows = [...failures.values()];
     counts.rowsFailed = Math.max(failedRows.length, counts.rowsFailed);

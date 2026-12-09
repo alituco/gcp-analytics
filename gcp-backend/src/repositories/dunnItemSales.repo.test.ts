@@ -105,7 +105,25 @@ testRequire.cache[dbFilename] = {
   id: dbFilename,
   filename: dbFilename,
   loaded: true,
-  exports: { pool: { connect: async () => client } },
+  exports: {
+    pool: {
+      connect: async () => client,
+      query: async (sql: string, args: unknown[]) => {
+        assert.match(sql, /FROM serving\.dunn_xformity_item_mappings/);
+        assert.deepEqual(args, [["906001"]]);
+        return {
+          rows: [
+            {
+              code: "906001",
+              name: "Test Biscuit",
+              plum_item_id: "91",
+              plum_button_name: "TestBiscuit",
+            },
+          ],
+        };
+      },
+    },
+  },
 } as NodeModule;
 let reportStoreIds: number[] | null = [109, 110, 111];
 let rosterCalls = 0;
@@ -403,5 +421,28 @@ test("shared groups preserve the code system when Plum and xFormity have the sam
     repository.normalizeDunnItemSelections([
       { ...mapped, itemId: "xf:999999999" },
     ]),
+  );
+});
+
+test("group creation, edits and audit snapshots use the published xFormity name", async () => {
+  const item = {
+    itemId: "xf:906001",
+    itemName: "Typed label",
+    buttonNames: ["Test Biscuit"],
+  };
+  const wanted = [{ ...item, itemName: "Test Biscuit" }];
+  const group = { ...input(), items: [item] };
+  const created = await repository.createDunnItemSalesGroup(group, actor);
+  const updated = await repository.updateDunnItemSalesGroup(5, 1, group, actor);
+  assert.deepEqual(created.items, wanted);
+  assert.deepEqual(updated.items, wanted);
+  for (const audit of auditArgs)
+    assert.deepEqual(JSON.parse(String(audit[7])).items, wanted);
+  await assert.rejects(
+    repository.createDunnItemSalesGroup(
+      { ...group, items: [{ ...item, buttonNames: ["Wrong"] }] },
+      actor,
+    ),
+    /matching xFormity product/,
   );
 });

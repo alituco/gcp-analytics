@@ -2,6 +2,7 @@ import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 
 import type {
+  DunnMappingCandidate,
   PlumIngestionRunsResponse,
   PlumIngestionBrandKey,
   PlumIngestionSalesAnomaly,
@@ -147,4 +148,24 @@ export async function resolvePlumIngestionSalesAnomaly(
     await readError(res, "POST", path);
   }
   return (await res.json()) as PlumIngestionSalesAnomaly;
+}
+
+export async function reviewDunnItemMapping(
+  runId: number,
+  code: string,
+  candidate: DunnMappingCandidate,
+) {
+  const res = await accessFetch(
+    withBase(`/api/dunn/plum/item-mappings/${runId}/review`),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, ...candidate }),
+    },
+  );
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || "Could not save this mapping.");
+  }
 }

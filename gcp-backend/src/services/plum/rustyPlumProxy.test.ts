@@ -6,6 +6,7 @@ import {
   formatPlumError,
   PlumProxyError,
   runRustyPlumDailyFlashReport,
+  runDunnPlumItemMixReport,
   rustyPlumProxyTestUtils,
 } from "./rustyPlumProxy.service";
 
@@ -132,4 +133,32 @@ test("retains normalized Dunn hourly labor rows from the host payload", () => {
     no_data: false,
     raw_plum_dsr: undefined,
   });
+});
+
+test("requests Dunn product codes for the ingestion date and rejects a mismatched report", async (t) => {
+  const date = "2026-12-08";
+  const rows = [
+    { code: "7001", name: "TNS Biscuit", quantity: 1, netSales: 2.4 },
+  ];
+  const report = {
+    brandKey: "dunn_brothers",
+    startDate: date,
+    endDate: date,
+    rows,
+  };
+  const responses = [
+    report,
+    { ...report, startDate: "2026-12-07" },
+    { ...report, brandKey: "rusty_taco" },
+    { ...report, rows: [{ ...rows[0], netSales: null }] },
+  ];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(new URL(url).pathname, "/dunn_plum_item_mix_report");
+    assert.equal(init.method, "POST");
+    assert.deepEqual(JSON.parse(String(init.body)), { busi_date: date });
+    return Response.json(responses.shift());
+  });
+  assert.deepEqual(await runDunnPlumItemMixReport(date), rows);
+  for (let i = 0; i < 3; i++)
+    await assert.rejects(runDunnPlumItemMixReport(date), PlumProxyError);
 });
