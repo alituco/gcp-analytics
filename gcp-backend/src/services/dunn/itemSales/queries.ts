@@ -27,6 +27,65 @@ function storeId(alias: string): string {
       THEN TRY_CAST(REGEXP_EXTRACT(TRIM(CAST(${alias}.site_id AS varchar)), '([0-9]+)$', 1) AS integer)
     ELSE TRY_CAST(TRIM(CAST(${alias}.site_id AS varchar)) AS integer) END`;
 }
+// Guest bills list journal numbers for root items. Modifiers inherit the bill
+// of their nearest listed ancestor, which can be several levels above them.
+const billScopeCtes = `bill_documents AS (
+ SELECT c.*,
+ TRY_CAST(JSON_EXTRACT(check_json,'$.items') AS ARRAY(ROW(jn varchar,pjn varchar))) AS item_links,
+ TRY_CAST(JSON_EXTRACT(check_json,'$.billDetails') AS ARRAY(json)) AS bill_details,
+ TRY_CAST(JSON_EXTRACT(check_json,'$.payments') AS ARRAY(json)) AS tenders
+ FROM scoped_receipts c
+), bill_lists AS (
+ SELECT c.*,TRY(MAP_FROM_ENTRIES(TRANSFORM(item_links,i -> ROW(i.jn,i.pjn)))) AS journal_parents,
+ TRANSFORM(bill_details,b -> CAST(ROW(
+   JSON_EXTRACT_SCALAR(b,'$.cn'),
+   TRY_CAST(JSON_EXTRACT_SCALAR(b,'$.isOpen') AS boolean),
+   TRY_CAST(JSON_EXTRACT_SCALAR(b,'$.isClosed') AS boolean),
+   TRY_CAST(JSON_EXTRACT_SCALAR(b,'$.balance') AS bigint),
+   TRY_CAST(JSON_EXTRACT_SCALAR(b,'$.total') AS bigint),
+   TRANSFORM(MAP_VALUES(TRY_CAST(COALESCE(
+     TRY(JSON_PARSE(JSON_EXTRACT_SCALAR(b,'$.guests'))), JSON_EXTRACT(b,'$.guests'))
+     AS MAP(varchar,json))),g -> TRY_CAST(JSON_EXTRACT(g,'$.items') AS ARRAY(varchar)))
+ ) AS ROW(cn varchar,is_open boolean,is_closed boolean,balance bigint,total bigint,guest_items ARRAY(ARRAY(varchar)))))
+ AS parsed_bills FROM bill_documents c
+), bill_states AS (
+ SELECT c.*,
+ -- A terminal cancellation does not establish that PMix excluded an open check.
+ -- Require an active pending attempt with no captured funds, or distinguish an
+ -- entirely unpaid bill from a separately settled bill on the same receipt.
+ CARDINALITY(parsed_bills)>1 AND ANY_MATCH(parsed_bills,b ->
+   b.is_closed AND NOT b.is_open AND b.balance=0 AND b.total>0) AS has_settled_sibling,
+ IF(CARDINALITY(parsed_bills)>0 AND journal_parents IS NOT NULL AND
+   ANY_MATCH(parsed_bills,b -> ANY_MATCH(b.guest_items,g -> CARDINALITY(g)>0)) AND
+   ALL_MATCH(parsed_bills,b -> b.is_open IS NOT NULL AND b.is_closed IS NOT NULL
+     AND b.is_open<>b.is_closed AND b.balance IS NOT NULL AND b.total IS NOT NULL
+     AND CARDINALITY(b.guest_items)>0 AND
+     ALL_MATCH(b.guest_items,g -> g IS NOT NULL AND
+       ALL_MATCH(g,j -> j IS NOT NULL AND CONTAINS(MAP_KEYS(journal_parents),j)))),
+   1,0) AS bill_scope_known
+ FROM bill_lists c
+), classified_bills AS (
+ SELECT c.*,TRANSFORM(parsed_bills,b -> CAST(ROW(
+   CASE WHEN b.is_open AND b.total>0 AND b.balance=b.total AND (
+     has_settled_sibling
+     OR (ANY_MATCH(tenders,t -> (CARDINALITY(parsed_bills)=1 OR JSON_EXTRACT_SCALAR(t,'$.cn')=b.cn)
+                               AND LOWER(JSON_EXTRACT_SCALAR(t,'$.status'))='processing')
+         AND ALL_MATCH(tenders,t -> (CARDINALITY(parsed_bills)>1 AND JSON_EXTRACT_SCALAR(t,'$.cn')<>b.cn)
+                                OR (TRY_CAST(JSON_EXTRACT_SCALAR(t,'$.total') AS bigint)=0
+                                    AND TRY_CAST(JSON_EXTRACT_SCALAR(t,'$.applied') AS bigint)=0))))
+     THEN 'unpaid'
+        WHEN b.is_open AND b.balance>0 AND b.balance<b.total THEN 'partial'
+        ELSE 'included' END,
+   FLATTEN(b.guest_items)) AS ROW(state varchar,journals ARRAY(varchar)))) AS bill_journals
+ FROM bill_states c
+), scoped_checks AS (
+ SELECT c.*,
+ ARRAY_DISTINCT(FLATTEN(TRANSFORM(bill_journals,b -> b.journals))) AS referenced_journals,
+ ARRAY_DISTINCT(FLATTEN(TRANSFORM(FILTER(bill_journals,b -> b.state<>'unpaid'),b -> b.journals))) AS included_journals,
+ ARRAY_DISTINCT(FLATTEN(TRANSFORM(FILTER(bill_journals,b -> b.state<>'included'),b -> b.journals))) AS unsettled_journals
+ FROM classified_bills c
+)`;
+
 function source(
   input: {
     startDate: string;
@@ -44,14 +103,20 @@ function source(
     receiptScope === "closed"
       ? " AND LOWER(TRIM(c.check_status)) = 'closed'"
       : "";
-  return `${buildDunnLatestSourceCtes(input.startDate, input.endDate, input.sourceThroughDate)},
-scoped_checks AS (
+  const includeBill = receiptScope === "all";
+  return `${buildDunnLatestSourceCtes(input.startDate, input.endDate, input.sourceThroughDate, includeBill)},
+${includeBill ? "scoped_receipts" : "scoped_checks"} AS (
  SELECT c.*, ${storeId("c")} AS store_id_num
  FROM latest_source_checks c
  WHERE (${storeId("c")}) IN (${stores})${statusFilter}
-),
+),${includeBill ? `\n${billScopeCtes},` : ""}
 scoped_items AS (
- SELECT i.*, c.store_id_num
+ SELECT i.*, c.store_id_num${
+   includeBill
+     ? `, c.bill_scope_known,c.journal_parents,
+ c.referenced_journals,c.included_journals,c.unsettled_journals`
+     : ""
+ }
  FROM latest_source_items i JOIN scoped_checks c
  ON i.site_id=c.site_id AND i.busi_date=c.busi_date AND i.check_num=c.check_num
  AND COALESCE(i.order_num,'__NULL__')=COALESCE(c.order_num,'__NULL__')
@@ -144,9 +209,8 @@ export function buildItemSalesExportSql(input: {
  AND s.item_name=IF(bread.is_default,'Croissant',l.item_name)`
     : "checked_lines l JOIN selected_items s ON l.item_id=s.item_id AND l.item_name=s.item_name";
   const checkTable = dunnHotColdAthenaSourceTables().checks;
-  // PMix quantities and receipt coverage include open checks. Payment status
-  // does not define quantity sold; latest-source selection still prevents a
-  // later receipt revision from adding the same sale a second time.
+  // Coverage includes open checks. Bill membership and tender evidence decide
+  // which lines to count on the latest revision of each receipt.
   // A zero-total receipt is not necessarily voided: free items and discounts
   // remain valid. The full-void rule below requires matching evidence from
   // every retained line, including products outside the user's selection.
@@ -154,6 +218,10 @@ export function buildItemSalesExportSql(input: {
  selected_items(selection_index,item_id,item_name) AS (${selection}),
  check_documents AS (
  SELECT c.store_id_num,c.busi_date,c.check_num,COALESCE(c.order_num,'__NULL__') AS order_key,
+ MIN(c.bill_scope_known) AS bill_scope_known,
+ MIN(TRY_CAST(d.net_sales AS bigint)) AS final_net_cents,
+ MIN(TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.subtotal') AS bigint)) AS final_subtotal_cents,
+ MIN(IF(LOWER(TRIM(c.check_status))='closed',1,0)) AS is_closed,
  MAX(CASE WHEN LOWER(TRIM(COALESCE(c.check_status,''))) IN ('cancelled','canceled','void','voided','deleted')
  THEN 1 ELSE 0 END) AS is_cancelled,
  MAX(CASE WHEN COALESCE(TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.isRefund') AS boolean),false)
@@ -196,12 +264,36 @@ export function buildItemSalesExportSql(input: {
  TRY_CAST(i.amount AS bigint) AS gross_sales_cents,
  TRY_CAST(i.amount AS bigint)-COALESCE(TRY_CAST(JSON_EXTRACT_SCALAR(i.item_json,'$.ticketDiscount') AS bigint),0)
  -COALESCE(TRY_CAST(JSON_EXTRACT_SCALAR(i.item_json,'$.itemDiscount') AS bigint),0) AS net_sales_cents,
- TRY_CAST(i.ingested_at AS timestamp) AS source_ingested_at
+ TRY_CAST(i.ingested_at AS timestamp) AS source_ingested_at,
+ i.bill_scope_known,i.journal_parents,i.referenced_journals,i.included_journals,i.unsettled_journals
  FROM scoped_items i
  ),
- ranked_lines AS (
+ journal_lines AS (
+ SELECT n.*,
+ CASE WHEN bill_scope_known=1 AND CARDINALITY(referenced_journals)>0 AND
+     CONTAINS(MAP_KEYS(journal_parents),item_jn) THEN
+   CASE WHEN parent_jn IS NULL OR CONTAINS(referenced_journals,item_jn) THEN item_jn
+        WHEN CONTAINS(referenced_journals,parent_jn) THEN parent_jn
+        ELSE REDUCE(MAP_KEYS(journal_parents),item_jn,
+          (j,step) -> IF(CONTAINS(referenced_journals,j),j,COALESCE(ELEMENT_AT(journal_parents,j),j)),
+          j -> j) END
+ END AS bill_journal
+ FROM normalized n
+ ), bill_lines AS (
+ SELECT store_id_num,busi_date,check_key,order_key,timeslip_key,item_jn,parent_jn,item_id,item_name,
+ ${includeCroissantDefaults ? "includes_croissant," : ""}
+ quantity,gross_sales_cents,net_sales_cents,source_ingested_at,
+ CASE WHEN bill_journal IS NULL THEN true
+      WHEN CONTAINS(referenced_journals,bill_journal) THEN CONTAINS(included_journals,bill_journal)
+      -- A present root omitted by all guests is an obsolete item. Missing
+      -- parent links or cycles are insufficient evidence to discard a line.
+      ELSE NOT (CONTAINS(MAP_KEYS(journal_parents),bill_journal) AND
+                ELEMENT_AT(journal_parents,bill_journal) IS NULL) END AS bill_eligible,
+ IF(CONTAINS(unsettled_journals,bill_journal),1,0) AS bill_payment_unresolved
+ FROM journal_lines
+ ), ranked_lines AS (
  SELECT n.*,DENSE_RANK() OVER(PARTITION BY store_id_num,busi_date,check_key,order_key,timeslip_key,item_jn
- ORDER BY source_ingested_at DESC NULLS LAST) AS physical_rank FROM normalized n
+ ORDER BY source_ingested_at DESC NULLS LAST) AS physical_rank FROM bill_lines n
  ),
  latest_lines AS (SELECT DISTINCT * FROM ranked_lines WHERE physical_rank=1 AND item_jn IS NOT NULL),
  deduped_lines AS (
@@ -212,12 +304,13 @@ export function buildItemSalesExportSql(input: {
  AND real_item.item_id=candidate.item_id AND real_item.item_name=candidate.item_name
  AND real_item.quantity IS NOT DISTINCT FROM candidate.quantity AND real_item.net_sales_cents IS NOT DISTINCT FROM candidate.net_sales_cents))
  ),
- checked_lines AS (
+ raw_checked_lines AS (
  SELECT l.*,COUNT(*) OVER(PARTITION BY store_id_num,busi_date,check_key,order_key,timeslip_key,item_jn) AS physical_versions
  FROM deduped_lines l
  ),
+ checked_lines AS (SELECT * FROM raw_checked_lines WHERE bill_eligible),
  item_check_keys AS (
- SELECT DISTINCT store_id_num,busi_date,check_key,order_key FROM checked_lines
+ SELECT DISTINCT store_id_num,busi_date,check_key,order_key FROM raw_checked_lines
  ),
  source_checks AS (
  SELECT c.store_id_num,c.busi_date,COUNT(*) AS check_count,
@@ -229,7 +322,7 @@ export function buildItemSalesExportSql(input: {
  item_checks AS (
  SELECT store_id_num,busi_date,COUNT(DISTINCT ROW(check_key,order_key)) AS item_check_count,
  MAX(CASE WHEN physical_versions>1 OR quantity IS NULL OR net_sales_cents IS NULL THEN 1 ELSE 0 END) AS line_conflict
- FROM checked_lines GROUP BY 1,2
+ FROM raw_checked_lines GROUP BY 1,2
  ),
  unkeyed_lines AS (
  SELECT store_id_num,busi_date,COUNT(*) AS unkeyed_count FROM normalized WHERE item_jn IS NULL GROUP BY 1,2
@@ -254,7 +347,9 @@ export function buildItemSalesExportSql(input: {
  ),
  item_names_per_check AS (
  SELECT store_id_num,busi_date,check_key,order_key,item_id,COUNT(DISTINCT item_name) AS name_count,
- SUM(quantity) AS quantity,SUM(gross_sales_cents) AS gross_sales_cents
+ SUM(quantity) AS quantity,SUM(gross_sales_cents) AS gross_sales_cents,SUM(net_sales_cents) AS net_sales_cents,
+ MIN(CASE WHEN physical_versions=1 AND IS_FINITE(quantity) AND quantity>=0
+ AND net_sales_cents BETWEEN 0 AND gross_sales_cents THEN 1 ELSE 0 END) AS valid_charge
  FROM checked_lines GROUP BY 1,2,3,4,5
  ),
  full_void_checks AS (
@@ -295,37 +390,91 @@ export function buildItemSalesExportSql(input: {
  AND vs.unknown_item_void=0 AND vs.invalid_void=0 AND vs.void_cents>0
  GROUP BY 1,2,3,4
  ),
+ -- Use the whole bill, including products outside the selection, to distinguish
+ -- voids already removed from retained lines from voids still included in them.
+ item_void_amounts AS (
+ SELECT n.*,v.void_quantity,v.void_cents,v.invalid_void,
+ CASE WHEN v.item_id IS NULL THEN 0
+      WHEN v.void_quantity=n.quantity AND v.void_cents=n.gross_sales_cents THEN n.net_sales_cents
+      WHEN n.net_sales_cents=n.gross_sales_cents THEN v.void_cents END AS known_net_void,
+ CASE WHEN v.item_id IS NULL OR (v.invalid_void=0 AND n.name_count=1 AND
+      v.void_quantity BETWEEN 0 AND n.quantity AND v.void_cents BETWEEN 0 AND n.gross_sales_cents)
+      THEN 1 ELSE 0 END AS valid_item_void
+ FROM item_names_per_check n LEFT JOIN void_by_item v ON v.store_id_num=n.store_id_num
+ AND v.busi_date=n.busi_date AND v.check_num=n.check_key AND v.order_key=n.order_key AND v.item_id=n.item_id
+ ),
+ bill_void_totals AS (
+ SELECT a.*,SUM(gross_sales_cents) OVER ck AS bill_gross,SUM(net_sales_cents) OVER ck AS bill_net,
+ SUM(COALESCE(void_cents,0)) OVER ck AS bill_void_gross,
+ SUM(COALESCE(known_net_void,0)) OVER ck AS known_bill_void_net,COUNT_IF(known_net_void IS NULL) OVER ck AS unknown_void_items,
+ MIN(CASE WHEN COALESCE(void_cents,0)>net_sales_cents OR known_net_void<>COALESCE(void_cents,0)
+          THEN 0 ELSE 1 END) OVER ck AS all_voids_can_be_at_gross,
+ MIN(valid_charge) OVER ck AS valid_bill_lines,MIN(valid_item_void) OVER ck AS valid_bill_voids
+ FROM item_void_amounts a WINDOW ck AS (PARTITION BY store_id_num,busi_date,check_key,order_key)
+ ),
  selected_check_totals AS (
  SELECT l.store_id_num,l.busi_date,l.check_key,l.order_key,l.item_id,s.selection_index,
  ${includeCroissantDefaults ? "bread.is_default" : "false"} AS is_default_croissant,
+ MAX(l.bill_payment_unresolved) AS payment_unresolved,
  SUM(l.quantity) AS quantity,SUM(l.net_sales_cents) AS net_sales_cents,SUM(l.gross_sales_cents) AS gross_sales_cents
  FROM ${selectionSource}
  GROUP BY 1,2,3,4,5,6,7
  ),
- adjusted_check_totals AS (
- SELECT l.store_id_num,l.busi_date,l.selection_index,
- CASE WHEN c.is_refund=1 OR c.is_cancelled=1 OR COALESCE(f.fully_voided,0)=1 THEN 0
- WHEN l.is_default_croissant AND v.void_quantity=n.quantity THEN 0
- ELSE l.quantity-COALESCE(v.void_quantity,0) END AS quantity,
- CASE WHEN l.is_default_croissant OR c.is_cancelled=1 OR COALESCE(f.fully_voided,0)=1 THEN 0 ELSE l.net_sales_cents-COALESCE(v.void_cents,0) END AS net_sales_cents,
- CASE WHEN l.is_default_croissant AND (c.is_refund=1 OR c.is_cancelled=1 OR COALESCE(f.fully_voided,0)=1) THEN 0
- WHEN c.comp_unresolved>0 OR c.voids_unparsed>0 OR COALESCE(vs.unknown_item_void,0)>0
- OR (c.is_refund=0 AND c.is_cancelled=0 AND f.fully_voided=0 AND f.nonnegative_undiscounted_lines=1
- AND l.net_sales_cents-COALESCE(v.void_cents,0)>0)
- OR (v.item_id IS NOT NULL AND (v.invalid_void>0 OR l.quantity<0 OR
- CASE WHEN l.is_default_croissant THEN
-   -- A partial parent void cannot be allocated if only some of its units include bread.
-   v.void_quantity>n.quantity OR v.void_cents>n.gross_sales_cents
-   OR (v.void_quantity>0 AND v.void_quantity<n.quantity AND l.quantity<>n.quantity)
- ELSE n.name_count<>1 OR l.quantity<v.void_quantity OR l.gross_sales_cents<v.void_cents
-   OR (l.net_sales_cents<>l.gross_sales_cents AND COALESCE(f.fully_voided,0)=0) END))
- THEN 1 ELSE 0 END AS adjustment_unresolved
+ selected_bill_voids AS (
+ SELECT l.*,c.is_refund,c.is_cancelled,c.comp_unresolved,c.voids_unparsed,
+ v.name_count,v.quantity AS item_quantity,v.gross_sales_cents AS item_gross,v.void_quantity,v.void_cents,v.invalid_void,
+ vs.unknown_item_void,f.fully_voided,f.nonnegative_undiscounted_lines,
+ -- A paid bill whose retained gross AND net already balance has already removed
+ -- earlier monetary voids. A zero-price void needs its own quantity evidence.
+ CASE WHEN c.is_closed=1 AND c.is_refund=0 AND c.is_cancelled=0 AND c.document_versions=1
+ AND c.comp_unresolved=0 AND c.voids_unparsed=0 AND vs.invalid_void=0 AND vs.unknown_item_void=0
+ AND v.valid_bill_lines=1 AND v.void_cents>0 AND v.bill_gross=c.final_subtotal_cents AND v.bill_net=c.final_net_cents
+ AND c.final_net_cents>0 THEN true ELSE false END AS void_already_removed,
+ -- Full-line and undiscounted voids have a known net. If exactly one product has
+ -- a partial discounted void, both final totals constrain its net to the cent.
+ CASE WHEN c.bill_scope_known=1 AND c.is_closed=1 AND c.is_refund=0 AND c.is_cancelled=0 AND c.document_versions=1
+ AND c.comp_unresolved=0 AND c.voids_unparsed=0 AND vs.invalid_void=0 AND vs.unknown_item_void=0
+ AND v.valid_bill_lines=1 AND v.valid_bill_voids=1 AND v.void_cents IS NOT NULL
+ AND v.bill_void_gross=vs.void_cents AND v.bill_gross-v.bill_void_gross=c.final_subtotal_cents
+ THEN CASE
+ -- If the check lost the full gross value of every void, no discount
+ -- was lost on any void. This also resolves multiple discounted products.
+ WHEN v.bill_net-c.final_net_cents=v.bill_void_gross AND v.all_voids_can_be_at_gross=1 THEN v.void_cents
+ WHEN v.unknown_void_items=0 AND v.bill_net-v.known_bill_void_net=c.final_net_cents THEN v.known_net_void
+ WHEN v.unknown_void_items=1 AND v.known_net_void IS NULL
+ AND v.bill_net-v.known_bill_void_net-c.final_net_cents BETWEEN 0 AND v.void_cents
+ AND v.net_sales_cents-(v.bill_net-v.known_bill_void_net-c.final_net_cents) BETWEEN 0 AND v.gross_sales_cents-v.void_cents
+ THEN v.bill_net-v.known_bill_void_net-c.final_net_cents END END AS reconciled_net_void
  FROM selected_check_totals l
  JOIN check_documents c ON c.store_id_num=l.store_id_num AND c.busi_date=l.busi_date AND c.check_num=l.check_key AND c.order_key=l.order_key
- JOIN item_names_per_check n ON n.store_id_num=l.store_id_num AND n.busi_date=l.busi_date AND n.check_key=l.check_key AND n.order_key=l.order_key AND n.item_id=l.item_id
- LEFT JOIN void_by_item v ON v.store_id_num=l.store_id_num AND v.busi_date=l.busi_date AND v.check_num=l.check_key AND v.order_key=l.order_key AND v.item_id=l.item_id
+ JOIN bill_void_totals v ON v.store_id_num=l.store_id_num AND v.busi_date=l.busi_date AND v.check_key=l.check_key AND v.order_key=l.order_key AND v.item_id=l.item_id
  LEFT JOIN void_check_status vs ON vs.store_id_num=l.store_id_num AND vs.busi_date=l.busi_date AND vs.check_num=l.check_key AND vs.order_key=l.order_key
  LEFT JOIN full_void_checks f ON f.store_id_num=l.store_id_num AND f.busi_date=l.busi_date AND f.check_num=l.check_key AND f.order_key=l.order_key
+ ),
+ adjusted_check_totals AS (
+ SELECT store_id_num,busi_date,selection_index,
+ CASE WHEN is_refund=1 OR is_cancelled=1 OR fully_voided=1 THEN 0
+ WHEN void_already_removed THEN quantity
+ WHEN is_default_croissant AND void_quantity=item_quantity THEN 0
+ ELSE quantity-COALESCE(void_quantity,0) END AS quantity,
+ CASE WHEN is_default_croissant OR is_cancelled=1 OR fully_voided=1 THEN 0
+ WHEN void_already_removed THEN net_sales_cents
+ ELSE net_sales_cents-COALESCE(reconciled_net_void,void_cents,0) END AS net_sales_cents,
+ CASE WHEN payment_unresolved>0 THEN 1
+ WHEN is_default_croissant AND (is_refund=1 OR is_cancelled=1 OR fully_voided=1) THEN 0
+ WHEN comp_unresolved>0 OR voids_unparsed>0 OR unknown_item_void>0
+ OR (is_refund=0 AND is_cancelled=0 AND fully_voided=0 AND nonnegative_undiscounted_lines=1
+ AND net_sales_cents-COALESCE(void_cents,0)>0)
+ OR (void_quantity IS NOT NULL AND NOT void_already_removed AND (invalid_void>0 OR quantity<0 OR
+ CASE WHEN is_default_croissant THEN
+   -- If only some parent units include bread, a partial parent void is ambiguous.
+   void_quantity>item_quantity OR void_cents>item_gross
+   OR (void_quantity>0 AND void_quantity<item_quantity AND quantity<>item_quantity)
+ ELSE name_count<>1 OR quantity<void_quantity OR gross_sales_cents<void_cents
+   OR (net_sales_cents<>gross_sales_cents AND COALESCE(fully_voided,0)=0 AND reconciled_net_void IS NULL) END))
+ OR invalid_void>0
+ THEN 1 ELSE 0 END AS adjustment_unresolved
+ FROM selected_bill_voids
  ),
  totals AS (
  SELECT store_id_num,busi_date,selection_index,SUM(quantity) AS quantity,SUM(net_sales_cents) AS net_sales_cents,
