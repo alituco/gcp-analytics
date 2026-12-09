@@ -442,6 +442,7 @@ type PlumReportEndpoint =
   | "/rusty_plum_daily_sales_report"
   | "/rusty_plum_daily_flash_report"
   | "/rusty_plum_daily_labor_report"
+  | "/dunn_plum_item_mix_report"
   | "/dunn_plum_daily_sales_report"
   | "/dunn_plum_daily_labor_report"
   | "/mooyah_plum_daily_sales_report";
@@ -451,7 +452,7 @@ async function requestPlumReport(
   busiDate: string,
   storeIds?: number[],
   options: PlumReportOptions = {},
-): Promise<PlumSessionPayload> {
+): Promise<unknown> {
   const urls = buildServiceUrls(endpointPath);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -560,7 +561,7 @@ async function requestPlumReport(
       } catch {
         throw new PlumProxyError("plum host service returned invalid JSON");
       }
-      return parsePayload(payload);
+      return payload;
     }
 
     if (lastBusyDetail) {
@@ -583,12 +584,12 @@ async function requestPlumReport(
   );
 }
 
-async function runPlumReport(
+async function fetchQueuedReport(
   endpointPath: PlumReportEndpoint,
   busiDate: string,
   storeIds?: number[],
   options: PlumReportOptions = {},
-): Promise<PlumSessionPayload> {
+): Promise<unknown> {
   const priority = options.queuePriority ?? "production";
   const waitTimeoutMs = parseTimeoutEnv(
     "PLUM_HOST_QUEUE_WAIT_TIMEOUT_MS",
@@ -600,6 +601,63 @@ async function runPlumReport(
     priority,
     waitTimeoutMs,
     task: () => requestPlumReport(endpointPath, busiDate, storeIds, options),
+  });
+}
+
+async function runPlumReport(
+  endpointPath: PlumReportEndpoint,
+  busiDate: string,
+  storeIds?: number[],
+  options?: PlumReportOptions,
+): Promise<PlumSessionPayload> {
+  return parsePayload(
+    await fetchQueuedReport(endpointPath, busiDate, storeIds, options),
+  );
+}
+
+export async function runDunnPlumItemMixReport(busiDate: string) {
+  const data = await fetchQueuedReport("/dunn_plum_item_mix_report", busiDate);
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("brandKey" in data) ||
+    data.brandKey !== "dunn_brothers" ||
+    !("startDate" in data) ||
+    data.startDate !== busiDate ||
+    !("endDate" in data) ||
+    data.endDate !== busiDate ||
+    !("rows" in data) ||
+    !Array.isArray(data.rows)
+  ) {
+    throw new PlumProxyError(
+      "Unexpected brand, date or rows in Dunn xFormity report",
+    );
+  }
+  return data.rows.map((row: unknown) => {
+    if (
+      !row ||
+      typeof row !== "object" ||
+      !("code" in row) ||
+      typeof row.code !== "string" ||
+      !row.code.trim() ||
+      !("name" in row) ||
+      typeof row.name !== "string" ||
+      !row.name.trim() ||
+      !("quantity" in row) ||
+      typeof row.quantity !== "number" ||
+      !Number.isFinite(row.quantity) ||
+      !("netSales" in row) ||
+      typeof row.netSales !== "number" ||
+      !Number.isFinite(row.netSales)
+    ) {
+      throw new PlumProxyError("Invalid product in Dunn xFormity report");
+    }
+    return {
+      code: row.code,
+      name: row.name,
+      quantity: row.quantity,
+      netSales: row.netSales,
+    };
   });
 }
 

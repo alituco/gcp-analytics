@@ -97,6 +97,10 @@ test("the requested identities are unique, server-validated, and cannot inject s
     validateItems([{ ...bread, buttonNames: ["different alias"] }]),
   );
   assert.throws(() => validateItems([bread, bread]));
+  assert.deepEqual(
+    validateItems([{ ...bread, buttonNames: [] }])[0].buttonNames,
+    [],
+  );
   assert.doesNotThrow(() => validateItems([product("3047"), rawCookie]));
   assert.doesNotThrow(() =>
     validateItems([

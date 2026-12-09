@@ -295,12 +295,13 @@ def start_driver(
     window_height: int,
     debugger_address: str | None = None,
     driver_log_path: Path | None = None,
+    user_data_dir: str | None = None,
 ) -> webdriver.Chrome:
     opts = Options()
     if debugger_address:
         opts.add_experimental_option("debuggerAddress", debugger_address)
     else:
-        opts.add_argument(f"--user-data-dir={USER_DATA_DIR}")
+        opts.add_argument(f"--user-data-dir={user_data_dir or USER_DATA_DIR}")
         opts.add_argument(f"--profile-directory={PROFILE_DIR}")
         opts.add_argument(f"--window-size={window_width},{window_height}")
         opts.add_argument("--force-device-scale-factor=1")
@@ -1339,6 +1340,8 @@ def maybe_click_mooyah_org_card(driver: webdriver.Chrome) -> bool:
 def maybe_click_dunn_franchise_group(
     driver: webdriver.Chrome,
     timeout: int = 10,
+    *,
+    corporate_only: bool = False,
 ) -> bool:
     """Enter Dunn through the first accessible franchise-group card.
 
@@ -1387,9 +1390,10 @@ def maybe_click_dunn_franchise_group(
                   (node.innerText || node.textContent || '')
                     .toLowerCase()
                     .includes('corporate')
-                ) || cards[0];
-                return { kind: 'franchise_group', element: groupCard };
-                """
+                ) || (arguments[0] ? null : cards[0]);
+                return groupCard ? { kind: 'franchise_group', element: groupCard } : null;
+                """,
+                corporate_only,
             )
             if selection and selection.get("element"):
                 card = selection["element"]

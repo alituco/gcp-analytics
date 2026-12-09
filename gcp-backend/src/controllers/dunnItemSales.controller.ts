@@ -1,3 +1,4 @@
+import { loadSelectionRegistry } from "../services/dunn/itemSales/publishedXformityRules";
 import { randomUUID } from "node:crypto";
 import { AthenaQueryTimeoutError } from "../services/athena/athena.service";
 import { auditUser } from "../services/auth/impersonation";
@@ -460,8 +461,10 @@ export async function postDunnItemSalesExport(
       items = group.items;
       savedGroup = { id: group.id, version: group.version };
     } else {
-      items = normalizeDunnItemSelections(req.body?.items);
+      items = req.body?.items;
     }
+    const registry = await loadSelectionRegistry(items);
+    items = normalizeDunnItemSelections(items, registry);
     requireMappedItems(req, items);
     if (items.length === 0)
       throw new DunnItemSalesRepositoryError(
@@ -489,6 +492,7 @@ export async function postDunnItemSalesExport(
         ),
       },
       { requestId, savedGroup, signal: disconnect.signal },
+      registry,
     );
     if (
       !(await canDeliver(res, async () => {

@@ -1,3 +1,10 @@
+import { getMappingReviewEvidence } from "../services/dunn/itemSales/reviewEvidence";
+import type { Candidate } from "../services/dunn/itemSales/mappingCandidates";
+import {
+  approveMapping,
+  listMappingRuns,
+  MappingReviewError,
+} from "../services/dunn/itemSales/mappingIngestion";
 import { validHourlyWeekday } from "../utils/hourlyWeekday";
 import { auditUser } from "../services/auth/impersonation";
 import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
@@ -2810,15 +2817,20 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
           ? Promise.resolve([])
           : listPlumLaborIngestionSummariesForBrand(brandKey, safeLimit),
       ]);
-    const sourceSteps = await listPosIngestionRunSteps(
-      runs.map((run) => run.id),
-    );
+    const runIds = runs.map((run) => run.id);
+    const [sourceSteps, itemMappingRuns] = await Promise.all([
+      listPosIngestionRunSteps(runIds),
+      brandKey === "dunn_brothers"
+        ? listMappingRuns(safeLimit, runIds)
+        : Promise.resolve([]),
+    ]);
     return res.status(200).json({
       runs,
       invoiceRuns,
       salesAnomalies,
       laborSummaries,
       sourceSteps,
+      itemMappingRuns,
     });
   } catch (err) {
     if (err instanceof RustyPlumIngestionValidationError) {
@@ -2829,6 +2841,95 @@ export async function getPlumIngestionRuns(req: Request, res: Response) {
     console.error("[rusty/plum/ingestion-runs/get]", err);
     const detail = err instanceof Error ? err.message : "unknown error";
     return res.status(500).json({ error: "internal_error", detail });
+  }
+}
+
+export async function getDunnItemMappingReview(req: Request, res: Response) {
+  try {
+    const authz = await authorizePlumIngestionAdmin(req, res, "dunn_brothers");
+    if (!authz) return;
+    const runId = Number(req.params.id);
+    const { code, q = "" } = req.query;
+    if (
+      !Number.isSafeInteger(runId) ||
+      runId < 1 ||
+      typeof code !== "string" ||
+      !/^\d{1,60}$/.test(code) ||
+      typeof q !== "string" ||
+      q.length > 300
+    ) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "Invalid mapping review request.",
+      });
+    }
+    const review = await getMappingReviewEvidence(runId, code, q.trim());
+    if (!review)
+      return res.status(404).json({
+        error: "not_found",
+        detail: "This product is no longer awaiting review in this run.",
+      });
+    return res.status(200).json(review);
+  } catch (error) {
+    console.error("[dunn/plum/item-mappings/review/get]", error);
+    return res.status(500).json({
+      error: "internal_error",
+      detail: "Could not load the Plum items for review.",
+    });
+  }
+}
+
+function isMappingCandidate(value: unknown): value is Candidate {
+  if (!value || typeof value !== "object") return false;
+  const { itemId, buttonName } = value as Partial<Candidate>;
+  return (
+    typeof itemId === "string" &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(itemId) &&
+    typeof buttonName === "string" &&
+    !!buttonName.trim() &&
+    buttonName.length <= 300
+  );
+}
+
+export async function reviewDunnItemMapping(req: Request, res: Response) {
+  try {
+    const authz = await authorizePlumIngestionAdmin(req, res, "dunn_brothers");
+    if (!authz) return;
+    const runId = Number(req.params.id);
+    const { code, candidates, itemId, buttonName } = req.body ?? {};
+    const selections: unknown =
+      candidates === undefined ? [{ itemId, buttonName }] : candidates;
+    if (
+      !Number.isSafeInteger(runId) ||
+      runId < 1 ||
+      typeof code !== "string" ||
+      !/^\d{1,60}$/.test(code) ||
+      !Array.isArray(selections) ||
+      !selections.length ||
+      !selections.every(isMappingCandidate)
+    ) {
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "Choose at least one Plum item from the review.",
+      });
+    }
+    await approveMapping(
+      runId,
+      code,
+      selections,
+      String(auditUser(req, authz.user).id),
+    );
+    return res.sendStatus(204);
+  } catch (error) {
+    if (error instanceof MappingReviewError) {
+      return res
+        .status(409)
+        .json({ error: "mapping_conflict", detail: error.message });
+    }
+    console.error("[dunn/plum/item-mappings/review]", error);
+    return res
+      .status(500)
+      .json({ error: "internal_error", detail: "Could not save the mapping." });
   }
 }
 

@@ -13,6 +13,7 @@ import {
   Table,
 } from "react-bootstrap";
 
+import ItemMappingRunsTable from "./ItemMappingRunsTable";
 import Seo from "@/shared/layouts-components/seo/seo";
 
 import type {
@@ -137,6 +138,7 @@ function BrandIngestionSettings({
     settings,
     runs,
     invoiceRuns,
+    itemMappingRuns,
     salesAnomalies,
     laborSummaries,
     sourceSteps,
@@ -394,8 +396,9 @@ function BrandIngestionSettings({
 
       {brandKey === "dunn_brothers" ? (
         <Alert variant="secondary" className="mb-3">
-          Dunn sales and labor ingestion runs immediately after Rusty Taco. It
-          captures sales, transactions, daily labor, and hourly labor.
+          Dunn runs after Rusty Taco. Each regular run collects sales,
+          transactions, daily and hourly labor, and checks xFormity item
+          mappings.
         </Alert>
       ) : null}
 
@@ -658,6 +661,15 @@ function BrandIngestionSettings({
           </div>
         </Card.Body>
       </Card>
+
+      {brandKey === "dunn_brothers" && (
+        <ItemMappingRunsTable
+          runs={runs}
+          mappings={itemMappingRuns}
+          reload={() => loadRuns(10)}
+          loading={runsLoading}
+        />
+      )}
 
       {brandKey === "dunn_brothers" ? (
         <Card className="custom-card mt-3">

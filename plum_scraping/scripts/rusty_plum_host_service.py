@@ -10,6 +10,7 @@ Endpoints:
   POST /toast_daily_metrics
   POST /mooyah_plum_daily_sales_report
   POST /dunn_plum_daily_sales_report
+  POST /dunn_plum_item_mix_report
   POST /dunn_plum_daily_labor_report
 """
 
@@ -44,6 +45,7 @@ from ezcater_browser_host import browser_host, handle_browser_request
 HELPER_SCRIPT = SCRIPT_DIR / "plumpos_get_session_chrome.py"
 SALES_SCRIPT = SCRIPT_DIR / "fetch_daily_sales.py"
 LABOR_SCRIPT = SCRIPT_DIR / "fetch_daily_labor.py"
+DUNN_ITEM_MIX_SCRIPT = SCRIPT_DIR / "fetch_dunn_item_mix.py"
 DUNN_SALES_SCRIPT = SCRIPT_DIR / "backfill_dunn_daily_sales.py"
 DUNN_LABOR_SCRIPT = SCRIPT_DIR / "fetch_dunn_daily_labor.py"
 TOAST_METRICS_SCRIPT = SCRIPT_DIR / "fetch_toast_daily_metrics.py"
@@ -153,6 +155,7 @@ DEPENDENCY_FILES: Dict[str, Path] = {
     "rustyLaborScript": LABOR_SCRIPT,
     "mooyahSalesScript": MOOYAH_SALES_SCRIPT,
     "dunnSalesScript": DUNN_SALES_SCRIPT,
+    "dunnItemMixScript": DUNN_ITEM_MIX_SCRIPT,
     "dunnLaborScript": DUNN_LABOR_SCRIPT,
     "toastMetricsScript": TOAST_METRICS_SCRIPT,
     "rustyStoreMapping": STORE_MAPPING_FILE,
@@ -181,6 +184,7 @@ ENDPOINT_DEPENDENCIES: Dict[str, tuple[str, ...]] = {
         "toastDriverCacheWritable",
     ),
     "/mooyah_plum_daily_sales_report": ("sessionHelper", "mooyahSalesScript"),
+    "/dunn_plum_item_mix_report": ("sessionHelper", "dunnItemMixScript"),
     "/dunn_plum_daily_sales_report": (
         "sessionHelper",
         "dunnSalesScript",
@@ -834,6 +838,16 @@ def _dunn_payload_requires_session_refresh(payload: Dict[str, Any]) -> bool:
     return jobs > 0 and errors >= jobs
 
 
+def _run_dunn_item_mix_fetch(busi_date: str) -> Dict[str, Any]:
+    business_date = datetime.strptime(busi_date, "%m/%d/%Y").date()
+    with tempfile.TemporaryDirectory(prefix="dunn-item-mix-") as run_dir:
+        output = Path(run_dir) / "report.json"
+        cmd = [sys.executable, str(DUNN_ITEM_MIX_SCRIPT), "--date", business_date.isoformat(),
+               "--output", str(output)]
+        _run_cmd(cmd, timeout_sec=SALES_TIMEOUT_SEC, label="Dunn xFormity PMix fetch")
+        return _load_json(output)
+
+
 def _run_dunn_daily_sales_fetch(
     busi_date: str,
     store_ids: list[int] | None = None,
@@ -1106,6 +1120,7 @@ class Handler(BaseHTTPRequestHandler):
             "/toast_daily_metrics",
             "/mooyah_plum_daily_sales_report",
             "/dunn_plum_daily_sales_report",
+            "/dunn_plum_item_mix_report",
             "/dunn_plum_daily_labor_report",
         }:
             self._write_json(404, {"error": "not_found"})
@@ -1177,7 +1192,12 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 busi_date = _parse_busi_date(busi_date_raw)
                 raw_store_ids = body.get("store_ids")
-                if self.path == "/mooyah_plum_daily_sales_report":
+                if self.path == "/dunn_plum_item_mix_report":
+                    datetime.strptime(busi_date, "%m/%d/%Y")
+                    if "store_ids" in body or "lookback_days" in body:
+                        raise ValueError("The Dunn product mix is chain-wide for one business date")
+                    store_ids = None
+                elif self.path == "/mooyah_plum_daily_sales_report":
                     datetime.strptime(busi_date, "%m/%d/%Y")
                     all_stores = body.get("all_stores", False)
                     if not isinstance(all_stores, bool) or (all_stores and "store_ids" in body):
@@ -1246,7 +1266,9 @@ class Handler(BaseHTTPRequestHandler):
             f"queued_ahead={queue_meta['queuedAhead']} waited_sec={queue_meta['waitedSec']}"
         )
         try:
-            if RUN_SESSION_HELPER and self.path not in {"/toast_daily_metrics", "/mooyah_plum_daily_sales_report"}:
+            if RUN_SESSION_HELPER and self.path not in {
+                "/toast_daily_metrics", "/mooyah_plum_daily_sales_report", "/dunn_plum_item_mix_report",
+            }:
                 if self.path.startswith("/dunn_plum_"):
                     _run_session_helper(
                         org="dunn",
@@ -1265,6 +1287,8 @@ class Handler(BaseHTTPRequestHandler):
                     force_refresh=RUN_SESSION_HELPER or body.get("force_session_refresh") is True,
                     all_stores=all_stores,
                 )
+            elif self.path == "/dunn_plum_item_mix_report":
+                payload = _run_dunn_item_mix_fetch(busi_date)
             elif self.path == "/dunn_plum_daily_sales_report":
                 payload = _run_dunn_daily_sales_fetch(
                     busi_date,
