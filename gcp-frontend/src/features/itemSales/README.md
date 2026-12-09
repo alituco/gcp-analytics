@@ -34,9 +34,9 @@ The API uses existing Athena access plus PostgreSQL store totals. The [Dunn sour
 
 ## CSV
 
-One row per business date, selected store and selected item: `business_date, store_number, store_name, item_id, item_name, quantity_sold, net_item_sales, data_status`.
+One row per business date, selected store and selected item: `business_date, store_number, store_name, item_id, item_name, quantity_sold, net_item_sales, data_status, quantity_review_checks, net_review_checks`.
 
-Sales are dollars after source item/ticket discounts. They are selected-item sales, not a reconciliation of all dashboard net sales. Missing or unresolved sales data is blank and labelled; a confirmed day without sales of the selected item is zero. Dates are inclusive and can cross years; Dunn begins January 19, 2026.
+Sales are dollars after source item/ticket discounts. They are selected-item sales, not a reconciliation of all dashboard net sales. On an `unresolved_adjustment` row, each measure shows its confirmed subtotal. The two review columns give the number of receipts still in question for quantity and net sales respectively. Missing source data leaves values blank. A confirmed day without sales of the selected item has zero units and zero receipts under review. Dates are inclusive and can cross years; Dunn begins January 19, 2026.
 
 Limits: 366 days, 250 items, 250,000 output rows. Search results are bounded and tell the user to narrow the search when truncated. Exports use the current item selection even if it has not been saved as a group.
 

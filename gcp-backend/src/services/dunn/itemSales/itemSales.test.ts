@@ -329,6 +329,93 @@ test("bad or unexpected source results fail the entire export", () => {
   );
 });
 
+test("receipt review keeps confirmed quantity and net sales independently in the CSV", () => {
+  for (const [quantity, cents, quantityChecks, netChecks, status] of [
+    [8, 5117, 1, 1, "unresolved_adjustment"],
+    [9, 5117, 0, 1, "unresolved_adjustment"],
+    [8, 5634, 1, 0, "unresolved_adjustment"],
+    [0, 0, 1, 1, "unresolved_adjustment"],
+    [9, 5634, 0, 0, "available"],
+  ] as const) {
+    const scopedTotal = {
+      ...total,
+      quantity: String(quantity),
+      net_sales_cents: String(cents),
+      quantity_review_checks: String(quantityChecks),
+      net_review_checks: String(netChecks),
+    };
+    const row = assembleItemSalesRows(
+      input,
+      [coverage, scopedTotal],
+      daily,
+      input.endDate,
+    )[0]!;
+    assert.equal(row.dataStatus, status);
+    assert.deepEqual(
+      [
+        row.quantity,
+        row.netSalesCents,
+        row.quantityReviewChecks,
+        row.netReviewChecks,
+      ],
+      [quantity, cents, quantityChecks, netChecks],
+    );
+    const [header, line] = itemSalesRowsToCsv([row]).trimEnd().split("\r\n");
+    assert.equal(
+      header,
+      "business_date,store_number,store_name,item_id,item_name,quantity_sold,net_item_sales,data_status,quantity_review_checks,net_review_checks",
+    );
+    assert.deepEqual(line!.split(",").slice(-5), [
+      String(quantity),
+      (cents / 100).toFixed(2),
+      status,
+      String(quantityChecks),
+      String(netChecks),
+    ]);
+  }
+});
+
+test("missing item coverage still blanks both totals and review counts", () => {
+  const [row] = assembleItemSalesRows(
+    input,
+    [
+      { ...coverage, item_check_count: "11" },
+      { ...total, quantity_review_checks: "0", net_review_checks: "1" },
+    ],
+    daily,
+    input.endDate,
+  );
+  assert.equal(row!.dataStatus, "incomplete_item_data");
+  assert.deepEqual(
+    [
+      row!.quantity,
+      row!.netSalesCents,
+      row!.quantityReviewChecks,
+      row!.netReviewChecks,
+    ],
+    [null, null, null, null],
+  );
+});
+
+test("incomplete or invalid receipt review counts cannot masquerade as complete", () => {
+  for (const counts of [
+    { quantity_review_checks: "0" },
+    { quantity_review_checks: "1.5", net_review_checks: "0" },
+    { quantity_review_checks: "0", net_review_checks: "-1" },
+  ] as Record<string, string>[]) {
+    assert.throws(
+      () =>
+        assembleItemSalesRows(
+          input,
+          [coverage, { ...total, ...counts }],
+          daily,
+          input.endDate,
+        ),
+      /receipt review count/,
+    );
+  }
+});
+
 test("CSV handles commas, quotes, formula text, negative numeric values and missing numbers", () => {
   const row = assembleItemSalesRows(
     input,
@@ -342,13 +429,15 @@ test("CSV handles commas, quotes, formula text, negative numeric values and miss
       ...row,
       quantity: null,
       netSalesCents: null,
+      quantityReviewChecks: null,
+      netReviewChecks: null,
       dataStatus: "missing_store_data",
     },
   ]);
   assert.match(csv, /"A, ""B"""/);
   assert.match(csv, /"'=HYPERLINK\(""x""\)"/);
-  assert.match(csv, /,-0\.5,-2\.00,available\r\n/);
-  assert.match(csv, /,,,missing_store_data\r\n/);
+  assert.match(csv, /,-0\.5,-2\.00,available,0,0\r\n/);
+  assert.match(csv, /,,,missing_store_data,,\r\n/);
 });
 
 test("date, size and store bounds stop malformed and unbounded requests", () => {

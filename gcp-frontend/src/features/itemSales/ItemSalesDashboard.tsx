@@ -45,6 +45,11 @@ const RUSTY_CSV_COLUMNS = [
   "parent_item_id",
   ...CSV_COLUMNS.slice(5),
 ];
+const DUNN_CSV_COLUMNS = [
+  ...CSV_COLUMNS,
+  "quantity_review_checks",
+  "net_review_checks",
+];
 const errorMessage = (error: unknown) =>
   error instanceof Error
     ? error.message
@@ -1500,10 +1505,8 @@ export default function ItemSalesDashboard({
                 <footer className={styles.summaryFoot}>
                   <p>
                     {brand === "rusty_taco"
-                      ? "One row per date, store, item, and sales context. An item sold through multiple combos has separate rows."
-                      : "One row per date, store, and item."}{" "}
-                    Coverage is checked during export. Missing or unverified
-                    values stay blank; they are never treated as zero.
+                      ? "One row per date, store, item, and sales context. An item sold through multiple combos has separate rows. Coverage is checked during export. Missing or unverified values stay blank; they are never treated as zero."
+                      : "One row per date, store, and item. Totals include confirmed amounts. The review columns count receipts with an uncertain quantity or net sales amount. Rows with missing store data or an unverified item stay blank."}
                   </p>
                   {brand === "rusty_taco" && (
                     <>
@@ -1522,7 +1525,7 @@ export default function ItemSalesDashboard({
                   <div className={styles.columns}>
                     {(brand === "rusty_taco"
                       ? RUSTY_CSV_COLUMNS
-                      : CSV_COLUMNS
+                      : DUNN_CSV_COLUMNS
                     ).map((column) => (
                       <span key={column}>{column}</span>
                     ))}

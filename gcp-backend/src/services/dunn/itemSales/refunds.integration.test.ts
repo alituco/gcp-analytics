@@ -42,7 +42,8 @@ type FixtureCase = {
   checks: FixtureCheck[];
   quantity: number;
   netCents: number;
-  unresolved?: boolean;
+  quantityReview?: number;
+  netReview?: number;
 };
 
 function literal(value: string): string {
@@ -193,6 +194,43 @@ async function runFixture({ sql, checkCount }: ReturnType<typeof fixtureSql>) {
   };
 }
 
+function assertFixtureTotals(cases: FixtureCase[], totals: AthenaQueryRow[]) {
+  const bySelection = new Map(
+    totals.map((row) => [Number(row.selection_index), row]),
+  );
+  assert.equal(bySelection.size, totals.length);
+  const actual = cases.map(({ label }, index) => {
+    const row = bySelection.get(index);
+    // A covered day without a selected item is zero-filled by the CSV service.
+    return [
+      label,
+      ...(row
+        ? [
+            row.quantity,
+            row.net_sales_cents,
+            row.quantity_review_checks,
+            row.net_review_checks,
+            row.adjustment_unresolved,
+          ].map((value) => {
+            assert.ok(value != null && value !== "", label);
+            return Number(value);
+          })
+        : [0, 0, 0, 0, 0]),
+    ];
+  });
+  const expected = cases.map(
+    ({ label, quantity, netCents, quantityReview = 0, netReview = 0 }) => [
+      label,
+      quantity,
+      netCents,
+      quantityReview,
+      netReview,
+      Number(quantityReview > 0 || netReview > 0),
+    ],
+  );
+  assert.deepEqual(actual, expected);
+}
+
 test(
   "Dunn receipt fixtures preserve latest open and closed quantities, exact item identity and conservative adjustments",
   {
@@ -324,8 +362,8 @@ test(
           },
         ],
         quantity: 0,
-        netCents: -1500,
-        unresolved: true,
+        netCents: 0,
+        netReview: 1,
       },
       {
         label: "Unidentified void",
@@ -335,9 +373,10 @@ test(
             voids: [{ qty: 1, amount: 500 }],
           },
         ],
-        quantity: 2,
-        netCents: 1000,
-        unresolved: true,
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label: "Discounted void",
@@ -347,9 +386,10 @@ test(
             voids: [{ itemID: "10011", qty: 1, amount: 500 }],
           },
         ],
-        quantity: 1,
-        netCents: 400,
-        unresolved: true,
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label: "Ambiguous alias void",
@@ -362,9 +402,10 @@ test(
             voids: [{ itemID: "10012", qty: 1, amount: 500 }],
           },
         ],
-        quantity: 1,
-        netCents: 500,
-        unresolved: true,
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label: "Comp remains unresolved",
@@ -372,8 +413,8 @@ test(
           { items: [{ qty: 1, amount: 500 }], comps: [{ amount: 100 }] },
         ],
         quantity: 1,
-        netCents: 500,
-        unresolved: true,
+        netCents: 0,
+        netReview: 1,
       },
       {
         label: "Similar nonrefund type",
@@ -512,9 +553,10 @@ test(
             voids: [{ itemID: "10022", qty: 1, amount: 699 }],
           },
         ],
-        quantity: 1,
-        netCents: 699,
-        unresolved: true,
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label: "Same ID free survivor retains units",
@@ -555,9 +597,10 @@ test(
             voids: [{ itemID: "10025", qty: "invalid", amount: 699 }],
           },
         ],
-        quantity: 2,
-        netCents: 699,
-        unresolved: true,
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label: "Missing total prevents whole receipt zero",
@@ -671,9 +714,10 @@ test(
             ],
           },
         ],
-        quantity: 1,
-        netCents: 699,
-        unresolved: true,
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label: "Negative void stays unresolved",
@@ -687,9 +731,10 @@ test(
             voids: [{ itemID: "10031", qty: -1, amount: -699 }],
           },
         ],
-        quantity: 3,
-        netCents: 2097,
-        unresolved: true,
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label: "Check discount prevents whole receipt zero",
@@ -721,8 +766,8 @@ test(
           },
         ],
         quantity: 1,
-        netCents: 699,
-        unresolved: true,
+        netCents: 0,
+        netReview: 1,
       },
 
       {
@@ -871,9 +916,10 @@ test(
             items: [{ qty: 2, amount: 4600, ticketDiscount: 1600 }],
           },
         ],
-        quantity: 1,
-        netCents: 700,
-        unresolved: true,
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label: "Unvoided free root prevents discounted whole-receipt proof",
@@ -892,16 +938,18 @@ test(
           },
         ],
         quantity: 0,
-        netCents: -1600,
-        unresolved: true,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label:
           "Nonzero discount history prevents discounted whole-receipt proof",
         checks: [{ ...discountedVoid("10042"), discounts: [{ amount: 1 }] }],
         quantity: 0,
-        netCents: -1600,
-        unresolved: true,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label:
@@ -910,41 +958,23 @@ test(
           { ...discountedVoid("10043"), discounts: [{ amount: "invalid" }] },
         ],
         quantity: 0,
-        netCents: -1600,
-        unresolved: true,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label:
           "Missing discount amount prevents discounted whole-receipt proof",
         checks: [{ ...discountedVoid("10044"), discounts: [{}] }],
         quantity: 0,
-        netCents: -1600,
-        unresolved: true,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
     ];
     const { result, checkCount, totals } = await runFixture(fixtureSql(cases));
     assert.equal(totals.length, cases.length);
-    for (const [index, expected] of cases.entries()) {
-      const matches = totals.filter(
-        (row) => Number(row.selection_index) === index,
-      );
-      assert.equal(matches.length, 1, expected.label);
-      assert.equal(
-        Number(matches[0].quantity),
-        expected.quantity,
-        `${expected.label}: units`,
-      );
-      assert.equal(
-        Number(matches[0].net_sales_cents),
-        expected.netCents,
-        `${expected.label}: money`,
-      );
-      assert.equal(
-        Number(matches[0].adjustment_unresolved),
-        expected.unresolved ? 1 : 0,
-        `${expected.label}: gate`,
-      );
-    }
+    assertFixtureTotals(cases, totals);
     context.diagnostic(
       `Athena ${result.queryExecutionId}: ${cases.length} cases, ${checkCount} covered checks, zero source bytes scanned`,
     );
@@ -1069,7 +1099,9 @@ test(
       ),
     );
     assert.equal(ambiguous.totals.length, 1);
-    assert.equal(Number(ambiguous.totals[0].adjustment_unresolved), 1);
+    assert.equal(Number(ambiguous.totals[0].quantity_review_checks), 1);
+    assert.equal(Number(ambiguous.totals[0].net_review_checks), 0);
+    assert.equal(Number(ambiguous.totals[0].net_sales_cents), 0);
   },
 );
 
@@ -1200,9 +1232,10 @@ test(
             billDetails: [bill([1, 2], 1000, 400, false)],
           },
         ],
-        quantity: 2,
-        netCents: 800,
-        unresolved: true,
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         // Gross ledger void of two $2.69 cookies. Their $1.61 discount
@@ -1298,9 +1331,8 @@ test(
           },
         ],
         quantity: 1,
-        // The amount returned internally cannot be published as a verified net.
-        netCents: 200,
-        unresolved: true,
+        netCents: 0,
+        netReview: 1,
       },
       {
         label: "Open receipt after a canceled card attempt",
@@ -1350,9 +1382,10 @@ test(
             ],
           },
         ],
-        quantity: 1,
-        netCents: 200,
-        unresolved: true,
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
       {
         label:
@@ -1406,8 +1439,129 @@ test(
           },
         ],
         quantity: 1,
-        netCents: 400,
-        unresolved: true,
+        netCents: 0,
+        netReview: 1,
+      },
+      {
+        // The final bill retains a discounted latte and another drink. Stale
+        // void history also names that latte and a superseded medium drink.
+        label: "Paid discounted latte also present in void history",
+        checks: [
+          {
+            subtotal: 1538,
+            netSales: 1153,
+            total: 1238,
+            totalAmount: 1238,
+            discount: 385,
+            items: [
+              { itemID: "9100", qty: 1, amount: 639 },
+              { itemID: "9101", qty: 1, amount: 479, ticketDiscount: 121 },
+              {
+                itemID: "9102",
+                pjn: 2,
+                qty: 1,
+                amount: 125,
+                ticketDiscount: 31,
+              },
+              { qty: 1, amount: 689, ticketDiscount: 172 },
+              {
+                itemID: "9102",
+                pjn: 4,
+                qty: 1,
+                amount: 125,
+                ticketDiscount: 31,
+              },
+              {
+                itemID: "9103",
+                pjn: 4,
+                qty: 1,
+                amount: 120,
+                ticketDiscount: 30,
+              },
+              { itemID: "9104", pjn: 4, qty: 1, amount: 0 },
+            ],
+            voids: [
+              { itemID: "9100", qty: 1, amount: 639 },
+              { itemID: "10015", qty: 1, amount: 689 },
+            ],
+            billDetails: [
+              {
+                ...bill([1, 2, 4, 77], 1238),
+                subtotal: 1538,
+                discountTotal: 385,
+              },
+            ],
+            payments: [{ status: "Complete", total: 1238 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 517,
+      },
+      {
+        label:
+          "Eight confirmed sales survive a ninth receipt with an unknown void",
+        checks: [
+          { items: [{ qty: 8, amount: 4800 }] },
+          {
+            items: [{ qty: 1, amount: 600 }],
+            voids: [{ qty: 1, amount: 600 }],
+          },
+        ],
+        quantity: 8,
+        netCents: 4800,
+        quantityReview: 1,
+        netReview: 1,
+      },
+      {
+        label: "A comp on one receipt leaves all nine quantities confirmed",
+        checks: [
+          { items: [{ qty: 8, amount: 4800 }] },
+          { items: [{ qty: 1, amount: 600 }], comps: [{ amount: 100 }] },
+        ],
+        quantity: 9,
+        netCents: 4800,
+        netReview: 1,
+      },
+      {
+        label: "Offsetting signed charges with an unidentified void",
+        checks: [
+          {
+            items: [
+              { qty: 1, amount: 500 },
+              { qty: -1, amount: -500 },
+            ],
+            voids: [{ qty: 1, amount: 500 }],
+          },
+        ],
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
+      },
+      {
+        label: "Free item with an unreadable zero-dollar void quantity",
+        checks: [
+          {
+            items: [{ qty: 1, amount: 0 }],
+            voids: [{ itemID: "10019", qty: "unreadable", amount: 0 }],
+          },
+        ],
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+      },
+      {
+        label: "Same-ID void exceeds retained item price",
+        checks: [
+          {
+            items: [{ qty: 1, amount: 500 }],
+            voids: [{ itemID: "10020", qty: 1, amount: 1000 }],
+          },
+        ],
+        quantity: 0,
+        netCents: 0,
+        quantityReview: 1,
+        netReview: 1,
       },
     ];
     const selections = cases.map(({ label }, index) => ({
@@ -1421,31 +1575,10 @@ test(
       buttonNames: ["Croissant"],
     });
     const { result, totals } = await runFixture(fixtureSql(cases, selections));
-    const bySelection = new Map(
-      totals.map((row) => [Number(row.selection_index), row]),
+    assertFixtureTotals(cases, totals);
+    const bread = totals.find(
+      (row) => Number(row.selection_index) === cases.length,
     );
-    for (const [index, expected] of cases.entries()) {
-      const row = bySelection.get(index);
-      // The service zero-fills a missing selected item when receipt coverage is complete.
-      assert.equal(
-        Number(row?.quantity ?? 0),
-        expected.quantity,
-        expected.label + " quantity",
-      );
-      if (!expected.unresolved) {
-        assert.equal(
-          Number(row?.net_sales_cents ?? 0),
-          expected.netCents,
-          expected.label + " net cents",
-        );
-      }
-      assert.equal(
-        Number(row?.adjustment_unresolved ?? 0),
-        Number(expected.unresolved ?? false),
-        expected.label + " warning",
-      );
-    }
-    const bread = bySelection.get(cases.length);
     assert.ok(bread);
     assert.equal(Number(bread.quantity), 1);
     assert.equal(Number(bread.net_sales_cents), 0);

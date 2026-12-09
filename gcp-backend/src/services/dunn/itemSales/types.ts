@@ -42,5 +42,7 @@ export type ItemSalesExportRow = {
   itemName: string;
   quantity: number | null;
   netSalesCents: number | null;
+  quantityReviewChecks: number | null;
+  netReviewChecks: number | null;
   dataStatus: ItemSalesDataStatus;
 };

@@ -221,6 +221,13 @@ export function buildItemSalesExportSql(input: {
  MIN(c.bill_scope_known) AS bill_scope_known,
  MIN(TRY_CAST(d.net_sales AS bigint)) AS final_net_cents,
  MIN(TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.subtotal') AS bigint)) AS final_subtotal_cents,
+ MIN(IF(CARDINALITY(c.parsed_bills)=1 AND ELEMENT_AT(c.parsed_bills,1).is_closed
+   AND NOT ELEMENT_AT(c.parsed_bills,1).is_open AND ELEMENT_AT(c.parsed_bills,1).balance=0
+   AND ELEMENT_AT(c.parsed_bills,1).total>0
+   AND TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.billDetails[0].subtotal') AS bigint)
+       =TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.subtotal') AS bigint)
+   AND TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.billDetails[0].discountTotal') AS bigint)
+       =TRY_CAST(JSON_EXTRACT_SCALAR(d.check_json,'$.subtotal') AS bigint)-TRY_CAST(d.net_sales AS bigint),1,0)) AS settled_discounted_bill,
  MIN(IF(LOWER(TRIM(c.check_status))='closed',1,0)) AS is_closed,
  MAX(CASE WHEN LOWER(TRIM(COALESCE(c.check_status,''))) IN ('cancelled','canceled','void','voided','deleted')
  THEN 1 ELSE 0 END) AS is_cancelled,
@@ -336,18 +343,24 @@ export function buildItemSalesExportSql(input: {
  ),
  void_check_status AS (
  SELECT store_id_num,busi_date,check_num,order_key,MAX(CASE WHEN item_id IS NULL THEN 1 ELSE 0 END) AS unknown_item_void,
+ MAX(IF(item_id IS NULL AND (void_cents IS NULL OR void_cents<>0),1,0)) AS unknown_item_monetary_void,
  SUM(void_cents) AS void_cents,
  MAX(CASE WHEN void_quantity IS NULL OR NOT IS_FINITE(void_quantity) OR void_quantity<0 OR void_cents IS NULL OR void_cents<0 THEN 1 ELSE 0 END) AS invalid_void
  FROM void_entries GROUP BY 1,2,3,4
  ),
  void_by_item AS (
  SELECT store_id_num,busi_date,check_num,order_key,item_id,SUM(void_quantity) AS void_quantity,SUM(void_cents) AS void_cents,
+ MAX(IF(void_quantity IS NULL OR NOT IS_FINITE(void_quantity) OR void_quantity<0,1,0)) AS invalid_void_quantity,
+ MAX(IF(void_cents IS NULL OR void_cents<0,1,0)) AS invalid_void_amount,
  MAX(CASE WHEN void_quantity IS NULL OR NOT IS_FINITE(void_quantity) OR void_quantity<0 OR void_cents IS NULL OR void_cents<0 THEN 1 ELSE 0 END) AS invalid_void
  FROM void_entries WHERE item_id IS NOT NULL GROUP BY 1,2,3,4,5
  ),
  item_names_per_check AS (
  SELECT store_id_num,busi_date,check_key,order_key,item_id,COUNT(DISTINCT item_name) AS name_count,
  SUM(quantity) AS quantity,SUM(gross_sales_cents) AS gross_sales_cents,SUM(net_sales_cents) AS net_sales_cents,
+ SUM(IF(net_sales_cents<gross_sales_cents,gross_sales_cents,0)) AS discounted_gross,
+ SUM(IF(net_sales_cents<gross_sales_cents,net_sales_cents,0)) AS discounted_net,
+ SUM(IF(net_sales_cents=gross_sales_cents AND gross_sales_cents>0,quantity,0)) AS undiscounted_charge_quantity,
  MIN(CASE WHEN physical_versions=1 AND IS_FINITE(quantity) AND quantity>=0
  AND net_sales_cents BETWEEN 0 AND gross_sales_cents THEN 1 ELSE 0 END) AS valid_charge
  FROM checked_lines GROUP BY 1,2,3,4,5
@@ -393,7 +406,7 @@ export function buildItemSalesExportSql(input: {
  -- Use the whole bill, including products outside the selection, to distinguish
  -- voids already removed from retained lines from voids still included in them.
  item_void_amounts AS (
- SELECT n.*,v.void_quantity,v.void_cents,v.invalid_void,
+ SELECT n.*,v.void_quantity,v.void_cents,v.invalid_void,v.invalid_void_quantity,v.invalid_void_amount,
  CASE WHEN v.item_id IS NULL THEN 0
       WHEN v.void_quantity=n.quantity AND v.void_cents=n.gross_sales_cents THEN n.net_sales_cents
       WHEN n.net_sales_cents=n.gross_sales_cents THEN v.void_cents END AS known_net_void,
@@ -405,6 +418,9 @@ export function buildItemSalesExportSql(input: {
  ),
  bill_void_totals AS (
  SELECT a.*,SUM(gross_sales_cents) OVER ck AS bill_gross,SUM(net_sales_cents) OVER ck AS bill_net,
+ SUM(discounted_gross) OVER ck AS bill_discounted_gross,SUM(discounted_net) OVER ck AS bill_discounted_net,
+ MIN(IF(gross_sales_cents=discounted_gross OR (void_quantity>=undiscounted_charge_quantity
+   AND void_cents>=gross_sales_cents-discounted_gross),1,0)) OVER ck AS other_charges_voided,
  SUM(COALESCE(void_cents,0)) OVER ck AS bill_void_gross,
  SUM(COALESCE(known_net_void,0)) OVER ck AS known_bill_void_net,COUNT_IF(known_net_void IS NULL) OVER ck AS unknown_void_items,
  MIN(CASE WHEN COALESCE(void_cents,0)>net_sales_cents OR known_net_void<>COALESCE(void_cents,0)
@@ -416,6 +432,10 @@ export function buildItemSalesExportSql(input: {
  SELECT l.store_id_num,l.busi_date,l.check_key,l.order_key,l.item_id,s.selection_index,
  ${includeCroissantDefaults ? "bread.is_default" : "false"} AS is_default_croissant,
  MAX(l.bill_payment_unresolved) AS payment_unresolved,
+ MIN(IF(l.gross_sales_cents>0,1,0)) AS all_lines_priced,
+ MIN(IF(l.gross_sales_cents=0 AND l.net_sales_cents=0,1,0)) AS all_lines_free,
+ SUM(IF(l.net_sales_cents<l.gross_sales_cents,l.quantity,0)) AS discounted_quantity,
+ SUM(IF(l.net_sales_cents<l.gross_sales_cents,l.net_sales_cents,0)) AS discounted_net,
  SUM(l.quantity) AS quantity,SUM(l.net_sales_cents) AS net_sales_cents,SUM(l.gross_sales_cents) AS gross_sales_cents
  FROM ${selectionSource}
  GROUP BY 1,2,3,4,5,6,7
@@ -423,7 +443,23 @@ export function buildItemSalesExportSql(input: {
  selected_bill_voids AS (
  SELECT l.*,c.is_refund,c.is_cancelled,c.comp_unresolved,c.voids_unparsed,
  v.name_count,v.quantity AS item_quantity,v.gross_sales_cents AS item_gross,v.void_quantity,v.void_cents,v.invalid_void,
- vs.unknown_item_void,f.fully_voided,f.nonnegative_undiscounted_lines,
+ v.invalid_void_quantity,v.invalid_void_amount,vs.unknown_item_void,vs.unknown_item_monetary_void,f.fully_voided,f.nonnegative_undiscounted_lines,
+ -- With nonnegative line discounts, a final bill carrying their entire sum must
+ -- include every discounted charge. If those charges alone exhaust its subtotal
+ -- and the other priced lines are covered by voids, their identity is determined.
+ -- Zero-price lines have no such monetary proof.
+ CASE WHEN c.settled_discounted_bill=1 AND c.is_closed=1 AND c.is_refund=0 AND c.is_cancelled=0
+ AND c.document_versions=1 AND c.comp_unresolved=0 AND c.voids_unparsed=0 AND vs.invalid_void=0 AND vs.unknown_item_void=0
+ AND v.valid_bill_lines=1 AND v.other_charges_voided=1 AND vs.void_cents>0 AND l.all_lines_priced=1
+ AND c.final_net_cents>0 AND c.final_net_cents<c.final_subtotal_cents
+ AND v.bill_gross>c.final_subtotal_cents AND v.bill_discounted_gross=c.final_subtotal_cents
+ AND v.bill_discounted_net=c.final_net_cents THEN true ELSE false END AS paid_discounted_lines,
+ -- When the complete void ledger reconciles to the final gross, its quantities can
+ -- be applied even if there is no unique allocation of the associated discount.
+ CASE WHEN c.is_closed=1 AND c.is_refund=0 AND c.is_cancelled=0 AND c.document_versions=1
+ AND c.voids_unparsed=0 AND vs.invalid_void=0 AND vs.unknown_item_void=0
+ AND v.valid_bill_lines=1 AND v.valid_bill_voids=1 AND v.bill_void_gross=vs.void_cents
+ AND v.bill_gross-v.bill_void_gross=c.final_subtotal_cents THEN true ELSE false END AS void_gross_reconciled,
  -- A paid bill whose retained gross AND net already balance has already removed
  -- earlier monetary voids. A zero-price void needs its own quantity evidence.
  CASE WHEN c.is_closed=1 AND c.is_refund=0 AND c.is_cancelled=0 AND c.document_versions=1
@@ -451,43 +487,57 @@ export function buildItemSalesExportSql(input: {
  LEFT JOIN void_check_status vs ON vs.store_id_num=l.store_id_num AND vs.busi_date=l.busi_date AND vs.check_num=l.check_key AND vs.order_key=l.order_key
  LEFT JOIN full_void_checks f ON f.store_id_num=l.store_id_num AND f.busi_date=l.busi_date AND f.check_num=l.check_key AND f.order_key=l.order_key
  ),
- adjusted_check_totals AS (
- SELECT store_id_num,busi_date,selection_index,
+ receipt_values AS (
+ SELECT s.*,
  CASE WHEN is_refund=1 OR is_cancelled=1 OR fully_voided=1 THEN 0
+ WHEN paid_discounted_lines THEN discounted_quantity
  WHEN void_already_removed THEN quantity
  WHEN is_default_croissant AND void_quantity=item_quantity THEN 0
- ELSE quantity-COALESCE(void_quantity,0) END AS quantity,
+ ELSE quantity-COALESCE(void_quantity,0) END AS adjusted_quantity,
  CASE WHEN is_default_croissant OR is_cancelled=1 OR fully_voided=1 THEN 0
+ WHEN paid_discounted_lines THEN discounted_net
  WHEN void_already_removed THEN net_sales_cents
- ELSE net_sales_cents-COALESCE(reconciled_net_void,void_cents,0) END AS net_sales_cents,
- CASE WHEN payment_unresolved>0 THEN 1
- WHEN is_default_croissant AND (is_refund=1 OR is_cancelled=1 OR fully_voided=1) THEN 0
- WHEN comp_unresolved>0 OR voids_unparsed>0 OR unknown_item_void>0
- OR (is_refund=0 AND is_cancelled=0 AND fully_voided=0 AND nonnegative_undiscounted_lines=1
- AND net_sales_cents-COALESCE(void_cents,0)>0)
- OR (void_quantity IS NOT NULL AND NOT void_already_removed AND (invalid_void>0 OR quantity<0 OR
- CASE WHEN is_default_croissant THEN
-   -- If only some parent units include bread, a partial parent void is ambiguous.
-   void_quantity>item_quantity OR void_cents>item_gross
-   OR (void_quantity>0 AND void_quantity<item_quantity AND quantity<>item_quantity)
- ELSE name_count<>1 OR quantity<void_quantity OR gross_sales_cents<void_cents
-   OR (net_sales_cents<>gross_sales_cents AND COALESCE(fully_voided,0)=0 AND reconciled_net_void IS NULL) END))
- OR invalid_void>0
- THEN 1 ELSE 0 END AS adjustment_unresolved
- FROM selected_bill_voids
+ ELSE net_sales_cents-COALESCE(reconciled_net_void,void_cents,0) END AS adjusted_net,
+ CASE WHEN payment_unresolved>0 OR voids_unparsed>0 OR unknown_item_void>0 THEN true
+ WHEN paid_discounted_lines OR void_already_removed THEN false
+ WHEN nonnegative_undiscounted_lines=1 AND fully_voided=0 AND net_sales_cents-COALESCE(void_cents,0)>0 THEN true
+ WHEN invalid_void_quantity>0 OR (void_quantity IS NOT NULL AND (quantity<0 OR
+   CASE WHEN is_default_croissant THEN void_quantity>item_quantity OR (void_cents>0 AND void_cents>item_gross) OR
+     (void_quantity>0 AND void_quantity<item_quantity AND quantity<>item_quantity)
+   ELSE name_count<>1 OR quantity<void_quantity OR (void_cents>0 AND gross_sales_cents<void_cents) END)) THEN true
+ ELSE false END AS ambiguous_void,
+ (void_quantity IS NOT NULL AND NOT paid_discounted_lines AND NOT void_already_removed AND
+  net_sales_cents<>gross_sales_cents AND reconciled_net_void IS NULL) AS unknown_void_discount
+ FROM selected_bill_voids s
+ ),
+ adjusted_check_totals AS (
+ SELECT store_id_num,busi_date,check_key,order_key,selection_index,adjusted_quantity,adjusted_net,
+ CASE WHEN is_refund=1 OR is_cancelled=1 OR fully_voided=1 THEN false
+ ELSE ambiguous_void OR (void_quantity>0 AND unknown_void_discount AND NOT void_gross_reconciled) END AS quantity_review,
+ CASE WHEN is_default_croissant OR is_cancelled=1 OR fully_voided=1 THEN false
+ WHEN all_lines_free=1 AND voids_unparsed=0 AND COALESCE(unknown_item_monetary_void,0)=0
+   AND COALESCE(void_cents,0)=0 AND COALESCE(invalid_void_amount,0)=0 THEN false
+ WHEN ambiguous_void OR comp_unresolved>0 OR invalid_void>0 OR unknown_void_discount
+   OR (NOT paid_discounted_lines AND NOT void_already_removed AND gross_sales_cents<void_cents) THEN true
+ ELSE false END AS net_review
+ FROM receipt_values
  ),
  totals AS (
- SELECT store_id_num,busi_date,selection_index,SUM(quantity) AS quantity,SUM(net_sales_cents) AS net_sales_cents,
- MAX(adjustment_unresolved) AS adjustment_unresolved FROM adjusted_check_totals GROUP BY 1,2,3
+ SELECT store_id_num,busi_date,selection_index,SUM(IF(quantity_review,0,adjusted_quantity)) AS quantity,
+ SUM(IF(net_review,0,adjusted_net)) AS net_sales_cents,MAX(IF(quantity_review OR net_review,1,0)) AS adjustment_unresolved,
+ COUNT(DISTINCT IF(quantity_review,ROW(check_key,order_key),NULL)) AS quantity_review_checks,
+ COUNT(DISTINCT IF(net_review,ROW(check_key,order_key),NULL)) AS net_review_checks
+ FROM adjusted_check_totals GROUP BY 1,2,3
  )
  SELECT 'coverage' AS row_type,CAST(c.store_id_num AS varchar) AS store_id,CAST(c.busi_date AS varchar) AS business_date,
  CAST(NULL AS varchar) AS selection_index,CAST(NULL AS varchar) AS quantity,CAST(NULL AS varchar) AS net_sales_cents,
  CAST(c.check_count AS varchar) AS check_count,CAST(c.checks_accounted_for AS varchar) AS item_check_count,
  CAST(GREATEST(c.check_conflict,COALESCE(i.line_conflict,0),CASE WHEN COALESCE(u.unkeyed_count,0)>0 THEN 1 ELSE 0 END) AS varchar) AS source_conflict,
- CAST(NULL AS varchar) AS adjustment_unresolved
+ CAST(NULL AS varchar) AS adjustment_unresolved,CAST(NULL AS varchar) AS quantity_review_checks,CAST(NULL AS varchar) AS net_review_checks
  FROM source_checks c LEFT JOIN item_checks i ON i.store_id_num=c.store_id_num AND i.busi_date=c.busi_date
  LEFT JOIN unkeyed_lines u ON u.store_id_num=c.store_id_num AND u.busi_date=c.busi_date
  UNION ALL
  SELECT 'item',CAST(store_id_num AS varchar),CAST(busi_date AS varchar),CAST(selection_index AS varchar),CAST(quantity AS varchar),CAST(net_sales_cents AS varchar),
- CAST(NULL AS varchar),CAST(NULL AS varchar),CAST(NULL AS varchar),CAST(adjustment_unresolved AS varchar) FROM totals`);
+ CAST(NULL AS varchar),CAST(NULL AS varchar),CAST(NULL AS varchar),CAST(adjustment_unresolved AS varchar),
+ CAST(quantity_review_checks AS varchar),CAST(net_review_checks AS varchar) FROM totals`);
 }

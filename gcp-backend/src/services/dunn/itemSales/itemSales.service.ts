@@ -105,7 +105,7 @@ export function itemSalesRowsToCsv(
   rows: readonly ItemSalesExportRow[],
 ): string {
   const header =
-    "business_date,store_number,store_name,item_id,item_name,quantity_sold,net_item_sales,data_status";
+    "business_date,store_number,store_name,item_id,item_name,quantity_sold,net_item_sales,data_status,quantity_review_checks,net_review_checks";
   return `${[
     header,
     ...rows.map((row) =>
@@ -118,6 +118,8 @@ export function itemSalesRowsToCsv(
         row.quantity === null ? "" : String(row.quantity),
         row.netSalesCents === null ? "" : (row.netSalesCents / 100).toFixed(2),
         row.dataStatus,
+        row.quantityReviewChecks,
+        row.netReviewChecks,
       ].join(","),
     ),
   ].join("\r\n")}\r\n`;
@@ -127,6 +129,62 @@ function finite(value: string | null | undefined, field: string): number {
   if (value == null || value === "" || !Number.isFinite(Number(value)))
     throw new Error(`Invalid source ${field}. Export was not generated.`);
   return Number(value);
+}
+
+const unavailableValues = {
+  quantity: null,
+  netSalesCents: null,
+  quantityReviewChecks: null,
+  netReviewChecks: null,
+};
+
+function reviewCount(value: string | null | undefined): number {
+  const count = finite(value, "receipt review count");
+  if (!Number.isSafeInteger(count) || count < 0)
+    throw new Error(
+      "Invalid source receipt review count. Export was not generated.",
+    );
+  return count;
+}
+
+function confirmedItemTotals(total: AthenaQueryRow | undefined) {
+  const hasReviewCounts =
+    total &&
+    ("quantity_review_checks" in total || "net_review_checks" in total);
+  // Older source rows report one flag for the day and do not isolate confirmed receipts.
+  if (
+    total &&
+    !hasReviewCounts &&
+    finite(total.adjustment_unresolved, "adjustment flag") > 0
+  )
+    return {
+      ...unavailableValues,
+      dataStatus: "unresolved_adjustment" as const,
+    };
+
+  const quantityReviewChecks = hasReviewCounts
+    ? reviewCount(total.quantity_review_checks)
+    : 0;
+  const netReviewChecks = hasReviewCounts
+    ? reviewCount(total.net_review_checks)
+    : 0;
+  const quantity = total ? finite(total.quantity, "item quantity") : 0;
+  const netSalesCents = total
+    ? finite(total.net_sales_cents, "item net sales")
+    : 0;
+  if (!Number.isSafeInteger(netSalesCents))
+    throw new Error("Item sales amount exceeds safe currency precision.");
+  const dataStatus: ItemSalesExportRow["dataStatus"] =
+    quantityReviewChecks || netReviewChecks
+      ? "unresolved_adjustment"
+      : "available";
+  return {
+    quantity,
+    netSalesCents,
+    quantityReviewChecks,
+    netReviewChecks,
+    dataStatus,
+  };
 }
 
 /** Coverage is conservative: independent store totals, all selected latest checks with items,
@@ -208,28 +266,9 @@ export function assembleItemSalesRows(
         dayStatus = "incomplete_item_data";
       }
       validated.items.forEach((item, index) => {
-        const total = totals.get(`${key}|${index}`);
         let dataStatus: ItemSalesExportRow["dataStatus"] = dayStatus;
         if (dataStatus === "available" && !item.buttonNames.length)
           dataStatus = "unverified_item";
-        if (
-          dataStatus === "available" &&
-          total &&
-          finite(total.adjustment_unresolved, "adjustment flag") > 0
-        )
-          dataStatus = "unresolved_adjustment";
-        let quantity: number | null = null,
-          netSalesCents: number | null = null;
-        if (dataStatus === "available") {
-          quantity = total ? finite(total.quantity, "item quantity") : 0;
-          netSalesCents = total
-            ? finite(total.net_sales_cents, "item net sales")
-            : 0;
-          if (!Number.isSafeInteger(netSalesCents))
-            throw new Error(
-              "Item sales amount exceeds safe currency precision.",
-            );
-        }
         output.push({
           businessDate: date,
           storeId,
@@ -239,9 +278,9 @@ export function assembleItemSalesRows(
             `Store ${storeId}`,
           itemId: item.itemId,
           itemName: item.itemName,
-          quantity,
-          netSalesCents,
-          dataStatus,
+          ...(dataStatus === "available"
+            ? confirmedItemTotals(totals.get(`${key}|${index}`))
+            : { ...unavailableValues, dataStatus }),
         });
       });
     }
@@ -337,15 +376,15 @@ export async function buildDunnItemSalesCsv(
     missing_store_data: "rows have missing store data",
     incomplete_item_data: "rows have incomplete item data",
     unverified_item: "rows have an item ID that has not been verified",
-    unresolved_adjustment:
-      "rows need a check-level void or comp allocated to the item",
     source_conflict: "rows have conflicting source records",
     not_yet_available: "rows are for days that have not completed",
   };
-  const warnings = [...counts.entries()].map(
-    ([status, count]) =>
-      `${count.toLocaleString("en-US")} ${labels[status]}; quantities and sales are blank.`,
-  );
+  const warnings = [...counts.entries()].map(([status, count]) => {
+    const n = count.toLocaleString("en-US");
+    if (status === "unresolved_adjustment")
+      return `${n} item ${count === 1 ? "row has" : "rows have"} receipts under review. The quantity and net sales columns show confirmed amounts. The two review columns count the affected receipts for each measure.`;
+    return `${n} ${labels[status]}. Quantities and sales are blank.`;
+  });
   const availableThrough =
     days
       .filter((day) => day.businessDate <= throughDate)
