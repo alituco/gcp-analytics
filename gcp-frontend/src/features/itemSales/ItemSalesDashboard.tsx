@@ -774,9 +774,6 @@ export default function ItemSalesDashboard({
                     : mappedCode
                       ? "Source has not been observed in selected stores"
                       : "Not seen in sales yet"}
-                {item.mappingStatus === "candidate" && (
-                  <span className={styles.amberBadge}>Candidate mapping</span>
-                )}
                 {sameIdNames && (
                   <span className={styles.amberBadge}>Multiple names</span>
                 )}
@@ -1402,10 +1399,6 @@ export default function ItemSalesDashboard({
                                 <td>
                                   <div className={styles.itemName}>
                                     <strong>{item.itemName}</strong>
-                                    {metadata?.mappingStatus ===
-                                      "candidate" && (
-                                      <small>Candidate mapping</small>
-                                    )}
                                     {!item.buttonNames.length && (
                                       <span className={styles.blueNote}>
                                         {resolvedOptions.length
