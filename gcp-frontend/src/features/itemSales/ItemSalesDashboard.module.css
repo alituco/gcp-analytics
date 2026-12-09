@@ -89,6 +89,72 @@
   margin-top: 4px;
 }
 
+.headerControls {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.sourcePicker {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+.sourcePicker legend {
+  color: var(--text);
+  float: none;
+  margin: 0 0 6px;
+  width: auto;
+}
+.sourceOptions {
+  align-items: stretch;
+  background: var(--input);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  display: flex;
+  min-height: 40px;
+  padding: 3px;
+}
+.sourceOptions label {
+  cursor: pointer;
+  display: flex;
+  margin: 0;
+  position: relative;
+}
+.sourceOptions input {
+  cursor: inherit;
+  height: 100%;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  position: absolute;
+  width: 100%;
+}
+.sourceOptions span {
+  align-items: center;
+  border-radius: 5px;
+  color: var(--muted);
+  display: flex;
+  font-weight: 600;
+  justify-content: center;
+  min-width: 65px;
+  padding: 3px 12px;
+}
+.sourceOptions input:checked + span {
+  background: rgba(0, 220, 90, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(0, 220, 90, 0.35);
+  color: var(--green);
+}
+.sourceOptions input:focus-visible + span {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+.sourcePicker:disabled .sourceOptions {
+  opacity: 0.6;
+}
+
 .brandPicker {
   display: flex;
   flex-direction: column;

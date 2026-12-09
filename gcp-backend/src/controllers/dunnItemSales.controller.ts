@@ -33,6 +33,14 @@ import {
 
 import { searchXformityCatalog } from "../services/dunn/itemSales/xformityCatalog";
 
+import {
+  buildBiItemSalesCsv,
+  getBiItemSalesAvailability,
+  searchBiItemSalesCatalog,
+  validateBiItems,
+} from "../services/dunn/itemSales/biItemSales";
+import { getXformityRule } from "../services/dunn/itemSales/xformityRegistry";
+
 const BRAND = "dunn_brothers";
 
 async function requireAccess(
@@ -146,6 +154,35 @@ function canPerformItemSalesAction(
   );
 }
 
+function itemSalesSource(req: Request): "plum" | "xformity" {
+  const source = req.query.source ?? req.body?.source ?? "plum";
+  if (source !== "plum" && source !== "xformity")
+    throw new DunnItemSalesRepositoryError(
+      "bad_request",
+      "Choose Plum or BI Tool.",
+    );
+  return source;
+}
+
+// A shared group stores xFormity codes. Its optional button label describes
+// the Plum mapping, even when the group was edited using native BI products.
+async function sharedGroupInput(req: Request) {
+  if (itemSalesSource(req) === "plum") return req.body;
+  const items = validateBiItems(req.body?.items);
+  const registry = await loadSelectionRegistry(items);
+  return {
+    ...req.body,
+    items: items.map((item) => {
+      const rule = getXformityRule(item.itemId, registry);
+      return {
+        itemId: item.itemId,
+        itemName: rule?.name ?? item.itemName,
+        buttonNames: rule && rule.mode !== "withheld" ? [rule.name] : [],
+      };
+    }),
+  };
+}
+
 function wantsXformityGroups(req: Request): boolean {
   return req.query.groupCodeSystem === "xformity";
 }
@@ -200,16 +237,18 @@ export async function getDunnItemSalesBootstrap(
         : listDunnItemSalesGroups(wantsXformityGroups(req)),
       listDunnItemSalesStores(storeIds),
     ]);
-    const availability = await getDunnItemSalesAvailability(
-      stores.map((store) => store.id),
-    );
+    const lookup =
+      itemSalesSource(req) === "xformity"
+        ? getBiItemSalesAvailability
+        : getDunnItemSalesAvailability;
+    const availability = await lookup(stores.map((store) => store.id));
     res.json({
       groups: readableGroups(groups, storeIds),
       canSearchCatalog: canPerformItemSalesAction(authz, "catalog.search"),
       canManageGroups: canPerformItemSalesAction(authz, "groups.create"),
       canExport: canPerformItemSalesAction(authz, "export"),
       stores,
-      availableThrough: availability.availableThrough,
+      ...availability,
     });
   } catch (error) {
     fail(res, error);
@@ -247,7 +286,10 @@ export async function postDunnItemSalesGroup(
     const defaults = defaultStoreSelection(req.body?.defaultStoreIds);
     if (defaults.length && !scopeStores(authz, res, defaults)) return;
     const { id, email } = auditUser(req, authz.user);
-    const group = await createDunnItemSalesGroup(req.body, { id, email });
+    const group = await createDunnItemSalesGroup(await sharedGroupInput(req), {
+      id,
+      email,
+    });
     res.status(201).json({ group: readableGroups([group], defaults)[0] });
   } catch (error) {
     fail(res, error);
@@ -285,10 +327,11 @@ export async function putDunnItemSalesGroup(
         ]
       : defaults;
     const { id: actorId, email } = auditUser(req, authz.user);
+    const input = await sharedGroupInput(req);
     const group = await updateDunnItemSalesGroup(
       id,
       version,
-      reporting ? { ...req.body, defaultStoreIds } : req.body,
+      reporting ? { ...input, defaultStoreIds } : input,
       { id: actorId, email },
     );
     res.json({ group: readableGroups([group], allowed)[0] });
@@ -398,9 +441,11 @@ export async function postDunnItemSalesCatalog(
       );
     }
     const lookup =
-      codeSystem === "xformity"
-        ? searchXformityCatalog
-        : searchDunnItemSalesCatalog;
+      itemSalesSource(req) === "xformity"
+        ? searchBiItemSalesCatalog
+        : codeSystem === "xformity"
+          ? searchXformityCatalog
+          : searchDunnItemSalesCatalog;
     res.json(await lookup({ storeIds, search, ids }));
   } catch (error) {
     fail(res, error);
@@ -463,8 +508,13 @@ export async function postDunnItemSalesExport(
     } else {
       items = req.body?.items;
     }
-    const registry = await loadSelectionRegistry(items);
-    items = normalizeDunnItemSelections(items, registry);
+    const source = itemSalesSource(req);
+    const registry =
+      source === "plum" ? await loadSelectionRegistry(items) : undefined;
+    items =
+      source === "xformity"
+        ? validateBiItems(items)
+        : normalizeDunnItemSelections(items, registry);
     requireMappedItems(req, items);
     if (items.length === 0)
       throw new DunnItemSalesRepositoryError(
@@ -481,19 +531,23 @@ export async function postDunnItemSalesExport(
       );
     }
     const stores = await listDunnItemSalesStores(storeIds);
-    const result = await buildDunnItemSalesCsv(
-      {
-        startDate: req.body.startDate,
-        endDate: req.body.endDate,
-        storeIds,
-        items,
-        storeNames: Object.fromEntries(
-          stores.map((store) => [store.id, store.name]),
-        ),
-      },
-      { requestId, savedGroup, signal: disconnect.signal },
-      registry,
-    );
+    const input = {
+      startDate: req.body.startDate,
+      endDate: req.body.endDate,
+      storeIds,
+      items,
+      storeNames: Object.fromEntries(
+        stores.map((store) => [store.id, store.name]),
+      ),
+    };
+    const result =
+      source === "xformity"
+        ? await buildBiItemSalesCsv(input, { signal: disconnect.signal })
+        : await buildDunnItemSalesCsv(
+            input,
+            { requestId, savedGroup, signal: disconnect.signal },
+            registry,
+          );
     if (
       !(await canDeliver(res, async () => {
         if (!savedGroup) return true;

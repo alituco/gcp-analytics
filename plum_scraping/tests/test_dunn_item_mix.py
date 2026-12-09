@@ -56,6 +56,30 @@ class DunnItemMixTests(unittest.TestCase):
         self.assertEqual(pmix.parse_report(REPORT.replace(BISCUIT, b""), DAY)["rows"], [])
         self.assertEqual(pmix.parse_report(REPORT.replace(b"2.4000", b"0"), DAY)["rows"][0]["netSales"], 0)
 
+    def test_store_days_validate_scope_and_keep_four_decimal_amounts(self):
+        location = ("000023", 677)
+        store_xml = (REPORT.replace(b"574", b"677").replace(b'stype="91"', b'stype="9"')
+                     .replace(b"Dunn Brothers Coffee", b"000023").replace(b"2.4000", b"2.4037"))
+        self.assertEqual(pmix.parse_daily_rows(store_xml, DAY, location)[0]["netSales"], "2.4037")
+        for wrong in (("000006", 677), ("000023", 574)):
+            with self.assertRaises(ValueError):
+                pmix.parse_daily_rows(store_xml, DAY, wrong)
+        empty = store_xml.replace(BISCUIT.replace(b"2.4000", b"2.4037"), b"")
+        self.assertEqual(pmix.parse_daily_rows(empty, DAY, location), [])
+        with self.assertRaises(ValueError):
+            pmix.parse_daily_rows(empty.replace(b"All Products", b"Unknown"), DAY, location)
+
+        previous = store_xml.replace(b"Dec 8", b"Dec 7")
+        with (mock.patch.object(pmix, "store_hierarchy", return_value=[location]),
+              mock.patch.object(pmix, "request_report_xml", side_effect=[previous, ValueError("missing scope")]) as fetch):
+            batch = pmix.read_store_days(mock.Mock(), mock.Mock(), DAY)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(batch["storeIds"], [23])
+        self.assertEqual(len(batch["snapshots"]), 1)
+        self.assertEqual(batch["snapshots"][0]["businessDate"], "2026-12-07")
+        self.assertEqual(batch["snapshots"][0]["items"][0]["netSales"], "2.4037")
+        self.assertEqual(batch["failures"], [{"storeId": 23, "businessDate": "2026-12-08", "error": "ValueError"}])
+
     def test_reloads_bi_cookies_after_sso_redirect(self):
         session = mock.Mock()
         session.post.side_effect = [
@@ -76,6 +100,11 @@ class DunnItemMixTests(unittest.TestCase):
         session.post.return_value = mock.Mock(status_code=200, content=b"<!doctype html><html>Sign In</html>")
         with self.assertRaises(pmix.BiSignInPending):
             pmix.request_report(session, DAY)
+
+    def test_store_refresh_retries_the_bi_handoff_once(self):
+        with mock.patch.object(pmix, "_fetch_once", side_effect=[pmix.BiHandoffTimeout(), {"storeIds": [23]}]) as fetch:
+            self.assertEqual(pmix.fetch_report(DAY, Path("/tmp"), store_days=True)["storeIds"], [23])
+            self.assertEqual(fetch.call_count, 2)
 
     def test_browser_chooses_dunn_corporate_and_opens_the_actual_bi_tile(self):
         import plumpos_get_session_chrome as auth
@@ -118,8 +147,8 @@ class DunnItemMixTests(unittest.TestCase):
         tile.click.assert_called_once()
 
     def test_endpoint_uses_dunn_queue_and_its_own_sso(self):
-        def submit(body):
-            handler = mock.Mock(path="/dunn_plum_item_mix_report")
+        def submit(body, path="/dunn_plum_item_mix_report"):
+            handler = mock.Mock(path=path)
             data = json.dumps(body).encode()
             handler.headers = {"Content-Length": str(len(data))}
             handler.rfile = io.BytesIO(data)
@@ -139,6 +168,10 @@ class DunnItemMixTests(unittest.TestCase):
             self.assertEqual(queue.acquire.call_args.kwargs["priority"], 1)
             queue.release.assert_called_once()
             fetch.assert_called_once_with("12/08/2026")
+            route = "/dunn_plum_store_item_mix_reports"
+            self.assertEqual(submit({"busi_date": DAY.isoformat(), "store_ids": [23]}, route)[0], 400)
+            self.assertEqual(submit({"busi_date": DAY.isoformat()}, route)[0], 200)
+            fetch.assert_called_with("12/08/2026", store_days=True)
             shared.assert_not_called()
 
 

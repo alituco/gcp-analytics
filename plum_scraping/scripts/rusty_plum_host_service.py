@@ -11,6 +11,7 @@ Endpoints:
   POST /mooyah_plum_daily_sales_report
   POST /dunn_plum_daily_sales_report
   POST /dunn_plum_item_mix_report
+  POST /dunn_plum_store_item_mix_reports
   POST /dunn_plum_daily_labor_report
 """
 
@@ -185,6 +186,7 @@ ENDPOINT_DEPENDENCIES: Dict[str, tuple[str, ...]] = {
     ),
     "/mooyah_plum_daily_sales_report": ("sessionHelper", "mooyahSalesScript"),
     "/dunn_plum_item_mix_report": ("sessionHelper", "dunnItemMixScript"),
+    "/dunn_plum_store_item_mix_reports": ("sessionHelper", "dunnItemMixScript"),
     "/dunn_plum_daily_sales_report": (
         "sessionHelper",
         "dunnSalesScript",
@@ -838,12 +840,14 @@ def _dunn_payload_requires_session_refresh(payload: Dict[str, Any]) -> bool:
     return jobs > 0 and errors >= jobs
 
 
-def _run_dunn_item_mix_fetch(busi_date: str) -> Dict[str, Any]:
+def _run_dunn_item_mix_fetch(busi_date: str, *, store_days=False) -> Dict[str, Any]:
     business_date = datetime.strptime(busi_date, "%m/%d/%Y").date()
     with tempfile.TemporaryDirectory(prefix="dunn-item-mix-") as run_dir:
         output = Path(run_dir) / "report.json"
         cmd = [sys.executable, str(DUNN_ITEM_MIX_SCRIPT), "--date", business_date.isoformat(),
                "--output", str(output)]
+        if store_days:
+            cmd.append("--store-days")
         _run_cmd(cmd, timeout_sec=SALES_TIMEOUT_SEC, label="Dunn xFormity PMix fetch")
         return _load_json(output)
 
@@ -1121,6 +1125,7 @@ class Handler(BaseHTTPRequestHandler):
             "/mooyah_plum_daily_sales_report",
             "/dunn_plum_daily_sales_report",
             "/dunn_plum_item_mix_report",
+            "/dunn_plum_store_item_mix_reports",
             "/dunn_plum_daily_labor_report",
         }:
             self._write_json(404, {"error": "not_found"})
@@ -1192,10 +1197,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 busi_date = _parse_busi_date(busi_date_raw)
                 raw_store_ids = body.get("store_ids")
-                if self.path == "/dunn_plum_item_mix_report":
+                if self.path in {"/dunn_plum_item_mix_report", "/dunn_plum_store_item_mix_reports"}:
                     datetime.strptime(busi_date, "%m/%d/%Y")
                     if "store_ids" in body or "lookback_days" in body:
-                        raise ValueError("The Dunn product mix is chain-wide for one business date")
+                        raise ValueError("The Dunn product mix uses its own location and date scope")
                     store_ids = None
                 elif self.path == "/mooyah_plum_daily_sales_report":
                     datetime.strptime(busi_date, "%m/%d/%Y")
@@ -1268,6 +1273,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if RUN_SESSION_HELPER and self.path not in {
                 "/toast_daily_metrics", "/mooyah_plum_daily_sales_report", "/dunn_plum_item_mix_report",
+                "/dunn_plum_store_item_mix_reports",
             }:
                 if self.path.startswith("/dunn_plum_"):
                     _run_session_helper(
@@ -1289,6 +1295,8 @@ class Handler(BaseHTTPRequestHandler):
                 )
             elif self.path == "/dunn_plum_item_mix_report":
                 payload = _run_dunn_item_mix_fetch(busi_date)
+            elif self.path == "/dunn_plum_store_item_mix_reports":
+                payload = _run_dunn_item_mix_fetch(busi_date, store_days=True)
             elif self.path == "/dunn_plum_daily_sales_report":
                 payload = _run_dunn_daily_sales_fetch(
                     busi_date,

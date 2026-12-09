@@ -8,6 +8,8 @@ import {
   type GroupAuditEntry,
   type ItemGroup,
   type ItemSalesStore,
+  type ItemSalesSource,
+  type ItemSalesBootstrap,
   type ItemSelection,
 } from "./api/itemSalesApi";
 import {
@@ -98,6 +100,14 @@ export default function ItemSalesDashboard({
 }) {
   const brandConfig = ITEM_SALES_BRANDS[brand];
   const dunn = brand === "dunn_brothers";
+  const [source, setSource] = useState<ItemSalesSource>("plum");
+  const bi = dunn && source === "xformity";
+  const biSource = bi ? "xformity" : undefined;
+  const [switchingSource, setSwitchingSource] = useState(false);
+  const [biAvailability, setBiAvailability] = useState<Pick<
+    ItemSalesBootstrap,
+    "availableFrom" | "availableThrough" | "updatedAt"
+  > | null>(null);
   const itemIdLabel = dunn ? "xFormity code" : "POS item ID";
   const idNoun = dunn ? "codes" : "IDs";
   const api = useMemo(() => createItemSalesApi(brand), [brand]);
@@ -114,7 +124,7 @@ export default function ItemSalesDashboard({
   const [canExport, setCanExport] = useState(hasAdminTools);
   const [groups, setGroups] = useState<ItemGroup[]>([]);
   const [stores, setStores] = useState<ItemSalesStore[]>([]);
-  const [availableThrough, setAvailableThrough] = useState<string | null>(null);
+  const [plumThrough, setPlumThrough] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [groupId, setGroupId] = useState<number | null>(null);
@@ -175,7 +185,10 @@ export default function ItemSalesDashboard({
           !sameStores(selectedStores, visibleDefaults))
       : items.length > 0);
   const dayCount = rangeDays(dates.start, dates.end);
-  const busy = saving || exporting || loading || pasting;
+  const availableThrough = bi
+    ? (biAvailability?.availableThrough ?? null)
+    : plumThrough;
+  const busy = saving || exporting || loading || pasting || switchingSource;
   const selectedKeys = new Set(items.map(itemKey));
   const pendingItems = items.filter((item) => !item.buttonNames.length).length;
   const storeLabel =
@@ -224,7 +237,7 @@ export default function ItemSalesDashboard({
       );
       setStores(response.stores);
       setSelectedStores(response.stores.map((store) => store.id));
-      setAvailableThrough(response.availableThrough);
+      setPlumThrough(response.availableThrough);
       if (response.availableThrough)
         setDates({
           start: shiftDate(response.availableThrough, -6),
@@ -290,7 +303,7 @@ export default function ItemSalesDashboard({
   useEffect(() => {
     setCatalogMetadata({});
     setPasteChoices([]);
-  }, [storesKey]);
+  }, [storesKey, source]);
   useEffect(() => {
     const controller = new AbortController();
     const query = search.trim();
@@ -307,6 +320,7 @@ export default function ItemSalesDashboard({
         {
           storeIds: storesKey.split(",").map(Number),
           search: query,
+          source: biSource,
           codeSystem: dunn ? "xformity" : undefined,
         },
         controller.signal,
@@ -335,6 +349,7 @@ export default function ItemSalesDashboard({
     canSelectItems,
     dunn,
     search,
+    biSource,
     storesKey,
     rememberCatalog,
     searchItemSalesCatalog,
@@ -354,7 +369,12 @@ export default function ItemSalesDashboard({
       : ids;
     if (!codes.length) return;
     void searchItemSalesCatalog(
-      { storeIds, ids: codes, codeSystem: dunn ? "xformity" : undefined },
+      {
+        storeIds,
+        ids: codes,
+        codeSystem: dunn ? "xformity" : undefined,
+        source: biSource,
+      },
       controller.signal,
     )
       .then((response) => {
@@ -368,6 +388,7 @@ export default function ItemSalesDashboard({
     canSelectItems,
     dunn,
     itemIdsKey,
+    biSource,
     storesKey,
     rememberCatalog,
     searchItemSalesCatalog,
@@ -404,6 +425,54 @@ export default function ItemSalesDashboard({
   const changed = () => {
     setExportResult(null);
     setError(null);
+  };
+  const switchSource = async (next: ItemSalesSource) => {
+    if (busy || next === source) return;
+    setSwitchingSource(true);
+    setError(null);
+    setMenu(null);
+    try {
+      if (next === "xformity") {
+        const response = await fetchItemSalesBootstrap(next);
+        setBiAvailability(response);
+      } else if (
+        canSelectItems &&
+        items.length &&
+        (!group || !sameItems(items, group.items))
+      ) {
+        // A BI product may use a different display name or have no Plum mapping.
+        const { items: matches } = await searchItemSalesCatalog({
+          storeIds: selectedStores.length
+            ? selectedStores
+            : stores.map((store) => store.id),
+          ids: items.map((item) => displayItemId(item.itemId, true)),
+          codeSystem: "xformity",
+        });
+        const byId = new Map(matches.map((item) => [item.itemId, item]));
+        setItems(
+          items.map((item) => {
+            const match = byId.get(item.itemId);
+            return match && match.mappingStatus !== "unmapped"
+              ? {
+                  itemId: item.itemId,
+                  itemName: match.itemName,
+                  buttonNames: match.buttonNames,
+                }
+              : { ...item, buttonNames: [] };
+          }),
+        );
+      }
+      setSource(next);
+      setResults([]);
+      setCatalogMetadata({});
+      setPasteChoices([]);
+      setExportResult(null);
+      setNotice(null);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setSwitchingSource(false);
+    }
   };
   const toggleMenu = (kind: typeof menu, trigger: HTMLButtonElement) => {
     menuTrigger.current = trigger;
@@ -505,6 +574,7 @@ export default function ItemSalesDashboard({
       const response = await searchItemSalesCatalog({
         storeIds: selectedStores,
         ids: newIds,
+        source: biSource,
         codeSystem: dunn ? "xformity" : undefined,
       });
       rememberCatalog(response.items);
@@ -514,7 +584,17 @@ export default function ItemSalesDashboard({
       if (dunn) {
         const resolved = resolvePastedCodes(newIds, response.items);
         additions.push(...resolved.additions);
-        unavailable = resolved.unavailable;
+        if (bi) {
+          additions.push(
+            ...resolved.unavailable.map((code) => ({
+              itemId: `xf:${code}`,
+              itemName: `Item ${code}`,
+              buttonNames: [],
+            })),
+          );
+        } else {
+          unavailable = resolved.unavailable;
+        }
       } else {
         for (const id of newIds) {
           const matches = response.items.filter((entry) => entry.itemId === id);
@@ -556,7 +636,9 @@ export default function ItemSalesDashboard({
             ? "Some IDs have several names. Choose the matching items below."
             : "",
           pending
-            ? `${plural(pending, "ID")} not seen yet; their values will stay blank until a sales item is selected.`
+            ? bi
+              ? `${plural(pending, "code")} added for future BI reports.`
+              : `${plural(pending, "ID")} not seen yet; their values will stay blank until a sales item is selected.`
             : "",
           duplicateCount
             ? `Skipped ${plural(duplicateCount, "duplicate")}.`
@@ -641,6 +723,7 @@ export default function ItemSalesDashboard({
             ...(existing ? { version: existing.version } : {}),
           },
           existing?.id,
+          biSource,
         );
         setGroups((current) =>
           [...current.filter((entry) => entry.id !== saved.id), saved].sort(
@@ -739,10 +822,12 @@ export default function ItemSalesDashboard({
         startDate: dates.start,
         endDate: dates.end,
         storeIds: selectedStores,
+        source: biSource,
         ...selection,
       });
       setExportResult(result);
-      if (result.availableThrough) setAvailableThrough(result.availableThrough);
+      if (!bi && result.availableThrough)
+        setPlumThrough(result.availableThrough);
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -770,7 +855,7 @@ export default function ItemSalesDashboard({
                 {unmapped
                   ? "No sales mapping"
                   : item.lastSeen
-                    ? `${mappedCode ? "Source last seen" : "Last sold"} ${displayDate(item.lastSeen)}`
+                    ? `${mappedCode && !bi ? "Source last seen" : "Last sold"} ${displayDate(item.lastSeen)}`
                     : mappedCode
                       ? "Source has not been observed in selected stores"
                       : "Not seen in sales yet"}
@@ -806,34 +891,58 @@ export default function ItemSalesDashboard({
             </div>
             <p>Export daily item quantities and sales by store.</p>
           </div>
-          <label className={styles.brandPicker}>
-            <span className={styles.label}>Brand</span>
-            <select
-              className={`${styles.input} ${styles.brandSelect}`}
-              value={brand}
-              disabled={busy || availableBrands.length < 2}
-              onChange={(event) => {
-                const nextBrand = availableBrands.find(
-                  (value) => value === event.target.value,
-                );
-                if (!nextBrand || nextBrand === brand) return;
-                if (
-                  dirty &&
-                  !window.confirm(
-                    `Switch to ${ITEM_SALES_BRANDS[nextBrand].label} and discard your unsaved changes?`,
+          <div className={styles.headerControls}>
+            <label className={styles.brandPicker}>
+              <span className={styles.label}>Brand</span>
+              <select
+                className={`${styles.input} ${styles.brandSelect}`}
+                value={brand}
+                disabled={busy || availableBrands.length < 2}
+                onChange={(event) => {
+                  const nextBrand = availableBrands.find(
+                    (value) => value === event.target.value,
+                  );
+                  if (!nextBrand || nextBrand === brand) return;
+                  if (
+                    dirty &&
+                    !window.confirm(
+                      `Switch to ${ITEM_SALES_BRANDS[nextBrand].label} and discard your unsaved changes?`,
+                    )
                   )
-                )
-                  return;
-                onBrandChange(nextBrand);
-              }}
-            >
-              {availableBrands.map((value) => (
-                <option key={value} value={value}>
-                  {ITEM_SALES_BRANDS[value].label}
-                </option>
-              ))}
-            </select>
-          </label>
+                    return;
+                  onBrandChange(nextBrand);
+                }}
+              >
+                {availableBrands.map((value) => (
+                  <option key={value} value={value}>
+                    {ITEM_SALES_BRANDS[value].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {dunn && (
+              <fieldset
+                className={styles.sourcePicker}
+                disabled={busy || Boolean(loadError)}
+              >
+                <legend className={styles.label}>Sales source</legend>
+                <div className={styles.sourceOptions}>
+                  {(["plum", "xformity"] as const).map((value) => (
+                    <label key={value}>
+                      <input
+                        type="radio"
+                        name="item-sales-source"
+                        value={value}
+                        checked={source === value}
+                        onChange={() => void switchSource(value)}
+                      />
+                      <span>{value === "plum" ? "Plum" : "BI Tool"}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+          </div>
         </header>
         {loadError ? (
           <div className={`${styles.alert} ${styles.danger}`} role="alert">
@@ -1249,9 +1358,11 @@ export default function ItemSalesDashboard({
                       onChange={(event) => setPasteText(event.target.value)}
                     />
                     <span className={styles.caption}>
-                      {dunn
-                        ? "Only codes with a mapping can be added."
-                        : "Duplicates are skipped. IDs with several names need a selection."}
+                      {bi
+                        ? "Codes can be saved before their first BI sale."
+                        : dunn
+                          ? "Only codes with a mapping can be added."
+                          : "Duplicates are skipped. IDs with several names need a selection."}
                     </span>
                     <div className={styles.toolbar}>
                       <button
@@ -1358,7 +1469,7 @@ export default function ItemSalesDashboard({
                             <th>Name</th>
                             {canSelectItems && (
                               <th className={styles.lastSold}>
-                                {dunn ? "Source last seen" : "Last sold"}
+                                {dunn && !bi ? "Source last seen" : "Last sold"}
                               </th>
                             )}
                             {canSelectItems && (
@@ -1370,7 +1481,8 @@ export default function ItemSalesDashboard({
                         </thead>
                         <tbody>
                           {items.map((item) => {
-                            const metadata = catalogMetadata[itemKey(item)];
+                            const metadata =
+                              catalogMetadata[bi ? item.itemId : itemKey(item)];
                             const sameNameIds = items
                               .filter(
                                 (entry) =>
@@ -1398,8 +1510,12 @@ export default function ItemSalesDashboard({
                                 </td>
                                 <td>
                                   <div className={styles.itemName}>
-                                    <strong>{item.itemName}</strong>
-                                    {!item.buttonNames.length && (
+                                    <strong>
+                                      {bi
+                                        ? (metadata?.itemName ?? item.itemName)
+                                        : item.itemName}
+                                    </strong>
+                                    {!bi && !item.buttonNames.length && (
                                       <span className={styles.blueNote}>
                                         {resolvedOptions.length
                                           ? "Now found in sales. Choose a match to include its values."
@@ -1529,11 +1645,31 @@ export default function ItemSalesDashboard({
                     </dd>
                   </div>
                   <div>
-                    <dt>Latest store data</dt>
+                    <dt>{bi ? "Latest BI report" : "Latest store data"}</dt>
                     <dd>{displayDate(availableThrough)}</dd>
                   </div>
+                  {bi && biAvailability?.updatedAt && (
+                    <div>
+                      <dt>BI updated at</dt>
+                      <dd>{timestamp(biAvailability.updatedAt)}</dd>
+                    </div>
+                  )}
                 </dl>
                 <div className={styles.stack} aria-live="polite">
+                  {bi && !availableThrough && (
+                    <div className={`${styles.box} ${styles.warning}`}>
+                      No BI reports have been synced for your stores.
+                    </div>
+                  )}
+                  {bi &&
+                    biAvailability?.availableFrom &&
+                    dates.start < biAvailability.availableFrom && (
+                      <div className={`${styles.box} ${styles.warning}`}>
+                        BI reports are available from{" "}
+                        {displayDate(biAvailability.availableFrom)}. Earlier
+                        dates are marked as missing in the CSV.
+                      </div>
+                    )}
                   {dayCount &&
                   availableThrough &&
                   dates.end > availableThrough ? (
@@ -1543,7 +1679,7 @@ export default function ItemSalesDashboard({
                       marked in the CSV.
                     </div>
                   ) : null}
-                  {pendingItems > 0 && (
+                  {!bi && pendingItems > 0 && (
                     <div className={`${styles.box} ${styles.info}`}>
                       {plural(pendingItems, "item")}{" "}
                       {pendingItems === 1 ? "has" : "have"} no selected sales
@@ -1581,9 +1717,11 @@ export default function ItemSalesDashboard({
                 </div>
                 <footer className={styles.summaryFoot}>
                   <p>
-                    {brand === "rusty_taco"
-                      ? "One row per date, store, item, and sales context. An item sold through multiple combos has separate rows. Coverage is checked during export. Missing or unverified values stay blank; they are never treated as zero."
-                      : "One row per date, store, and item. Totals include confirmed amounts. The review columns count receipts with an uncertain quantity or net sales amount. Rows with missing store data or an unverified item stay blank."}
+                    {bi
+                      ? "One row per date, store, and xFormity code. A synced report shows zero for a code with no sales. Missing store reports leave quantity and sales blank."
+                      : brand === "rusty_taco"
+                        ? "One row per date, store, item, and sales context. An item sold through multiple combos has separate rows. Coverage is checked during export. Missing or unverified values stay blank; they are never treated as zero."
+                        : "One row per date, store, and item. Totals include confirmed amounts. The review columns count receipts with an uncertain quantity or net sales amount. Rows with missing store data or an unverified item stay blank."}
                   </p>
                   {brand === "rusty_taco" && (
                     <>

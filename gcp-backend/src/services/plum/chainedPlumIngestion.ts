@@ -2,6 +2,10 @@ import {
   createPlumIngestionRun,
   getPlumIngestionConfig,
 } from "../../repositories/plumIngestion.repo";
+import {
+  refreshDunnBiForSlot,
+  type BiRefreshSlot,
+} from "../dunn/itemSales/biRefresh";
 import { sendPlumFailureAlert } from "../rusty/rustyOpsAlert.service";
 import { formatPlumError } from "./rustyPlumProxy.service";
 import { executeDunnPlumIngestion } from "../dunn/dunnPlumIngestionExecutor.service";
@@ -17,6 +21,7 @@ export type ChainedPlumBrandKey = keyof typeof chainedPlumBrands;
 export const chainedPlumBrandKeys = ["dunn_brothers", "mooyah"] as const;
 
 type ChainedRunInput = {
+  biSlot?: BiRefreshSlot;
   triggerType: "scheduled" | "dry_run";
   targetDate: string;
   lookbackDays: number;
@@ -28,6 +33,19 @@ export async function runChainedIngestions(
 ): Promise<void> {
   for (const brandKey of chainedPlumBrandKeys) {
     await runChainedIngestion(brandKey, input);
+  }
+  // BI snapshots are independent of the normal brand sales/labor writes.
+  // Use the shared host only after those scheduled scrapes have finished.
+  if (input.biSlot) {
+    try {
+      await refreshDunnBiForSlot(input.biSlot);
+    } catch (error) {
+      console.error(
+        "[dunn-bi-refresh] refresh failed",
+        input.biSlot.at,
+        formatPlumError(error),
+      );
+    }
   }
 }
 
