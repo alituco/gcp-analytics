@@ -151,7 +151,7 @@ function reviewCount(value: string | null | undefined): number {
   return count;
 }
 
-function confirmedItemTotals(total: AthenaQueryRow | undefined) {
+export function confirmedItemTotals(total: AthenaQueryRow | undefined) {
   const hasReviewCounts =
     total &&
     ("quantity_review_checks" in total || "net_review_checks" in total);
@@ -189,6 +189,26 @@ function confirmedItemTotals(total: AthenaQueryRow | undefined) {
     netReviewChecks,
     dataStatus,
   };
+}
+
+export function storeDayItemStatus(
+  day: ItemSalesDayCoverage | undefined,
+  coverage: AthenaQueryRow | undefined,
+): ItemSalesExportRow["dataStatus"] {
+  if (!day) return "missing_store_data";
+  if (!coverage)
+    return day.transactions === 0 && day.netSales === 0
+      ? "available"
+      : "incomplete_item_data";
+  if (finite(coverage.source_conflict, "source conflict") > 0)
+    return "source_conflict";
+  // Both counts include open checks. Every latest check needs a receipt/item
+  // payload and the source must cover the daily sales transaction count.
+  const checks = finite(coverage.check_count, "check count");
+  return finite(coverage.item_check_count, "item check count") < checks ||
+    checks < day.transactions
+    ? "incomplete_item_data"
+    : "available";
 }
 
 /** Coverage is conservative: independent store totals, all selected latest checks with items,
@@ -252,24 +272,8 @@ export function assembleItemSalesRows(
       const key = `${storeId}|${date}`,
         d = days.get(key),
         c = coverage.get(key);
-      let dayStatus: ItemSalesExportRow["dataStatus"] = "available";
-      if (date > throughDate) dayStatus = "not_yet_available";
-      else if (!d) dayStatus = "missing_store_data";
-      else if (c && finite(c.source_conflict, "source conflict") > 0)
-        dayStatus = "source_conflict";
-      else if (!c) {
-        if (d.transactions !== 0 || d.netSales !== 0)
-          dayStatus = "incomplete_item_data";
-      } else if (
-        // Both counts cover all latest receipts, including open checks. A
-        // missing receipt/item payload still makes the day incomplete; status
-        // alone must not manufacture a gap against DSR transactions.
-        finite(c.item_check_count, "item check count") <
-          finite(c.check_count, "check count") ||
-        finite(c.check_count, "check count") < d.transactions
-      ) {
-        dayStatus = "incomplete_item_data";
-      }
+      const dayStatus =
+        date > throughDate ? "not_yet_available" : storeDayItemStatus(d, c);
       validated.items.forEach((item, index) => {
         let dataStatus: ItemSalesExportRow["dataStatus"] = dayStatus;
         if (dataStatus === "available" && !item.buttonNames.length)

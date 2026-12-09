@@ -12,6 +12,7 @@ import {
   failMappingRun,
   finishMappingRun,
   listMappingRuns,
+  getReviewObservation,
   MappingReviewError,
   startMappingRun,
 } from "./mappingIngestion";
@@ -157,7 +158,7 @@ test(
       await db.query(`CREATE SCHEMA serving;
       CREATE TABLE public.plum_ingestion_runs(id bigint PRIMARY KEY,brand_key text,target_busi_date date,status text);
       INSERT INTO public.plum_ingestion_runs
-      SELECT n,'dunn_brothers',date '2026-12-01'+n,'succeeded' FROM generate_series(1,7)n`);
+      SELECT n,'dunn_brothers',date '2026-12-01'+n,'succeeded' FROM generate_series(1,9)n`);
       await db.query(
         readFileSync(
           path.resolve(
@@ -167,6 +168,40 @@ test(
           "utf8",
         ),
       );
+      await db.query(`INSERT INTO serving.dunn_xformity_item_mappings
+        (code,name,plum_item_id,plum_button_name,approved_by) VALUES
+        ('777001','Previous biscuit','2318','PreviousBiscuit','legacy-reviewer')`);
+      await db.query(
+        readFileSync(
+          path.resolve(
+            __dirname,
+            "../../../migrations/0085_dunn_item_mapping_pairs.sql",
+          ),
+          "utf8",
+        ),
+      );
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT code,name,plum_item_id,plum_button_name,approved_by FROM serving.dunn_xformity_item_mappings JOIN serving.dunn_xformity_item_mapping_pairs USING(code)",
+          )
+        ).rows,
+        [
+          {
+            code: "777001",
+            name: "Previous biscuit",
+            plum_item_id: "2318",
+            plum_button_name: "PreviousBiscuit",
+            approved_by: "legacy-reviewer",
+          },
+        ],
+      );
+      await db.query(`CREATE TABLE serving.item_catalog (brand_key text,pos_item_id text,exact_name text,observed_days int);
+        INSERT INTO serving.item_catalog VALUES
+        ('dunn_brothers','99881','Alpine Slice Small',1),
+        ('dunn_brothers','99881','Alpine Slice Two',2),
+        ('other','99882','AlpineSlice',2),
+        ('dunn_brothers','99883','AlpineSlice',0)`);
       let seen: Candidate[] = [];
       const dates: string[] = [];
       const getReceipts = {
@@ -212,28 +247,71 @@ test(
       );
       const older = (await listMappingRuns(1, [2])).find((r) => r.runId === 3);
       assert.equal(older?.reviewCount, 2);
+      const suggested = { itemId: "99880", buttonName: "AlpineSlice" };
+      const searched = { itemId: "99881", buttonName: "Alpine Slice Small" };
+      for (const candidate of [
+        { itemId: "99881", buttonName: "Wrong label" },
+        { itemId: "99882", buttonName: "AlpineSlice" },
+        { itemId: "99883", buttonName: "AlpineSlice" },
+      ]) {
+        await assert.rejects(
+          approveMapping(3, manualCode, [suggested, candidate], "u1"),
+          MappingReviewError,
+        );
+      }
+      // The losing invalid choice must not publish even the valid first item.
+      assert.equal(
+        (
+          await db.query(
+            "SELECT 1 FROM serving.dunn_xformity_item_mappings WHERE code=$1",
+            [manualCode],
+          )
+        ).rowCount,
+        0,
+      );
+      await Promise.all([
+        approveMapping(3, manualCode, [suggested, searched], "u1"),
+        approveMapping(3, manualCode, [searched, suggested, searched], "u1"),
+      ]);
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT plum_item_id AS id, plum_button_name AS name FROM serving.dunn_xformity_item_mapping_pairs WHERE code=$1 ORDER BY 1",
+            [manualCode],
+          )
+        ).rows,
+        [
+          { id: suggested.itemId, name: suggested.buttonName },
+          { id: searched.itemId, name: searched.buttonName },
+        ],
+      );
       await assert.rejects(
-        approveMapping(3, manualCode, "99881", "AlpineSlice", "u1"),
+        approveMapping(3, manualCode, [suggested], "u2"),
         MappingReviewError,
       );
-      const review = () =>
-        approveMapping(3, manualCode, "99880", "AlpineSlice", "u1");
-      await Promise.all([review(), review()]);
       await assert.rejects(
-        approveMapping(3, "99982", "99880", "AlpineSlice", "u2"),
+        approveMapping(3, "99982", [suggested], "u2"),
         MappingReviewError,
       );
       assert.deepEqual(
         (await listMappingRuns(1, [3]))[0].items.map((i) => i.status),
         ["mapped", "waiting"],
       );
+      // Waiting has no unclaimed suggestions and can still use catalogue search.
+      await approveMapping(
+        3,
+        "99982",
+        [{ itemId: "99881", buttonName: "Alpine Slice Two" }],
+        "u2",
+      );
+      assert.equal((await listMappingRuns(1, [3]))[0].mappedCount, 2);
       assert.equal(
         (
           await db.query(
-            "SELECT count(*) n FROM serving.dunn_xformity_item_mappings",
+            "SELECT count(*) AS n FROM serving.dunn_xformity_item_mappings",
           )
         ).rows[0].n,
-        "2",
+        "4",
       );
       await db.query(
         "UPDATE public.plum_ingestion_runs SET status='running' WHERE id=4",
@@ -288,6 +366,30 @@ test(
       assert.equal(recovered.find((r) => r.runId === 5)?.status, "complete");
       assert.equal(recovered.find((r) => r.runId === 5)?.mappedCount, 0);
       assert.equal(recovered.find((r) => r.runId === 7)?.mappedCount, 1);
+      const cake = product("99993", "Festival Cake");
+      seen = [{ itemId: "9211", buttonName: "FestivalCake" }];
+      for (const [id, date] of [
+        [8, "2026-12-09"],
+        [9, "2026-12-10"],
+      ] as const) {
+        const claim = await startMappingRun(id);
+        assert.ok(claim);
+        await finishMappingRun(id, date, [cake], claim, getReceipts);
+      }
+      assert.equal(await getReviewObservation(8, cake.code), null);
+      await assert.rejects(
+        approveMapping(8, cake.code, seen, "u1"),
+        MappingReviewError,
+      );
+      assert.deepEqual(await getReviewObservation(9, cake.code), {
+        name: cake.name,
+        businessDate: "2026-12-10",
+        quantity: 1,
+        netSalesCents: 240,
+        candidates: seen,
+      });
+      await approveMapping(9, cake.code, seen, "u1");
+      assert.equal(await getReviewObservation(9, cake.code), null);
     } finally {
       await db.end();
       if (started) ctl("-m", "immediate", "-w", "stop");

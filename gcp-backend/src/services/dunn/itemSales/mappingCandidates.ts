@@ -30,20 +30,26 @@ const nameKey = (value: string) =>
     .replace(/^tns[\s-]+/, "")
     .replace(/[^a-z0-9]/g, "");
 
-export function selectorOwners(
-  rules: XformityRule[],
-  published: PublishedPair[],
-) {
+export function ruleSelectors(rules: XformityRule[]) {
   const wholeIds = new Set<string>();
-  const exactPairs = new Set<string>();
+  const pairs: Candidate[] = [];
   for (const rule of rules) {
     if (rule.allId) wholeIds.add(rule.allId);
     for (const id of rule.defaults) wholeIds.add(id);
     for (const [itemId, buttonName] of rule.pairs)
-      exactPairs.add(pairKey({ itemId, buttonName }));
+      pairs.push({ itemId, buttonName });
     for (const b of rule.portionButtons)
-      exactPairs.add(pairKey({ itemId: b.id, buttonName: b.name }));
+      pairs.push({ itemId: b.id, buttonName: b.name });
   }
+  return { wholeIds, pairs };
+}
+
+export function selectorOwners(
+  rules: XformityRule[],
+  published: PublishedPair[],
+) {
+  const { wholeIds, pairs } = ruleSelectors(rules);
+  const exactPairs = new Set(pairs.map(pairKey));
   for (const p of published)
     exactPairs.add(
       pairKey({ itemId: p.plum_item_id, buttonName: p.plum_button_name }),

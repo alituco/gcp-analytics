@@ -142,6 +142,18 @@ export type PlumIngestionSalesAnomaly = {
 
 export type DunnMappingCandidate = { itemId: string; buttonName: string };
 
+export type DunnReviewCandidate = DunnMappingCandidate & {
+  quantity: number | null;
+  netSalesCents: number | null;
+};
+export type DunnMappingReview = {
+  businessDate: string;
+  quantity: number;
+  netSalesCents: number;
+  candidates: DunnReviewCandidate[];
+  hasMore: boolean;
+};
+
 export type DunnItemMappingRun = {
   runId: number;
   businessDate: string;

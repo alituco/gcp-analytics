@@ -93,14 +93,15 @@ function source(
     startDate: string;
     endDate: string;
     sourceThroughDate: string;
-    storeIds: number[];
+    storeIds: number[] | "all";
   },
   receiptScope: "closed" | "all" = "closed",
 ): string {
   assertDate(input.startDate, "startDate");
   assertDate(input.endDate, "endDate");
   assertDate(input.sourceThroughDate, "sourceThroughDate");
-  const stores = validateStores(input.storeIds).join(",");
+  const stores =
+    input.storeIds === "all" ? null : validateStores(input.storeIds).join(",");
   const statusFilter =
     receiptScope === "closed"
       ? " AND LOWER(TRIM(c.check_status)) = 'closed'"
@@ -110,7 +111,7 @@ function source(
 ${includeBill ? "scoped_receipts" : "scoped_checks"} AS (
  SELECT c.*, ${storeId("c")} AS store_id_num
  FROM latest_source_checks c
- WHERE (${storeId("c")}) IN (${stores})${statusFilter}
+ WHERE ${stores ? `(${storeId("c")}) IN (${stores})` : "true"}${statusFilter}
 ),${includeBill ? `\n${billScopeCtes},` : ""}
 scoped_items AS (
  SELECT i.*, c.store_id_num${
@@ -123,7 +124,7 @@ scoped_items AS (
  ON i.site_id=c.site_id AND i.busi_date=c.busi_date AND i.check_num=c.check_num
  AND COALESCE(i.order_num,'__NULL__')=COALESCE(c.order_num,'__NULL__')
  AND i.source_key=c.check_source_key
- WHERE (${storeId("i")}) IN (${stores})
+ ${stores ? `WHERE (${storeId("i")}) IN (${stores})` : ""}
 )`;
 }
 
@@ -235,17 +236,46 @@ function shotPortionCtes(
 /** Select latest whole checks first, deduplicate physical lines, then aggregate selections.
  * Check-level adjustments are detected, not arbitrarily assigned to products.
  */
+type ExportSqlInput = {
+  startDate: string;
+  endDate: string;
+  sourceThroughDate: string;
+  storeIds: number[];
+  items: ItemSelection[];
+};
+
 export function buildItemSalesExportSql(
-  input: {
-    startDate: string;
-    endDate: string;
-    sourceThroughDate: string;
-    storeIds: number[];
-    items: ItemSelection[];
-  },
+  input: ExportSqlInput,
   rules?: XformityRegistry,
 ): string {
-  const items = validateItems(input.items, rules);
+  return buildItemTotalsSql(input, rules, false);
+}
+
+// Aggregate all exact receipt identities in one chain-wide scan. The review
+// uses the same check selection, voids, bill membership and discounts as export.
+export function buildMappingDayEvidenceSql(
+  date: string,
+  through: string,
+): string {
+  return buildItemTotalsSql(
+    {
+      startDate: date,
+      endDate: date,
+      sourceThroughDate: through,
+      storeIds: [],
+      items: [],
+    },
+    undefined,
+    true,
+  );
+}
+
+function buildItemTotalsSql(
+  input: ExportSqlInput,
+  rules: XformityRegistry | undefined,
+  reviewDay: boolean,
+): string {
+  const items = reviewDay ? [] : validateItems(input.items, rules);
   const pairs = items.flatMap((item, index) =>
     item.buttonNames.map(
       (name) => `(${index},${text(item.itemId)},${text(name)})`,
@@ -331,8 +361,8 @@ export function buildItemSalesExportSql(
   // A zero-total receipt is not necessarily voided: free items and discounts
   // remain valid. The full-void rule below requires matching evidence from
   // every retained line, including products outside the user's selection.
-  return boundedSql(`WITH ${source(input, "all")},
- ${selection},
+  return boundedSql(`WITH ${source(reviewDay ? { ...input, storeIds: "all" } : input, "all")},
+ ${reviewDay ? "" : selection + ","}
  check_documents AS (
  SELECT c.store_id_num,c.busi_date,c.check_num,COALESCE(c.order_num,'__NULL__') AS order_key,
  MIN(c.bill_scope_known) AS bill_scope_known,
@@ -374,7 +404,7 @@ export function buildItemSalesExportSql(
  WHERE d.restaurant='dunn_brothers'
  AND d.dt BETWEEN ${text(input.startDate)} AND ${text(input.sourceThroughDate)}
  AND d.busi_date BETWEEN DATE ${text(input.startDate)} AND DATE ${text(input.endDate)}
- AND (${storeId("d")}) IN (${validateStores(input.storeIds).join(",")})
+ ${reviewDay ? "" : `AND (${storeId("d")}) IN (${validateStores(input.storeIds).join(",")})`}
  GROUP BY 1,2,3,4
  ),
  normalized AS (
@@ -546,7 +576,8 @@ export function buildItemSalesExportSql(
  FROM item_void_amounts a WINDOW ck AS (PARTITION BY store_id_num,busi_date,check_key,order_key)
  ),
  selected_check_totals AS (
- SELECT l.store_id_num,l.busi_date,l.check_key,l.order_key,l.item_id,s.selection_index,
+ SELECT l.store_id_num,l.busi_date,l.check_key,l.order_key,l.item_id,
+ ${reviewDay ? "CAST(ROW(l.item_id,l.item_name) AS ROW(pos_id varchar,button_name varchar))" : "s.selection_index"} AS selection_index,
  ${isMapped ? "s.implicit" : includeCroissantDefaults ? "bread.is_default" : "false"} AS is_default_croissant,
  ${isMapped ? "s.component,s.weight," : "1 AS weight,"}
  ${parentIds.length ? "MAX(IF(s.parent_ids IS NOT NULL,1,0)) AS scoped_parent," : ""}
@@ -556,7 +587,7 @@ export function buildItemSalesExportSql(
  SUM(IF(l.net_sales_cents<l.gross_sales_cents,l.quantity,0)) AS discounted_quantity,
  SUM(IF(l.net_sales_cents<l.gross_sales_cents,l.net_sales_cents,0)) AS discounted_net,
  SUM(l.quantity) AS quantity,SUM(l.net_sales_cents) AS net_sales_cents,SUM(l.gross_sales_cents) AS gross_sales_cents
- FROM ${isMapped ? mappedSource : rawSelectionSource}
+ FROM ${reviewDay ? "checked_lines l" : isMapped ? mappedSource : rawSelectionSource}
  GROUP BY 1,2,3,4,5,6,7${isMapped ? ",8,9" : ""}
  ),
  selected_bill_voids AS (
@@ -649,7 +680,7 @@ export function buildItemSalesExportSql(
  COUNT(DISTINCT IF(net_review,ROW(check_key,order_key),NULL)) AS net_review_checks
  FROM adjusted_check_totals GROUP BY 1,2,3
  )${shots.length ? ", " + shotPortionCtes(input, shots) : ""}
- SELECT 'coverage' AS row_type,CAST(c.store_id_num AS varchar) AS store_id,CAST(c.busi_date AS varchar) AS business_date,
+ SELECT 'coverage' AS row_type,${reviewDay ? "CAST(NULL AS varchar) AS pos_id,CAST(NULL AS varchar) AS button_name," : ""}CAST(c.store_id_num AS varchar) AS store_id,CAST(c.busi_date AS varchar) AS business_date,
  CAST(NULL AS varchar) AS selection_index,CAST(NULL AS varchar) AS quantity,CAST(NULL AS varchar) AS net_sales_cents,
  CAST(c.check_count AS varchar) AS check_count,CAST(c.checks_accounted_for AS varchar) AS item_check_count,
  CAST(GREATEST(c.check_conflict,COALESCE(i.line_conflict,0),CASE WHEN COALESCE(u.unkeyed_count,0)>0 THEN 1 ELSE 0 END) AS varchar) AS source_conflict,
@@ -657,7 +688,7 @@ export function buildItemSalesExportSql(
  FROM source_checks c LEFT JOIN item_checks i ON i.store_id_num=c.store_id_num AND i.busi_date=c.busi_date
  LEFT JOIN unkeyed_lines u ON u.store_id_num=c.store_id_num AND u.busi_date=c.busi_date
  UNION ALL
- SELECT 'item',CAST(store_id_num AS varchar),CAST(busi_date AS varchar),CAST(selection_index AS varchar),CAST(quantity AS varchar),CAST(net_sales_cents AS varchar),
+ SELECT 'item',${reviewDay ? "selection_index.pos_id,selection_index.button_name," : ""}CAST(store_id_num AS varchar),CAST(busi_date AS varchar),${reviewDay ? "CAST(NULL AS varchar)" : "CAST(selection_index AS varchar)"},CAST(quantity AS varchar),CAST(net_sales_cents AS varchar),
  CAST(NULL AS varchar),CAST(NULL AS varchar),CAST(NULL AS varchar),CAST(adjustment_unresolved AS varchar),
  CAST(quantity_review_checks AS varchar),CAST(net_review_checks AS varchar)${shots.length ? ",CAST(portion_unresolved AS varchar) FROM displayed_totals" : " FROM totals"}`);
 }

@@ -468,6 +468,7 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/rusty/plum/runs",
     "/rusty/plum/ingestion-settings",
     "/rusty/plum/ingestion-runs",
+    "/dunn/plum/item-mappings/:id/review",
     "/rusty/plum/source-routing",
     "/rusty/franchisee-invoices/admin",
     "/rusty/franchisee-invoices/admin/settings",

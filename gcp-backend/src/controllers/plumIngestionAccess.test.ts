@@ -9,6 +9,7 @@ import {
   getPlumIngestionSettings,
   runPlumManualIngestion,
   reviewDunnItemMapping,
+  getDunnItemMappingReview,
 } from "./rusty.controller";
 
 function request(brand: string, capability: string): Request {
@@ -114,6 +115,8 @@ test("only a Dunn ingestion admin may review a mapping, and a choice is required
     req.params = { id: "23" };
     const out = response();
     await reviewDunnItemMapping(req, out.res);
+    assert.equal(out.status(), expected);
+    await getDunnItemMappingReview(req, out.res);
     assert.equal(out.status(), expected);
   }
   assert.equal(db.mock.callCount(), 0);

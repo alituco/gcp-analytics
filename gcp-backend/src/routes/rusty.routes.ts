@@ -39,6 +39,7 @@ import {
   getPlumIngestionSettings,
   putPlumIngestionSettings,
   getPlumIngestionRuns,
+  getDunnItemMappingReview,
   reviewDunnItemMapping,
   getRustyPosSourceRouting,
   resolvePlumIngestionSalesAnomaly,
@@ -174,6 +175,11 @@ rustyRoutes.get(
   "/rusty/plum/ingestion-runs",
   requireAuth,
   getPlumIngestionRuns,
+);
+rustyRoutes.get(
+  "/dunn/plum/item-mappings/:id/review",
+  requireAuth,
+  getDunnItemMappingReview,
 );
 rustyRoutes.post(
   "/dunn/plum/item-mappings/:id/review",

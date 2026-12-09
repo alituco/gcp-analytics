@@ -3,6 +3,7 @@ import { withBase } from "@/src/lib/api/client";
 
 import type {
   DunnMappingCandidate,
+  DunnMappingReview,
   PlumIngestionRunsResponse,
   PlumIngestionBrandKey,
   PlumIngestionSalesAnomaly,
@@ -150,10 +151,31 @@ export async function resolvePlumIngestionSalesAnomaly(
   return (await res.json()) as PlumIngestionSalesAnomaly;
 }
 
+export async function getDunnItemMappingReview(
+  runId: number,
+  code: string,
+  query: string,
+  signal: AbortSignal,
+): Promise<DunnMappingReview> {
+  const params = new URLSearchParams({ code, q: query });
+  const res = await accessFetch(
+    withBase(`/api/dunn/plum/item-mappings/${runId}/review?${params}`),
+    {
+      credentials: "include",
+      signal,
+    },
+  );
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || "Could not load Plum items.");
+  }
+  return res.json();
+}
+
 export async function reviewDunnItemMapping(
   runId: number,
   code: string,
-  candidate: DunnMappingCandidate,
+  candidates: DunnMappingCandidate[],
 ) {
   const res = await accessFetch(
     withBase(`/api/dunn/plum/item-mappings/${runId}/review`),
@@ -161,7 +183,13 @@ export async function reviewDunnItemMapping(
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, ...candidate }),
+      body: JSON.stringify({
+        code,
+        candidates: candidates.map(({ itemId, buttonName }) => ({
+          itemId,
+          buttonName,
+        })),
+      }),
     },
   );
   if (!res.ok) {

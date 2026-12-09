@@ -24,19 +24,27 @@ export async function loadXformityRegistry(
   if (unknown && !unknown.length) return bundledXformityRules;
   const { rows } = await pool.query<PublishedMapping>(
     `SELECT code, name, plum_item_id, plum_button_name FROM serving.dunn_xformity_item_mappings
-     ${unknown ? "WHERE code = ANY($1::text[])" : ""}`,
+     JOIN serving.dunn_xformity_item_mapping_pairs USING (code)
+     ${unknown ? "WHERE code = ANY($1::text[])" : ""}
+     ORDER BY code, plum_item_id, plum_button_name`,
     unknown ? [unknown] : [],
   );
   if (!rows.length) return bundledXformityRules;
   const rules = new Map(bundledXformityRules);
   for (const row of rows) {
-    if (rules.has(row.code)) continue;
+    if (bundledXformityRules.has(row.code)) continue;
+    const pair: [string, string] = [row.plum_item_id, row.plum_button_name];
+    const rule = rules.get(row.code);
+    if (rule) {
+      rule.pairs.push(pair);
+      continue;
+    }
     rules.set(row.code, {
       code: row.code,
       name: row.name,
       mode: "explicit",
       evidence: "Published Plum item mapping",
-      pairs: [[row.plum_item_id, row.plum_button_name]],
+      pairs: [pair],
       defaults: [],
       parentIds: [],
       portions: [],

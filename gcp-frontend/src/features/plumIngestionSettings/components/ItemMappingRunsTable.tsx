@@ -1,20 +1,8 @@
 import { useState } from "react";
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  Form,
-  Modal,
-  Table,
-} from "react-bootstrap";
+import { Badge, Button, Card, Table } from "react-bootstrap";
 
-import { reviewDunnItemMapping } from "../api/plumIngestionSettingsApi";
-import type {
-  DunnItemMappingRun,
-  DunnMappingCandidate,
-  PlumIngestionRun,
-} from "../api/types";
+import ItemMappingReviewDialog from "./ItemMappingReviewDialog";
+import type { DunnItemMappingRun, PlumIngestionRun } from "../api/types";
 
 function status(
   run: PlumIngestionRun | undefined,
@@ -47,43 +35,15 @@ export default function ItemMappingRunsTable({
   const [review, setReview] = useState<{ runId: number; code: string } | null>(
     null,
   );
-  const [choice, setChoice] = useState<DunnMappingCandidate | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
   const byRun = new Map(mappings.map((m) => [m.runId, m]));
   // The existing sales endpoint can serialize PostgreSQL bigint IDs as strings.
   const salesById = new Map(runs.map((r) => [Number(r.id), r]));
   const runIds = [...new Set([...salesById.keys(), ...byRun.keys()])];
   const pending = review
-    ? (byRun
-        .get(review.runId)
-        ?.items.filter((item) => item.status === "review") ?? [])
+    ? (byRun.get(review.runId)?.items ?? []).filter(
+        (i) => i.status !== "mapped",
+      )
     : [];
-  const item = pending.find((p) => p.code === review?.code);
-  const validChoice = item?.candidates.find(
-    (c) => c.itemId === choice?.itemId && c.buttonName === choice.buttonName,
-  );
-
-  function open(runId: number, code: string) {
-    setReview({ runId, code });
-    setChoice(null);
-    setError("");
-  }
-
-  async function save() {
-    if (!review || !validChoice || saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      await reviewDunnItemMapping(review.runId, review.code, validChoice);
-      setReview(null);
-      await reload();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save the mapping.");
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <>
@@ -125,7 +85,10 @@ export default function ItemMappingRunsTable({
                 const mapping = byRun.get(runId);
                 const [variant, label] = status(run, mapping);
                 const complete = mapping?.status === "complete";
-                const first = mapping?.items.find((i) => i.status === "review");
+                const first =
+                  complete &&
+                  (mapping.items.find((i) => i.status === "review") ??
+                    mapping.items.find((i) => i.status === "waiting"));
                 return (
                   <tr key={runId}>
                     <td>{runId}</td>
@@ -149,7 +112,7 @@ export default function ItemMappingRunsTable({
                         <Button
                           size="sm"
                           variant="outline-secondary"
-                          onClick={() => open(runId, first.code)}
+                          onClick={() => setReview({ runId, code: first.code })}
                         >
                           Review
                         </Button>
@@ -162,80 +125,20 @@ export default function ItemMappingRunsTable({
           </Table>
         </Card.Body>
       </Card>
-      <Modal
-        show={!!review}
-        onHide={() => {
-          if (!saving) setReview(null);
-        }}
-        centered
-        aria-labelledby="item-mapping-title"
-      >
-        <Modal.Header closeButton={!saving}>
-          <Modal.Title id="item-mapping-title">Review item mapping</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          {error && (
-            <Alert variant="danger" role="alert">
-              {error}
-            </Alert>
-          )}
-          {review && pending.length > 1 && (
-            <Form.Group controlId="review-product" className="mb-3">
-              <Form.Label>xFormity product</Form.Label>
-              <Form.Select
-                value={review.code}
-                disabled={saving}
-                onChange={(e) => open(review.runId, e.target.value)}
-              >
-                {pending.map((p) => (
-                  <option key={p.code} value={p.code}>
-                    {p.code} · {p.name}
-                  </option>
-                ))}
-              </Form.Select>
-            </Form.Group>
-          )}
-          {item ? (
-            <>
-              {pending.length <= 1 && (
-                <p>
-                  <strong>{item.name}</strong>
-                  <br />
-                  <span className="text-muted">xFormity code {item.code}</span>
-                </p>
-              )}
-              <fieldset disabled={saving}>
-                <legend className="fs-6">Choose the matching Plum item</legend>
-                {item.candidates.map((c, index) => (
-                  <Form.Check
-                    key={JSON.stringify([c.itemId, c.buttonName])}
-                    id={`mapping-candidate-${index}`}
-                    type="radio"
-                    name="mapping-candidate"
-                    label={`${c.itemId} · ${c.buttonName}`}
-                    checked={c === validChoice}
-                    onChange={() => setChoice(c)}
-                  />
-                ))}
-              </fieldset>
-            </>
-          ) : (
-            <p className="mb-0">This item is no longer awaiting review.</p>
-          )}
-        </Modal.Body>
-        <Modal.Footer>
-          <Button
-            variant="outline-secondary"
-            disabled={saving}
-            onClick={() => setReview(null)}
-          >
-            Cancel
-          </Button>
-          <Button disabled={!validChoice || saving} onClick={() => void save()}>
-            {saving ? "Saving…" : "Save"}
-          </Button>
-        </Modal.Footer>
-      </Modal>
+      {review && (
+        <ItemMappingReviewDialog
+          key={`${review.runId}:${review.code}`}
+          runId={review.runId}
+          code={review.code}
+          items={pending}
+          changeCode={(code) => setReview({ runId: review.runId, code })}
+          close={() => setReview(null)}
+          onSaved={() => {
+            setReview(null);
+            void reload();
+          }}
+        />
+      )}
     </>
   );
 }

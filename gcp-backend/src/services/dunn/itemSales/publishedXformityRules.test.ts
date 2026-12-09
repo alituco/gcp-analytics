@@ -18,6 +18,12 @@ const published = {
   plum_button_name: "TestBiscuit",
 };
 
+const secondPair = {
+  ...published,
+  plum_item_id: "92",
+  plum_button_name: "Biscuit Counter",
+};
+
 test("a newly published item appears immediately by code and name and searches observations by its exact Plum pair", async (t) => {
   let available = false;
   t.mock.method(pool, "query", async (sql: string, values: unknown[]) => {
@@ -25,7 +31,9 @@ test("a newly published item appears immediately by code and name and searches o
       const codes = values[0] as string[] | undefined;
       assert.ok(!codes || codes.includes(published.code));
       return {
-        rows: available ? [published, { ...published, code: "2778" }] : [],
+        rows: available
+          ? [published, secondPair, { ...published, code: "2778" }]
+          : [],
       };
     }
     assert.match(sql, /FROM serving.item_catalog_sync_state/);
@@ -34,7 +42,10 @@ test("a newly published item appears immediately by code and name and searches o
     assert.deepEqual(
       selectors,
       available
-        ? [{ code: published.code, id: "91", name: "TestBiscuit" }]
+        ? [
+            { code: published.code, id: "91", name: "TestBiscuit" },
+            { code: published.code, id: "92", name: "Biscuit Counter" },
+          ]
         : [],
     );
     return {
@@ -64,7 +75,7 @@ test("export resolves a formerly pending group selection once and uses its exact
     if (sql.includes("FROM serving.dunn_xformity_item_mappings")) {
       reads++;
       assert.deepEqual(args, [[published.code]]);
-      return { rows: [published] };
+      return { rows: [published, secondPair] };
     }
     assert.match(sql, /LEFT JOIN public.dunn_daily_store_sales/);
     return {
@@ -84,6 +95,10 @@ test("export resolves a formerly pending group selection once and uses its exact
       assert.match(
         command.input.QueryString!,
         /\(0,0,'91','TestBiscuit',false,1\)/,
+      );
+      assert.match(
+        command.input.QueryString!,
+        /\(0,1,'92','Biscuit Counter',false,1\)/,
       );
       return { QueryExecutionId: "test-published-mapping" };
     }

@@ -13,6 +13,7 @@ import {
   type PublishedPair,
 } from "./mappingCandidates";
 import { findXformityRules } from "./xformityRegistry";
+import { containsControlCharacters, ITEM_SALES_MAX_ITEMS } from "./validation";
 export type { PMixProduct } from "./mappingCandidates";
 
 export class MappingReviewError extends Error {}
@@ -65,7 +66,7 @@ export async function failMappingRun(
 
 const rules = findXformityRules();
 const publishedSql =
-  "SELECT code,plum_item_id,plum_button_name FROM serving.dunn_xformity_item_mappings";
+  "SELECT code,plum_item_id,plum_button_name FROM serving.dunn_xformity_item_mapping_pairs";
 type PreparedObservation = {
   product: PMixProduct;
   candidates: Candidate[];
@@ -176,14 +177,20 @@ async function publishConfirmed(
   for (const { product, confirmed } of prepared) {
     if (!confirmed) continue;
     await client.query(
-      `INSERT INTO serving.dunn_xformity_item_mappings
-       (code,name,plum_item_id,plum_button_name,source_run_id)
-       SELECT $1,$2,$3,$4,$5 WHERE NOT EXISTS (
-         SELECT 1 FROM serving.dunn_item_mapping_observations o
-         WHERE (o.code=$1 AND (o.shared_name OR o.conflicting_totals OR EXISTS (
-           SELECT 1 FROM jsonb_array_elements(o.candidates) c WHERE c<>$6::jsonb)))
-           OR (o.code<>$1 AND o.candidates @> jsonb_build_array($6::jsonb))
-       ) ON CONFLICT DO NOTHING`,
+      `WITH new_mapping AS (
+         INSERT INTO serving.dunn_xformity_item_mappings (code,name,source_run_id)
+         SELECT $1,$2,$5 WHERE NOT EXISTS (
+           SELECT 1 FROM serving.dunn_xformity_item_mapping_pairs
+           WHERE plum_item_id=$3 AND plum_button_name=$4
+         ) AND NOT EXISTS (
+           SELECT 1 FROM serving.dunn_item_mapping_observations o
+           WHERE (o.code=$1 AND (o.shared_name OR o.conflicting_totals OR EXISTS (
+             SELECT 1 FROM jsonb_array_elements(o.candidates) c WHERE c<>$6::jsonb)))
+             OR (o.code<>$1 AND o.candidates @> jsonb_build_array($6::jsonb))
+         ) ON CONFLICT (code) DO NOTHING RETURNING code
+       )
+       INSERT INTO serving.dunn_xformity_item_mapping_pairs (code,plum_item_id,plum_button_name)
+       SELECT code,$3,$4 FROM new_mapping`,
       [
         product.code,
         product.name,
@@ -333,62 +340,140 @@ export async function finishMappingRun(
 // Exclude pairs since claimed by another published product from both reading and approval.
 const availableChoices = `SELECT coalesce(jsonb_agg(choice ORDER BY ordinal),'[]'::jsonb) AS choices
   FROM jsonb_array_elements(o.candidates) WITH ORDINALITY AS a(choice,ordinal)
-  WHERE NOT EXISTS (SELECT 1 FROM serving.dunn_xformity_item_mappings other
+  WHERE NOT EXISTS (SELECT 1 FROM serving.dunn_xformity_item_mapping_pairs other
     WHERE other.code<>o.code AND other.plum_item_id=choice->>'itemId' AND other.plum_button_name=choice->>'buttonName')`;
+
+const latestOpen = `
+  SELECT DISTINCT ON (o.code) o.code,o.run_id,o.name,o.quantity,o.net_cents,
+    av.choices AS candidates,s.target_busi_date::text AS business_date,r.status
+  FROM serving.dunn_item_mapping_observations o
+  JOIN serving.dunn_item_mapping_runs r USING(run_id)
+  JOIN public.plum_ingestion_runs s ON s.id=o.run_id
+  LEFT JOIN serving.dunn_xformity_item_mappings p USING(code)
+  CROSS JOIN LATERAL (${availableChoices}) av
+  WHERE p.code IS NULL
+  ORDER BY o.code,(r.status='complete') DESC,(jsonb_array_length(av.choices)>0) DESC,
+    s.target_busi_date DESC,o.run_id DESC`;
+
+export async function getReviewObservation(
+  runId: number,
+  code: string,
+  db: Pick<PoolClient, "query"> = pool,
+) {
+  const result = await db.query<{
+    name: string;
+    business_date: string;
+    quantity: string;
+    net_cents: string;
+    candidates: Candidate[];
+  }>(
+    `SELECT name,business_date,quantity,net_cents,candidates FROM (${latestOpen}) current
+     WHERE run_id=$1 AND code=$2 AND status='complete'`,
+    [runId, code],
+  );
+  const row = result.rows[0];
+  return row
+    ? {
+        name: row.name,
+        businessDate: row.business_date,
+        quantity: Number(row.quantity),
+        netSalesCents: Number(row.net_cents),
+        candidates: row.candidates,
+      }
+    : null;
+}
 
 export async function approveMapping(
   runId: number,
   code: string,
-  itemId: string,
-  buttonName: string,
+  candidates: Candidate[],
   reviewer: string,
 ) {
+  if (
+    !Array.isArray(candidates) ||
+    !candidates.length ||
+    candidates.length > ITEM_SALES_MAX_ITEMS
+  ) {
+    throw new MappingReviewError(
+      `Choose between 1 and ${ITEM_SALES_MAX_ITEMS} Plum items.`,
+    );
+  }
+  for (const c of candidates) {
+    if (
+      !c ||
+      typeof c.itemId !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(c.itemId) ||
+      typeof c.buttonName !== "string" ||
+      !c.buttonName.trim() ||
+      c.buttonName.length > 300 ||
+      containsControlCharacters(c.buttonName)
+    ) {
+      throw new MappingReviewError(
+        "Choose valid Plum item IDs and receipt names.",
+      );
+    }
+  }
+  const selection = new Map(candidates.map((p) => [pairKey(p), p]));
+  const selectedPairs = [...selection.values()];
   await publication(async (c) => {
-    const row = (
-      await c.query<{ name: string; candidates: Candidate[] }>(
-        `SELECT o.name,o.candidates
-      FROM serving.dunn_item_mapping_observations o JOIN serving.dunn_item_mapping_runs r USING(run_id)
-      WHERE o.run_id=$1 AND o.code=$2 AND r.status='complete'`,
-        [runId, code],
+    const row = await getReviewObservation(runId, code, c);
+    if (!row) {
+      // Only replay an identical committed selection from this same review.
+      const existing = (
+        await c.query<Candidate>(
+          `SELECT plum_item_id AS "itemId",plum_button_name AS "buttonName"
+        FROM serving.dunn_xformity_item_mappings JOIN serving.dunn_xformity_item_mapping_pairs USING(code)
+        WHERE source_run_id=$1 AND code=$2`,
+          [runId, code],
+        )
+      ).rows;
+      if (
+        existing.length === selection.size &&
+        existing.every((p) => selection.has(pairKey(p)))
       )
-    ).rows[0];
-    const candidate = { itemId, buttonName };
-    if (!row?.candidates.some((p) => pairKey(p) === pairKey(candidate)))
+        return;
       throw new MappingReviewError(
-        "Choose a listed Plum button from this run.",
+        "This review has changed or the code has already been mapped. Refresh the table.",
       );
+    }
     const published = (await c.query<PublishedPair>(publishedSql)).rows;
-    const existing = published.find((p) => p.code === code);
-    if (
-      existing?.plum_item_id === itemId &&
-      existing.plum_button_name === buttonName
-    )
-      return;
-    if (
-      existing ||
-      rules.some((r) => r.code === code) ||
-      selectorOwners(rules, published)(candidate)
-    )
+    const owned = selectorOwners(rules, published);
+    if (rules.some((r) => r.code === code) || selectedPairs.some(owned)) {
       throw new MappingReviewError(
-        "This product or Plum button already has a mapping. Refresh the table.",
+        "A selected item already belongs to a mapping. Refresh the table.",
       );
-    const latest = (
-      await c.query<{ candidates: Candidate[] }>(
-        `SELECT av.choices AS candidates FROM serving.dunn_item_mapping_observations o
-      JOIN public.plum_ingestion_runs r ON r.id=o.run_id
-      CROSS JOIN LATERAL (${availableChoices}) av
-      WHERE o.code=$1 AND jsonb_array_length(av.choices)>0 ORDER BY r.target_busi_date DESC,o.run_id DESC LIMIT 1`,
-        [code],
-      )
-    ).rows[0];
-    if (!latest?.candidates.some((p) => pairKey(p) === pairKey(candidate)))
-      throw new MappingReviewError(
-        "Newer receipt evidence changed the choices. Refresh the table.",
+    }
+    const suggestionKeys = new Set(row.candidates.map(pairKey));
+    const searched = selectedPairs.filter(
+      (p) => !suggestionKeys.has(pairKey(p)),
+    );
+    if (searched.length) {
+      const unknown = await c.query(
+        `SELECT 1 FROM unnest($1::text[], $2::text[]) AS p(id,name)
+         WHERE NOT EXISTS (
+           SELECT 1 FROM serving.item_catalog i WHERE i.brand_key='dunn_brothers'
+             AND i.observed_days>0 AND i.pos_item_id=p.id AND i.exact_name=p.name
+         ) LIMIT 1`,
+        [searched.map((p) => p.itemId), searched.map((p) => p.buttonName)],
       );
+      if (unknown.rowCount)
+        throw new MappingReviewError(
+          "Choose a suggested item or an observed Dunn item from search.",
+        );
+    }
     await c.query(
-      `INSERT INTO serving.dunn_xformity_item_mappings (code,name,plum_item_id,plum_button_name,source_run_id,approved_by)
-      VALUES ($1,$2,$3,$4,$5,$6)`,
-      [code, row.name, itemId, buttonName, runId, reviewer],
+      `INSERT INTO serving.dunn_xformity_item_mappings (code,name,source_run_id,approved_by)
+       VALUES ($1,$2,$3,$4)`,
+      [code, row.name, runId, reviewer],
+    );
+    await c.query(
+      `INSERT INTO serving.dunn_xformity_item_mapping_pairs (code,plum_item_id,plum_button_name)
+       SELECT $1,p.id,p.name FROM unnest($2::text[], $3::text[]) AS p(id,name)`,
+      [
+        code,
+        selectedPairs.map((p) => p.itemId),
+        selectedPairs.map((p) => p.buttonName),
+      ],
     );
   });
 }
@@ -405,13 +490,7 @@ export async function listMappingRuns(
     items: MappingItem[];
   };
   const result = await pool.query<Result>(
-    `WITH latest_open AS (
-      SELECT DISTINCT ON (o.code) o.code,o.run_id FROM serving.dunn_item_mapping_observations o
-      JOIN public.plum_ingestion_runs s ON s.id=o.run_id
-      LEFT JOIN serving.dunn_xformity_item_mappings p USING(code)
-      CROSS JOIN LATERAL (${availableChoices}) av
-      WHERE p.code IS NULL ORDER BY o.code,(jsonb_array_length(av.choices)>0) DESC,s.target_busi_date DESC,o.run_id DESC
-    ), recent AS (
+    `WITH latest_open AS (${latestOpen}), recent AS (
       SELECT run_id FROM serving.dunn_item_mapping_runs
       WHERE ($2::bigint[] IS NULL OR run_id=ANY($2)) ORDER BY run_id DESC LIMIT $1
     ), visible AS (
