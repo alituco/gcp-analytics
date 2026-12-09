@@ -138,6 +138,7 @@ export function buildDunnLatestSourceCtes(
   startDate: string,
   endDate: string,
   sourceThroughDate: string,
+  includeCheckJson = false,
 ): string {
   assertSourcePartitionRange(startDate, endDate, sourceThroughDate);
   return `
@@ -150,6 +151,7 @@ ranked_source_checks AS (
     c.order_num,
     c.check_status,
     c.source_key AS check_source_key,
+    ${includeCheckJson ? "c.check_json," : ""}
     ROW_NUMBER() OVER (
       PARTITION BY
         c.restaurant,
@@ -184,6 +186,7 @@ latest_source_checks AS (
     check_num,
     order_num,
     check_status,
+    ${includeCheckJson ? "check_json," : ""}
     check_source_key
   FROM ranked_source_checks
   WHERE source_rank = 1

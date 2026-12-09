@@ -19,6 +19,7 @@ type FixtureItem = {
 };
 type FixtureCheck = {
   items: FixtureItem[];
+  billDetails?: Record<string, unknown>[];
   isRefund?: boolean | string;
   orderType?: string;
   voids?: Record<string, unknown>[];
@@ -26,6 +27,7 @@ type FixtureCheck = {
   discounts?: Record<string, unknown>[];
   payments?: Record<string, unknown>[];
   netSales?: number;
+  subtotal?: number;
   grossAmount?: number;
   total?: number | string | null;
   totalAmount?: number | string | null;
@@ -1068,5 +1070,388 @@ test(
     );
     assert.equal(ambiguous.totals.length, 1);
     assert.equal(Number(ambiguous.totals[0].adjustment_unresolved), 1);
+  },
+);
+
+test(
+  "Item sales reconcile finalized guest bills, unpaid orders and discounted voids",
+  {
+    skip: process.env.RUN_DUNN_ITEM_SALES_ATHENA_TESTS !== "true",
+    timeout: 120_000,
+  },
+  async (context) => {
+    function bill(
+      journals: number[],
+      total: number,
+      balance = 0,
+      closed = true,
+      billNumber = 1,
+    ) {
+      const guests = {
+        1: { cn: billNumber, gn: 1, items: journals, subtotal: total },
+      };
+      return {
+        cn: billNumber,
+        subtotal: total,
+        discountTotal: 0,
+        compTotal: 0,
+        total,
+        balance,
+        isOpen: !closed,
+        isClosed: closed,
+        guests: JSON.stringify(guests),
+      };
+    }
+
+    const cases: FixtureCase[] = [
+      {
+        label: "Paid modifier on nested line",
+        checks: [
+          {
+            netSales: 910,
+            grossAmount: 910,
+            items: [
+              {
+                itemID: "3034",
+                buttonName: "Ham&SwissCroissant",
+                qty: 1,
+                amount: 800,
+                tacitItems: '["4128"]',
+              },
+              {
+                itemID: "3060",
+                buttonName: "Build",
+                pjn: 1,
+                qty: 1,
+                amount: 0,
+              },
+              { pjn: 2, qty: 1, amount: 110 },
+              {
+                itemID: "3034",
+                buttonName: "Ham&SwissCroissant",
+                qty: 1,
+                amount: 800,
+                tacitItems: '["4128"]',
+              },
+              { pjn: 4, qty: 1, amount: 110 },
+              {
+                itemID: "4128",
+                buttonName: "Croissant",
+                pjn: 4,
+                qty: 1,
+                amount: 110,
+              },
+            ],
+            billDetails: [bill([1], 910)],
+          },
+        ],
+        quantity: 1,
+        netCents: 110,
+      },
+      {
+        label: "Open check with separate paid and wholly unpaid bills",
+        checks: [
+          {
+            checkStatus: "Open",
+            items: [
+              { qty: 1, amount: 400 },
+              { qty: 2, amount: 800 },
+            ],
+            billDetails: [bill([1], 400), bill([2], 800, 800, false, 2)],
+          },
+        ],
+        quantity: 1,
+        netCents: 400,
+      },
+      {
+        label: "Open unpaid muffin order",
+        checks: [
+          {
+            checkStatus: "Open",
+            items: [{ qty: 2, amount: 778 }],
+            billDetails: [bill([1], 778, 778, false)],
+            payments: [{ status: "Processing", total: 0, applied: 0 }],
+          },
+        ],
+        quantity: 0,
+        netCents: 0,
+      },
+      {
+        label: "Open paid bill",
+        checks: [
+          {
+            checkStatus: "Open",
+            items: [{ qty: 1, amount: 350 }],
+            billDetails: [bill([1], 350, 0, false)],
+          },
+        ],
+        quantity: 1,
+        netCents: 350,
+      },
+      {
+        label: "Partially paid items on the same open bill",
+        checks: [
+          {
+            checkStatus: "Open",
+            items: [
+              { qty: 2, amount: 800 },
+              { itemID: "9000", qty: 1, amount: 200 },
+            ],
+            billDetails: [bill([1, 2], 1000, 400, false)],
+          },
+        ],
+        quantity: 2,
+        netCents: 800,
+        unresolved: true,
+      },
+      {
+        // Gross ledger void of two $2.69 cookies. Their $1.61 discount
+        // stayed on the receipt alongside the remaining cookie's $0.81.
+        label: "Paid discounted cookie after two voids",
+        checks: [
+          {
+            subtotal: 269,
+            grossAmount: 285,
+            netSales: 188,
+            total: 204,
+            totalAmount: 204,
+            discount: 81,
+            items: [
+              { qty: 2, amount: 538, ticketDiscount: 161 },
+              { qty: 1, amount: 269, ticketDiscount: 81 },
+            ],
+            voids: [{ itemID: "10005", qty: 2, amount: 538 }],
+            billDetails: [
+              { ...bill([1, 2], 204), subtotal: 269, discountTotal: 81 },
+            ],
+          },
+        ],
+        quantity: 1,
+        netCents: 188,
+      },
+      {
+        label: "Final guest bill retains a free item",
+        checks: [
+          {
+            items: [{ qty: 1, amount: 0 }],
+            billDetails: [bill([1], 0)],
+          },
+        ],
+        quantity: 1,
+        netCents: 0,
+      },
+      {
+        label: "Legacy receipt without bill details",
+        checks: [
+          {
+            items: [
+              { qty: 1, amount: 375 },
+              { qty: 1, amount: 375 },
+            ],
+          },
+        ],
+        quantity: 2,
+        netCents: 750,
+      },
+      {
+        label: "Missing guest reference on one split bill",
+        checks: [
+          {
+            items: [
+              { qty: 1, amount: 389 },
+              { qty: 1, amount: 389 },
+            ],
+            billDetails: [
+              bill([1], 389),
+              { ...bill([2], 389, 0, true, 2), guests: "invalid" },
+            ],
+          },
+        ],
+        quantity: 2,
+        netCents: 778,
+      },
+      {
+        label: "Ambiguous partial void across discounted items",
+        checks: [
+          {
+            items: [
+              { qty: 1, amount: 500, ticketDiscount: 100 },
+              { qty: 1, amount: 500, ticketDiscount: 200 },
+              { itemID: "9001", qty: 1, amount: 500, ticketDiscount: 200 },
+              { itemID: "9001", qty: 1, amount: 500, ticketDiscount: 100 },
+            ],
+            subtotal: 1000,
+            grossAmount: 1000,
+            netSales: 700,
+            discount: 300,
+            voids: [
+              { itemID: "10009", qty: 1, amount: 500 },
+              { itemID: "9001", qty: 1, amount: 500 },
+            ],
+            billDetails: [
+              {
+                ...bill([1, 2, 3, 4], 700),
+                subtotal: 1000,
+                discountTotal: 300,
+              },
+            ],
+          },
+        ],
+        quantity: 1,
+        // The amount returned internally cannot be published as a verified net.
+        netCents: 200,
+        unresolved: true,
+      },
+      {
+        label: "Open receipt after a canceled card attempt",
+        checks: [
+          {
+            checkStatus: "Open",
+            items: [{ qty: 1, amount: 389 }],
+            billDetails: [bill([1], 389, 389, false)],
+            payments: [{ status: "Cancelled", total: 0, applied: 0 }],
+          },
+        ],
+        quantity: 1,
+        netCents: 389,
+      },
+      {
+        label: "Paid pastry already removed from retained lines",
+        checks: [
+          {
+            items: [
+              { qty: 1, amount: 399 },
+              { itemID: "9002", qty: 1, amount: 1437 },
+            ],
+            subtotal: 1836,
+            voids: [{ itemID: "10011", qty: 2, amount: 798 }],
+            // The voided journal is gone, but retained gross and net both settle.
+            billDetails: [bill([1, 2, 77], 1836)],
+          },
+        ],
+        quantity: 1,
+        netCents: 399,
+      },
+      {
+        label: "Retained net balances but gross disagrees",
+        checks: [
+          {
+            items: [
+              { qty: 2, amount: 800, ticketDiscount: 200 },
+              { itemID: "9002", qty: 1, amount: 200 },
+            ],
+            subtotal: 900,
+            grossAmount: 900,
+            netSales: 800,
+            discount: 100,
+            voids: [{ itemID: "10012", qty: 1, amount: 400 }],
+            billDetails: [
+              { ...bill([1, 2, 77], 800), subtotal: 900, discountTotal: 100 },
+            ],
+          },
+        ],
+        quantity: 1,
+        netCents: 200,
+        unresolved: true,
+      },
+      {
+        label:
+          "Two discounted products retain all discounts after partial voids",
+        checks: [
+          {
+            items: [
+              { qty: 1, amount: 500 },
+              { qty: 1, amount: 500, ticketDiscount: 100 },
+              { itemID: "9003", qty: 1, amount: 400 },
+              { itemID: "9003", qty: 1, amount: 400, ticketDiscount: 50 },
+            ],
+            subtotal: 900,
+            grossAmount: 900,
+            netSales: 750,
+            discount: 150,
+            voids: [
+              { itemID: "10013", qty: 1, amount: 500 },
+              { itemID: "9003", qty: 1, amount: 400 },
+            ],
+            billDetails: [
+              { ...bill([1, 2, 3, 4], 750), subtotal: 900, discountTotal: 150 },
+            ],
+          },
+        ],
+        quantity: 1,
+        netCents: 400,
+      },
+      {
+        label: "Another fully voided product carried a discount",
+        checks: [
+          {
+            items: [
+              { qty: 1, amount: 500 },
+              { qty: 1, amount: 500, ticketDiscount: 100 },
+              { itemID: "9004", qty: 1, amount: 500, ticketDiscount: 100 },
+            ],
+            // The header claims a $10 net reduction, but the known $4 void
+            // and one $5 unit can account for at most $9 of that reduction.
+            subtotal: 500,
+            grossAmount: 500,
+            netSales: 300,
+            discount: 200,
+            voids: [
+              { itemID: "10014", qty: 1, amount: 500 },
+              { itemID: "9004", qty: 1, amount: 500 },
+            ],
+            billDetails: [
+              { ...bill([1, 2, 3], 300), subtotal: 500, discountTotal: 200 },
+            ],
+          },
+        ],
+        quantity: 1,
+        netCents: 400,
+        unresolved: true,
+      },
+    ];
+    const selections = cases.map(({ label }, index) => ({
+      itemId: String(10000 + index),
+      itemName: label,
+      buttonNames: [label],
+    }));
+    selections.push({
+      itemId: "4128",
+      itemName: "Croissant",
+      buttonNames: ["Croissant"],
+    });
+    const { result, totals } = await runFixture(fixtureSql(cases, selections));
+    const bySelection = new Map(
+      totals.map((row) => [Number(row.selection_index), row]),
+    );
+    for (const [index, expected] of cases.entries()) {
+      const row = bySelection.get(index);
+      // The service zero-fills a missing selected item when receipt coverage is complete.
+      assert.equal(
+        Number(row?.quantity ?? 0),
+        expected.quantity,
+        expected.label + " quantity",
+      );
+      if (!expected.unresolved) {
+        assert.equal(
+          Number(row?.net_sales_cents ?? 0),
+          expected.netCents,
+          expected.label + " net cents",
+        );
+      }
+      assert.equal(
+        Number(row?.adjustment_unresolved ?? 0),
+        Number(expected.unresolved ?? false),
+        expected.label + " warning",
+      );
+    }
+    const bread = bySelection.get(cases.length);
+    assert.ok(bread);
+    assert.equal(Number(bread.quantity), 1);
+    assert.equal(Number(bread.net_sales_cents), 0);
+    assert.equal(Number(bread.adjustment_unresolved), 0);
+    context.diagnostic(
+      `Athena ${result.queryExecutionId}: final bill fixture passed`,
+    );
   },
 );

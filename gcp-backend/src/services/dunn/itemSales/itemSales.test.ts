@@ -93,7 +93,7 @@ test("physical line dedup retains distinct JNs and excludes JN0 shadows, without
     sql.slice(0, sql.indexOf(" void_entries AS")),
     /WHERE[^;]*\b(?:qty|amount|quantity)\s*>\s*0/,
   );
-  assert.doesNotMatch(sql, /parent_jn IS NULL/);
+  assert.doesNotMatch(sql, /WHERE\s+(?:\w+\.)?parent_jn IS NULL/i);
   assert.match(sql, /ticketDiscount/);
   assert.match(sql, /itemDiscount/);
   assert.match(sql, /JSON_EXTRACT\(d\.check_json,'\$\.voids'\)/);
@@ -400,21 +400,27 @@ test("selected item voids subtract units and amount once; unrelated void IDs nev
     sql,
     /selected_check_totals AS \([\s\S]*SUM\(l\.quantity\) AS quantity/,
   );
-  assert.match(sql, /l\.quantity-COALESCE\(v\.void_quantity,0\)/);
-  assert.match(sql, /l\.net_sales_cents-COALESCE\(v\.void_cents,0\)/);
-  assert.match(sql, /LEFT JOIN void_by_item v[\s\S]*AND v\.item_id=l\.item_id/);
+  assert.match(sql, /quantity-COALESCE\(void_quantity,0\)/);
+  assert.match(
+    sql,
+    /net_sales_cents-COALESCE\(reconciled_net_void,void_cents,0\)/,
+  );
+  assert.match(sql, /LEFT JOIN void_by_item v[\s\S]*AND v\.item_id=n\.item_id/);
   assert.match(sql, /JSON_FORMAT\(JSON_EXTRACT\(d\.check_json,'\$\.voids'\)\)/);
 });
 
-test("discounted, invalid, oversized, ambiguous and already-signed voids remain unresolved", () => {
+test("unreconciled discounts, invalid amounts and ambiguous voids remain unresolved", () => {
   const sql = buildItemSalesExportSql(source);
-  assert.match(sql, /v\.invalid_void>0/);
-  assert.match(sql, /n\.name_count<>1/);
-  assert.match(sql, /l\.quantity<v\.void_quantity/);
-  assert.match(sql, /l\.quantity<0/);
-  assert.match(sql, /l\.gross_sales_cents<v\.void_cents/);
-  assert.match(sql, /l\.net_sales_cents<>l\.gross_sales_cents/);
-  assert.match(sql, /COALESCE\(vs\.unknown_item_void,0\)>0/);
+  assert.match(sql, /invalid_void>0/);
+  assert.match(sql, /name_count<>1/);
+  assert.match(sql, /quantity<void_quantity/);
+  assert.match(sql, /quantity<0/);
+  assert.match(sql, /gross_sales_cents<void_cents/);
+  assert.match(
+    sql,
+    /net_sales_cents<>gross_sales_cents[^\n]*reconciled_net_void IS NULL/,
+  );
+  assert.match(sql, /unknown_item_void>0/);
   assert.match(
     sql,
     /void_quantity IS NULL OR NOT IS_FINITE\(void_quantity\) OR void_quantity<0 OR void_cents IS NULL OR void_cents<0/,
