@@ -31,6 +31,7 @@ import {
   chainedPlumBrandKeys,
   runChainedIngestions,
 } from "../plum/chainedPlumIngestion";
+import { biRefreshSlot } from "../dunn/itemSales/biRefresh";
 import { formatPlumError } from "../plum/rustyPlumProxy.service";
 
 const BRAND_KEY = "rusty_taco";
@@ -364,6 +365,7 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
           targetDate,
           lookbackDays: 2,
           eventKind: event.kind,
+          biSlot: biRefreshSlot(now, localToday, nowParts.hour, true),
         });
       })();
       continue;
@@ -453,6 +455,7 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
         targetDate,
         lookbackDays: 7,
         eventKind: event.kind,
+        biSlot: biRefreshSlot(now, localToday, nowParts.hour, false),
       });
     })();
   }

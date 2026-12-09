@@ -143,6 +143,25 @@ stub("../services/dunn/itemSales/xformityCatalog", {
   }),
 });
 
+stub("../services/dunn/itemSales/biItemSales", {
+  getBiItemSalesAvailability: record("biAvailability", {
+    availableThrough: "2026-12-08",
+    updatedAt: "2026-12-08T19:00:00Z",
+  }),
+  searchBiItemSalesCatalog: record("biCatalog", {
+    items: [],
+    truncated: false,
+  }),
+  validateBiItems: (items: unknown) => items,
+  buildBiItemSalesCsv: record("biExport", {
+    csv: "native BI CSV",
+    rowCount: 1,
+    filename: "Dunn_BI.csv",
+    warnings: [],
+    generatedAt: "2026-12-09T01:00:00Z",
+  }),
+});
+
 const controller = testRequire(
   "./dunnItemSales.controller",
 ) as typeof import("./dunnItemSales.controller");
@@ -586,4 +605,69 @@ test("an Athena export timeout returns actionable JSON with the proxy request ID
       .requestId,
     requestId,
   );
+});
+
+test("BI uses the authorized store list and same saved group for native reports", async () => {
+  const bootstrap = responseRecorder();
+  await controller.getDunnItemSalesBootstrap(
+    request({}, {}, { source: "xformity" }),
+    bootstrap.response,
+  );
+  assert.deepEqual(calls.find((c) => c.name === "biAvailability")?.args, [
+    [109],
+  ]);
+  assert.equal(
+    (bootstrap.body() as { updatedAt: string }).updatedAt,
+    "2026-12-08T19:00:00Z",
+  );
+  const catalog = responseRecorder();
+  await controller.postDunnItemSalesCatalog(
+    request({ source: "xformity", storeIds: [109], search: "7001" }),
+    catalog.response,
+  );
+  assert.deepEqual(calls.find((c) => c.name === "biCatalog")?.args, [
+    { storeIds: [109], search: "7001", ids: undefined },
+  ]);
+  const exportResponse = responseRecorder();
+  await controller.postDunnItemSalesExport(
+    request(
+      {
+        source: "xformity",
+        groupId: 5,
+        groupVersion: 2,
+        storeIds: [109],
+        startDate: "2026-12-08",
+        endDate: "2026-12-08",
+      },
+      {},
+      { groupCodeSystem: "xformity" },
+    ),
+    exportResponse.response,
+  );
+  assert.equal(exportResponse.body(), "native BI CSV");
+  assert.deepEqual(
+    (calls.find((c) => c.name === "biExport")?.args[0] as { items: unknown })
+      .items,
+    group.items,
+  );
+  assert.equal(
+    calls.some((c) => c.name === "export"),
+    false,
+  );
+});
+
+test("unsupported sales source and out-of-scope BI store are rejected", async () => {
+  const invalid = responseRecorder();
+  await controller.postDunnItemSalesCatalog(
+    request({ source: "typo", storeIds: [109] }),
+    invalid.response,
+  );
+  assert.equal(invalid.status(), 400);
+  const denied = responseRecorder();
+  await controller.postDunnItemSalesExport(
+    request({ source: "xformity", storeIds: [999] }),
+    denied.response,
+  );
+  assert.equal(denied.status(), 403);
+  assert.equal(calls.length, 0);
 });

@@ -103,9 +103,12 @@ function cell(value: string, isText = false): string {
       : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
-export function itemSalesRowsToCsv(
-  rows: readonly ItemSalesExportRow[],
-): string {
+type ItemSalesCsvRow = Omit<ItemSalesExportRow, "quantity"> & {
+  quantity: number | string | null;
+  exactNetSales?: string;
+};
+
+export function itemSalesRowsToCsv(rows: readonly ItemSalesCsvRow[]): string {
   const includeCodeSystem = rows.some((row) => row.codeSystem === "xformity");
   const header =
     "business_date,store_number,store_name,item_id,item_name,quantity_sold,net_item_sales,data_status,quantity_review_checks,net_review_checks";
@@ -119,7 +122,10 @@ export function itemSalesRowsToCsv(
         cell(row.itemId, true),
         cell(row.itemName, true),
         row.quantity === null ? "" : String(row.quantity),
-        row.netSalesCents === null ? "" : (row.netSalesCents / 100).toFixed(2),
+        row.exactNetSales ??
+          (row.netSalesCents === null
+            ? ""
+            : (row.netSalesCents / 100).toFixed(2)),
         row.dataStatus,
         row.quantityReviewChecks,
         row.netReviewChecks,

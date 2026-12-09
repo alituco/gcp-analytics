@@ -443,6 +443,7 @@ type PlumReportEndpoint =
   | "/rusty_plum_daily_flash_report"
   | "/rusty_plum_daily_labor_report"
   | "/dunn_plum_item_mix_report"
+  | "/dunn_plum_store_item_mix_reports"
   | "/dunn_plum_daily_sales_report"
   | "/dunn_plum_daily_labor_report"
   | "/mooyah_plum_daily_sales_report";
@@ -612,6 +613,20 @@ async function runPlumReport(
 ): Promise<PlumSessionPayload> {
   return parsePayload(
     await fetchQueuedReport(endpointPath, busiDate, storeIds, options),
+  );
+}
+
+export function runDunnBiStoreItemMixReports(
+  throughDate: string,
+  priority: PlumHostQueuePriority,
+): Promise<unknown> {
+  return fetchQueuedReport(
+    "/dunn_plum_store_item_mix_reports",
+    throughDate,
+    undefined,
+    {
+      queuePriority: priority,
+    },
   );
 }
 

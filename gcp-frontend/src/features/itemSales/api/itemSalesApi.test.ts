@@ -148,6 +148,49 @@ test("brand clients keep concurrent group, catalog and history requests on their
   ]);
 });
 
+test("the BI source routes catalog and bootstrap reads and saves to the shared code-based groups", async (context) => {
+  const captured: { path: string; body?: Record<string, unknown> }[] = [];
+  context.mock.method(
+    globalThis,
+    "fetch",
+    async (url: unknown, init?: RequestInit) => {
+      captured.push({
+        path: String(url),
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      return Response.json({
+        groups: [],
+        items: [],
+        stores: [],
+        group: { id: 7 },
+        availableThrough: null,
+      });
+    },
+  );
+  const dunn = createItemSalesApi("dunn_brothers");
+  await dunn.fetchItemSalesBootstrap("xformity");
+  await dunn.searchItemSalesCatalog({
+    storeIds: [42],
+    search: "biscuit",
+    source: "xformity",
+    codeSystem: "xformity",
+  });
+  await dunn.saveItemGroup(
+    { name: "Bakery", items: [], defaultStoreIds: [] },
+    7,
+    "xformity",
+  );
+  assert.equal(
+    captured[0].path,
+    "/api/dunn/item-sales/bootstrap?groupCodeSystem=xformity&source=xformity",
+  );
+  assert.equal(captured[1].body?.source, "xformity");
+  assert.equal(
+    captured[2].path,
+    "/api/dunn/item-sales/groups/7?groupCodeSystem=xformity&source=xformity",
+  );
+});
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {

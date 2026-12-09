@@ -88,6 +88,25 @@ for (const account of ["corporate", "platform"] as const) {
           },
         }),
     );
+    await page.route(
+      "**/api/dunn/item-sales/bootstrap?groupCodeSystem=xformity&source=xformity",
+      (route) =>
+        route.fulfill({
+          json: {
+            groups: [group],
+            stores: [
+              { id: 9001, name: "Coffee Central" },
+              { id: 9002, name: "Coffee East" },
+            ],
+            canManageGroups,
+            canSearchCatalog: canManageGroups,
+            canExport: true,
+            availableFrom: "2026-11-01",
+            availableThrough: "2026-11-12",
+            updatedAt: "2026-11-12T18:00:00Z",
+          },
+        }),
+    );
     await page.route("**/api/dunn/item-sales/catalog", (route) => {
       catalogRequests++;
       const input = route.request().postDataJSON();
@@ -264,6 +283,27 @@ for (const account of ["corporate", "platform"] as const) {
         expect(savedExport).toEqual(savedParameters);
         expect((await download).suggestedFilename()).toEqual("items.csv");
         if (!canManageGroups) {
+          const bi = page.getByRole("radio", { name: "BI Tool" });
+          await expect(page.getByRole("radio", { name: "Plum" })).toBeChecked();
+          await bi.click();
+          await expect(bi).toBeChecked();
+          await expect(
+            page.getByText("BI updated at", { exact: true }),
+          ).toBeVisible();
+          const biRequest = page.waitForRequest(
+            "**/api/dunn/item-sales/export?groupCodeSystem=xformity",
+          );
+          const biDownload = page.waitForEvent("download");
+          await controls.getByRole("button", { name: "Export CSV" }).click();
+          expect((await biRequest).postDataJSON()).toEqual({
+            ...savedParameters,
+            source: "xformity",
+          });
+          await biDownload;
+          await page.getByRole("radio", { name: "Plum" }).click();
+          await expect(
+            page.getByText("BI updated at", { exact: true }),
+          ).toBeHidden();
           expect(catalogRequests).toBe(0);
           return;
         }

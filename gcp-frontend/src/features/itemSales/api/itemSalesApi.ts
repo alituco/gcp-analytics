@@ -2,6 +2,8 @@ import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 import { ITEM_SALES_BRANDS, type ItemSalesBrand } from "../brands";
 
+export type ItemSalesSource = "plum" | "xformity";
+
 export type ItemSelection = {
   itemId: string;
   itemName: string;
@@ -37,6 +39,8 @@ export type ItemSalesBootstrap = {
   groups: ItemGroup[];
   stores: ItemSalesStore[];
   availableThrough: string | null;
+  availableFrom?: string | null;
+  updatedAt?: string | null;
 };
 
 export type GroupSaveInput = {
@@ -65,6 +69,7 @@ export type GroupAuditResponse = {
 };
 
 export type ItemSalesExportInput = {
+  source?: ItemSalesSource;
   startDate: string;
   endDate: string;
   storeIds: number[];
@@ -162,18 +167,30 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
     return result;
   }
 
-  function fetchItemSalesBootstrap(): Promise<ItemSalesBootstrap> {
-    return json(`/bootstrap${groupQuery}`);
+  function sourceQuery(source?: ItemSalesSource) {
+    return (
+      groupQuery +
+      (brand === "dunn_brothers" && source === "xformity"
+        ? "&source=xformity"
+        : "")
+    );
+  }
+
+  function fetchItemSalesBootstrap(
+    source?: ItemSalesSource,
+  ): Promise<ItemSalesBootstrap> {
+    return json(`/bootstrap${sourceQuery(source)}`);
   }
 
   async function saveItemGroup(
     input: GroupSaveInput,
     groupId?: number,
+    source?: ItemSalesSource,
   ): Promise<ItemGroup> {
     const response = await json<{ group: ItemGroup }>(
       groupId == null
-        ? `/groups${groupQuery}`
-        : `/groups/${groupId}${groupQuery}`,
+        ? `/groups${sourceQuery(source)}`
+        : `/groups/${groupId}${sourceQuery(source)}`,
       { method: groupId == null ? "POST" : "PUT", body: JSON.stringify(input) },
     );
     return response.group;
@@ -201,6 +218,7 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
       search?: string;
       ids?: string[];
       codeSystem?: "xformity";
+      source?: ItemSalesSource;
     },
     signal?: AbortSignal,
   ): Promise<CatalogResponse> {
