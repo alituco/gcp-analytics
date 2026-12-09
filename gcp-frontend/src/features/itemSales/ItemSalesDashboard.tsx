@@ -13,6 +13,8 @@ import {
 import {
   addSelection,
   displayDate,
+  displayItemId,
+  resolvePastedCodes,
   itemKey,
   parsePastedIds,
   rangeDays,
@@ -44,6 +46,11 @@ const RUSTY_CSV_COLUMNS = [
   "sold_as",
   "parent_item_id",
   ...CSV_COLUMNS.slice(5),
+];
+const DUNN_CSV_COLUMNS = [
+  ...CSV_COLUMNS,
+  "quantity_review_checks",
+  "net_review_checks",
 ];
 const errorMessage = (error: unknown) =>
   error instanceof Error
@@ -90,6 +97,9 @@ export default function ItemSalesDashboard({
   onBrandChange: (brand: ItemSalesBrand) => void;
 }) {
   const brandConfig = ITEM_SALES_BRANDS[brand];
+  const dunn = brand === "dunn_brothers";
+  const itemIdLabel = dunn ? "xFormity code" : "POS item ID";
+  const idNoun = dunn ? "codes" : "IDs";
   const api = useMemo(() => createItemSalesApi(brand), [brand]);
   const {
     fetchItemSalesBootstrap,
@@ -99,7 +109,8 @@ export default function ItemSalesDashboard({
     fetchItemGroupAudit,
     downloadItemSalesCsv,
   } = api;
-  const [canManageGroups, setCanManageGroups] = useState(hasAdminTools);
+  const [canManageGroups, setCanManageGroups] = useState(false);
+  const [canSelectItems, setCanSelectItems] = useState(false);
   const [canExport, setCanExport] = useState(hasAdminTools);
   const [groups, setGroups] = useState<ItemGroup[]>([]);
   const [stores, setStores] = useState<ItemSalesStore[]>([]);
@@ -191,9 +202,26 @@ export default function ItemSalesDashboard({
     try {
       const response = await fetchItemSalesBootstrap();
       if (!mounted.current || requestId !== loadRequest.current) return;
+      const groupAccess = response.canManageGroups ?? hasAdminTools;
+      setCanManageGroups(groupAccess);
+      setCanSelectItems(
+        dunn ? (response.canSearchCatalog ?? groupAccess) : groupAccess,
+      );
       setGroups(response.groups);
-      setCanManageGroups(hasAdminTools || response.canManageGroups === true);
-      setCanExport(hasAdminTools || response.canExport === true);
+      if (dunn) {
+        setItems([]);
+        setGroupId(null);
+        setSearch("");
+        setPasteText("");
+        setPasteOpen(false);
+        setNotice(null);
+        setExportResult(null);
+      }
+      setCanExport(
+        dunn
+          ? (response.canExport ?? hasAdminTools)
+          : hasAdminTools || response.canExport === true,
+      );
       setStores(response.stores);
       setSelectedStores(response.stores.map((store) => store.id));
       setAvailableThrough(response.availableThrough);
@@ -209,7 +237,7 @@ export default function ItemSalesDashboard({
       if (mounted.current && requestId === loadRequest.current)
         setLoading(false);
     }
-  }, [fetchItemSalesBootstrap, hasAdminTools]);
+  }, [dunn, fetchItemSalesBootstrap, hasAdminTools]);
 
   useEffect(() => {
     mounted.current = true;
@@ -269,20 +297,27 @@ export default function ItemSalesDashboard({
     setSearchError(null);
     setResults([]);
     setTruncated(false);
-    if (!canManageGroups || query.length < 2 || !storesKey) {
+    if (!canSelectItems || query.length < 2 || !storesKey) {
       setSearching(false);
       return;
     }
     setSearching(true);
     const timer = window.setTimeout(() => {
       void searchItemSalesCatalog(
-        { storeIds: storesKey.split(",").map(Number), search: query },
+        {
+          storeIds: storesKey.split(",").map(Number),
+          search: query,
+          codeSystem: dunn ? "xformity" : undefined,
+        },
         controller.signal,
       )
         .then((response) => {
           if (controller.signal.aborted) return;
-          setResults(response.items);
-          rememberCatalog(response.items);
+          const matches = dunn
+            ? response.items.filter((item) => item.itemId.startsWith("xf:"))
+            : response.items;
+          setResults(matches);
+          rememberCatalog(matches);
           setTruncated(response.truncated);
         })
         .catch((reason: unknown) => {
@@ -297,7 +332,8 @@ export default function ItemSalesDashboard({
       controller.abort();
     };
   }, [
-    canManageGroups,
+    canSelectItems,
+    dunn,
     search,
     storesKey,
     rememberCatalog,
@@ -309,24 +345,28 @@ export default function ItemSalesDashboard({
     .sort()
     .join(",");
   useEffect(() => {
-    if (!canManageGroups || !itemIdsKey || !storesKey) return;
+    if (!canSelectItems || !itemIdsKey || !storesKey) return;
     const controller = new AbortController();
+    const storeIds = storesKey.split(",").map(Number);
+    const ids = itemIdsKey.split(",");
+    const codes = dunn
+      ? ids.filter((id) => id.startsWith("xf:")).map((id) => id.slice(3))
+      : ids;
+    if (!codes.length) return;
     void searchItemSalesCatalog(
-      {
-        storeIds: storesKey.split(",").map(Number),
-        ids: itemIdsKey.split(","),
-      },
+      { storeIds, ids: codes, codeSystem: dunn ? "xformity" : undefined },
       controller.signal,
     )
       .then((response) => {
         if (!controller.signal.aborted) rememberCatalog(response.items);
       })
       .catch(() => {
-        /* Last-sold dates are optional; export still validates the source. */
+        /* Last-seen dates are optional; export still validates the source. */
       });
     return () => controller.abort();
   }, [
-    canManageGroups,
+    canSelectItems,
+    dunn,
     itemIdsKey,
     storesKey,
     rememberCatalog,
@@ -431,13 +471,15 @@ export default function ItemSalesDashboard({
   };
 
   const addPasted = async () => {
-    const parsed = parsePastedIds(pasteText);
+    const parsed = parsePastedIds(pasteText, dunn);
     const existingIds = new Set(items.map((item) => item.itemId));
-    const newIds = parsed.ids.filter((id) => !existingIds.has(id));
+    const newIds = parsed.ids.filter(
+      (id) => !existingIds.has(dunn ? `xf:${id}` : id),
+    );
     if (!selectedStores.length) {
       setNotice({
         tone: "warning",
-        text: "Select stores before looking up item IDs.",
+        text: `Select stores before looking up ${idNoun}.`,
       });
       return;
     }
@@ -445,8 +487,8 @@ export default function ItemSalesDashboard({
       setNotice({
         tone: "warning",
         text: parsed.invalid.length
-          ? `Check these IDs: ${parsed.invalid.join(", ")}.`
-          : "Those IDs are already selected.",
+          ? `Check these ${idNoun}: ${parsed.invalid.join(", ")}.`
+          : `Those ${idNoun} are already selected.`,
       });
       return;
     }
@@ -463,25 +505,34 @@ export default function ItemSalesDashboard({
       const response = await searchItemSalesCatalog({
         storeIds: selectedStores,
         ids: newIds,
+        codeSystem: dunn ? "xformity" : undefined,
       });
       rememberCatalog(response.items);
       const additions: ItemSelection[] = [];
       const choices: CatalogItem[] = [];
-      for (const id of newIds) {
-        const matches = response.items.filter((entry) => entry.itemId === id);
-        if (matches.length === 1) additions.push(matches[0]);
-        else if (matches.length > 1) choices.push(...matches);
-        else if (!response.truncated)
-          additions.push({
-            itemId: id,
-            itemName: `Item ${id}`,
-            buttonNames: [],
-          });
+      let unavailable: string[] = [];
+      if (dunn) {
+        const resolved = resolvePastedCodes(newIds, response.items);
+        additions.push(...resolved.additions);
+        unavailable = resolved.unavailable;
+      } else {
+        for (const id of newIds) {
+          const matches = response.items.filter((entry) => entry.itemId === id);
+          if (matches.length === 1) additions.push(matches[0]);
+          else if (matches.length > 1) choices.push(...matches);
+          else if (!response.truncated)
+            additions.push({
+              itemId: id,
+              itemName: `Item ${id}`,
+              buttonNames: [],
+            });
+        }
       }
       setItems((current) => additions.reduce(addSelection, current));
       setPasteChoices(choices);
-      setPasteText(parsed.invalid.join("\n"));
-      setPasteOpen(parsed.invalid.length > 0);
+      const remaining = [...unavailable, ...parsed.invalid];
+      setPasteText(remaining.join("\n"));
+      setPasteOpen(remaining.length > 0);
       const pending = additions.filter(
         (entry) => !entry.buttonNames.length,
       ).length;
@@ -490,6 +541,7 @@ export default function ItemSalesDashboard({
       setNotice({
         tone:
           choices.length ||
+          unavailable.length ||
           pending ||
           parsed.invalid.length ||
           response.truncated
@@ -497,6 +549,9 @@ export default function ItemSalesDashboard({
             : "success",
         text: [
           `Added ${plural(additions.length, "item")}.`,
+          unavailable.length
+            ? `No xFormity mapping for ${unavailable.join(", ")}.`
+            : "",
           choices.length
             ? "Some IDs have several names. Choose the matching items below."
             : "",
@@ -507,7 +562,7 @@ export default function ItemSalesDashboard({
             ? `Skipped ${plural(duplicateCount, "duplicate")}.`
             : "",
           parsed.invalid.length
-            ? `Check these IDs: ${parsed.invalid.join(", ")}.`
+            ? `Check these ${idNoun}: ${parsed.invalid.join(", ")}.`
             : "",
           response.truncated
             ? "Not all matches could be returned. Look up a smaller list."
@@ -639,7 +694,7 @@ export default function ItemSalesDashboard({
   };
 
   const runExport = async () => {
-    if (!canExport || (!canManageGroups && !group)) return;
+    if (!canExport || (!canSelectItems && !group)) return;
     if (!dayCount) {
       setError(
         "Choose a valid start and end date, with the start on or before the end.",
@@ -670,12 +725,16 @@ export default function ItemSalesDashboard({
         groupVersion: group.version,
       };
       const useSavedItems =
-        group && (!canManageGroups || sameItems(items, group.items));
-      const selection = hasAdminTools
-        ? { ...savedGroup, items }
-        : savedGroup && useSavedItems
+        group && (!canSelectItems || sameItems(items, group.items));
+      const selection = dunn
+        ? savedGroup && useSavedItems
           ? savedGroup
-          : { items };
+          : { items }
+        : hasAdminTools
+          ? { ...savedGroup, items }
+          : savedGroup && useSavedItems
+            ? savedGroup
+            : { items };
       const result = await downloadItemSalesCsv({
         startDate: dates.start,
         endDate: dates.end,
@@ -696,17 +755,28 @@ export default function ItemSalesDashboard({
       {title && <div className={styles.resultHeading}>{title}</div>}
       {entries.map((item) => {
         const selected = selectedKeys.has(itemKey(item));
+        const unmapped = item.mappingStatus === "unmapped";
+        const mappedCode = item.itemId.startsWith("xf:");
         const sameIdNames =
           entries.filter((entry) => entry.itemId === item.itemId).length > 1;
         return (
           <div key={itemKey(item)} className={styles.result}>
-            <code className={styles.idChip}>{item.itemId}</code>
+            <code className={styles.idChip}>
+              {displayItemId(item.itemId, dunn)}
+            </code>
             <div className={styles.resultMain}>
               <strong>{item.itemName}</strong>
               <span className={styles.resultMeta}>
-                {item.lastSeen
-                  ? `Last sold ${displayDate(item.lastSeen)}`
-                  : "Not seen in sales yet"}
+                {unmapped
+                  ? "No sales mapping"
+                  : item.lastSeen
+                    ? `${mappedCode ? "Source last seen" : "Last sold"} ${displayDate(item.lastSeen)}`
+                    : mappedCode
+                      ? "Source has not been observed in selected stores"
+                      : "Not seen in sales yet"}
+                {item.mappingStatus === "candidate" && (
+                  <span className={styles.amberBadge}>Candidate mapping</span>
+                )}
                 {sameIdNames && (
                   <span className={styles.amberBadge}>Multiple names</span>
                 )}
@@ -715,9 +785,9 @@ export default function ItemSalesDashboard({
             <button
               type="button"
               className={`${styles.button} ${styles.greenButton}`}
-              disabled={selected || items.length >= 250 || busy}
+              disabled={unmapped || selected || items.length >= 250 || busy}
               onClick={() => addItem(item)}
-              aria-label={`${selected ? "Selected" : "Add"} ${item.itemName}, item ${item.itemId}`}
+              aria-label={`${selected ? "Selected" : "Add"} ${item.itemName}, item ${displayItemId(item.itemId, dunn)}`}
             >
               {selected ? "Added" : "Add"}
             </button>
@@ -1000,7 +1070,7 @@ export default function ItemSalesDashboard({
                     disabled={
                       !selectedStores.length ||
                       !items.length ||
-                      (!canManageGroups && !group)
+                      (!canSelectItems && !group)
                     }
                   >
                     <Icon name="download-2-line" />
@@ -1137,18 +1207,18 @@ export default function ItemSalesDashboard({
                 )}
               </header>
               <div className={`${styles.cardPad} ${styles.stack}`}>
-                {canManageGroups && (
+                {canSelectItems && (
                   <div className={styles.searchBar}>
                     <label className={styles.search}>
                       <span className={styles.srOnly}>
-                        Search products by name or POS item ID
+                        Search products by name or {itemIdLabel}
                       </span>
                       <Icon name="search-line" />
                       <input
                         className={styles.input}
                         type="search"
                         autoComplete="off"
-                        placeholder="Search by product name or POS item ID"
+                        placeholder={`Search by product name or ${itemIdLabel}`}
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
                       />
@@ -1163,14 +1233,14 @@ export default function ItemSalesDashboard({
                       }}
                     >
                       <Icon name="clipboard-line" />
-                      Paste IDs
+                      {dunn ? "Paste codes" : "Paste IDs"}
                     </button>
                   </div>
                 )}
-                {canManageGroups && pasteOpen && (
+                {canSelectItems && pasteOpen && (
                   <div className={styles.pasteBox}>
                     <label className={styles.label} htmlFor="pasted-item-ids">
-                      Paste item IDs
+                      {dunn ? "Paste xFormity product codes" : "Paste item IDs"}
                     </label>
                     <textarea
                       autoFocus
@@ -1178,12 +1248,13 @@ export default function ItemSalesDashboard({
                       className={styles.input}
                       rows={3}
                       value={pasteText}
-                      placeholder="Separate IDs with commas, spaces, or new lines"
+                      placeholder={`Separate ${idNoun} with commas, spaces, or new lines`}
                       onChange={(event) => setPasteText(event.target.value)}
                     />
                     <span className={styles.caption}>
-                      Duplicates are skipped. IDs with several names need a
-                      selection.
+                      {dunn
+                        ? "Only codes with a mapping can be added."
+                        : "Duplicates are skipped. IDs with several names need a selection."}
                     </span>
                     <div className={styles.toolbar}>
                       <button
@@ -1192,7 +1263,11 @@ export default function ItemSalesDashboard({
                         disabled={pasting || !pasteText.trim()}
                         onClick={() => void addPasted()}
                       >
-                        {pasting ? "Looking up IDs…" : "Add IDs"}
+                        {pasting
+                          ? "Looking up…"
+                          : dunn
+                            ? "Add codes"
+                            : "Add IDs"}
                       </button>
                       <button
                         type="button"
@@ -1240,8 +1315,9 @@ export default function ItemSalesDashboard({
                   !searchError &&
                   !results.length && (
                     <span className={styles.caption}>
-                      No matching items. New IDs can still be added with Paste
-                      IDs.
+                      {dunn
+                        ? "No xFormity product found for this name or code."
+                        : "No matching items. New IDs can still be added with Paste IDs."}
                     </span>
                   )}
                 {pasteChoices.length > 0 &&
@@ -1270,8 +1346,8 @@ export default function ItemSalesDashboard({
                     <Icon name="shopping-bag-line" />
                     <strong>No items selected yet</strong>
                     <span>
-                      {canManageGroups
-                        ? "Search for a product, paste item IDs, or choose a saved item group."
+                      {canSelectItems
+                        ? `Search for a product, paste ${dunn ? "xFormity codes" : "item IDs"}, or choose a saved item group.`
                         : "Choose a saved item group to see its items."}
                     </span>
                   </div>
@@ -1281,12 +1357,14 @@ export default function ItemSalesDashboard({
                       <table className={styles.itemsTable}>
                         <thead>
                           <tr>
-                            <th>Item ID</th>
+                            <th>{dunn ? "xFormity code" : "Item ID"}</th>
                             <th>Name</th>
-                            {canManageGroups && (
-                              <th className={styles.lastSold}>Last sold</th>
+                            {canSelectItems && (
+                              <th className={styles.lastSold}>
+                                {dunn ? "Source last seen" : "Last sold"}
+                              </th>
                             )}
-                            {canManageGroups && (
+                            {canSelectItems && (
                               <th>
                                 <span className={styles.srOnly}>Actions</span>
                               </th>
@@ -1302,22 +1380,32 @@ export default function ItemSalesDashboard({
                                   entry.itemName === item.itemName &&
                                   entry.itemId !== item.itemId,
                               )
-                              .map((entry) => entry.itemId);
-                            const resolvedOptions = !item.buttonNames.length
-                              ? Object.values(catalogMetadata).filter(
-                                  (entry) => entry.itemId === item.itemId,
-                                )
-                              : [];
+                              .map((entry) =>
+                                displayItemId(entry.itemId, dunn),
+                              );
+                            const resolvedOptions =
+                              !dunn && !item.buttonNames.length
+                                ? Object.values(catalogMetadata).filter(
+                                    (entry) =>
+                                      entry.itemId === item.itemId &&
+                                      entry.buttonNames.length > 0 &&
+                                      entry.mappingStatus !== "unmapped",
+                                  )
+                                : [];
                             return (
                               <tr key={itemKey(item)}>
                                 <td>
                                   <code className={styles.idChip}>
-                                    {item.itemId}
+                                    {displayItemId(item.itemId, dunn)}
                                   </code>
                                 </td>
                                 <td>
                                   <div className={styles.itemName}>
                                     <strong>{item.itemName}</strong>
+                                    {metadata?.mappingStatus ===
+                                      "candidate" && (
+                                      <small>Candidate mapping</small>
+                                    )}
                                     {!item.buttonNames.length && (
                                       <span className={styles.blueNote}>
                                         {resolvedOptions.length
@@ -1338,7 +1426,8 @@ export default function ItemSalesDashboard({
                                     {sameNameIds.length > 0 && (
                                       <small>
                                         Same name as {sameNameIds.join(", ")}.
-                                        Each ID exports separately.
+                                        Each {dunn ? "code" : "ID"} exports
+                                        separately.
                                       </small>
                                     )}
                                     {item.buttonNames.length > 1 && (
@@ -1349,19 +1438,19 @@ export default function ItemSalesDashboard({
                                     )}
                                   </div>
                                 </td>
-                                {canManageGroups && (
+                                {canSelectItems && (
                                   <td className={styles.lastSold}>
                                     {metadata?.lastSeen
                                       ? displayDate(metadata.lastSeen)
                                       : "—"}
                                   </td>
                                 )}
-                                {canManageGroups && (
+                                {canSelectItems && (
                                   <td>
                                     <button
                                       type="button"
                                       className={styles.removeButton}
-                                      aria-label={`Remove ${item.itemName}, item ${item.itemId}`}
+                                      aria-label={`Remove ${item.itemName}, item ${displayItemId(item.itemId, dunn)}`}
                                       onClick={() => {
                                         setItems((current) =>
                                           current.filter(
@@ -1382,7 +1471,7 @@ export default function ItemSalesDashboard({
                         </tbody>
                       </table>
                     </div>
-                    {canManageGroups && (
+                    {canSelectItems && (
                       <div className={styles.clearRow}>
                         <button
                           type="button"
@@ -1500,10 +1589,8 @@ export default function ItemSalesDashboard({
                 <footer className={styles.summaryFoot}>
                   <p>
                     {brand === "rusty_taco"
-                      ? "One row per date, store, item, and sales context. An item sold through multiple combos has separate rows."
-                      : "One row per date, store, and item."}{" "}
-                    Coverage is checked during export. Missing or unverified
-                    values stay blank; they are never treated as zero.
+                      ? "One row per date, store, item, and sales context. An item sold through multiple combos has separate rows. Coverage is checked during export. Missing or unverified values stay blank; they are never treated as zero."
+                      : "One row per date, store, and item. Totals include confirmed amounts. The review columns count receipts with an uncertain quantity or net sales amount. Rows with missing store data or an unverified item stay blank."}
                   </p>
                   {brand === "rusty_taco" && (
                     <>
@@ -1522,7 +1609,7 @@ export default function ItemSalesDashboard({
                   <div className={styles.columns}>
                     {(brand === "rusty_taco"
                       ? RUSTY_CSV_COLUMNS
-                      : CSV_COLUMNS
+                      : [...DUNN_CSV_COLUMNS, "code_system"]
                     ).map((column) => (
                       <span key={column}>{column}</span>
                     ))}
@@ -1629,7 +1716,9 @@ export default function ItemSalesDashboard({
                             <td>
                               {entry.changes.map((change, index) => (
                                 <div key={index} className={styles.auditChange}>
-                                  {change}
+                                  {dunn
+                                    ? change.replace(/#xf:(\d+)\b/g, "#$1")
+                                    : change}
                                 </div>
                               ))}
                             </td>

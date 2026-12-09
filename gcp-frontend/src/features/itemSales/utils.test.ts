@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   addSelection,
   itemKey,
+  displayItemId,
+  resolvePastedCodes,
   parsePastedIds,
   rangeDays,
   sameItems,
@@ -44,4 +46,45 @@ test("date validation handles invalid calendar dates and cross-year inclusive ra
   assert.equal(rangeDays("2026-10-01", "2026-11-08"), 39);
   assert.equal(rangeDays("2026-10-31", "2026-10-30"), null);
   assert.equal(sameStores([3, 1], [1, 3]), true);
+});
+
+test("Dunn paste uses xFormity identity even when a saved Plum item has the same number", () => {
+  const raw = {
+    itemId: "2778",
+    itemName: "Legacy",
+    buttonNames: ["Legacy"],
+    firstSeen: null,
+    lastSeen: null,
+  };
+  const mapped = {
+    ...raw,
+    itemId: "xf:2778",
+    itemName: "Croissant",
+    buttonNames: ["Croissant"],
+  };
+  const withheld = {
+    ...raw,
+    itemId: "xf:2916",
+    mappingStatus: "unmapped" as const,
+    buttonNames: [],
+  };
+  const { additions, unavailable } = resolvePastedCodes(
+    ["2778", "2916", "9999"],
+    [raw, mapped, withheld],
+  );
+  assert.deepEqual(additions, [mapped]);
+  assert.deepEqual(unavailable, ["2916", "9999"]);
+  assert.deepEqual(addSelection([raw], mapped), [raw, mapped]);
+  const pendingMapping = { ...mapped, buttonNames: [] };
+  assert.equal(sameItems([pendingMapping], [mapped]), false);
+  assert.deepEqual(addSelection([raw, pendingMapping], mapped), [raw, mapped]);
+  assert.deepEqual(resolvePastedCodes(["2778"], [raw]).additions, []);
+  assert.equal(displayItemId(raw.itemId, true), "Unmapped");
+  assert.equal(displayItemId(mapped.itemId, true), "2778");
+  assert.equal(displayItemId(raw.itemId, false), "2778");
+  assert.deepEqual(parsePastedIds("2778 xyz 2778", true), {
+    ids: ["2778"],
+    invalid: ["xyz"],
+    duplicates: 1,
+  });
 });

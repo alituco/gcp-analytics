@@ -1,3 +1,4 @@
+import { getXformityRule } from "./xformityRegistry";
 import type { ItemSalesExportInput, ItemSelection } from "./types";
 
 export const ITEM_SALES_MIN_DATE = "2026-01-19";
@@ -80,7 +81,9 @@ export function validateItems(
       !value ||
       typeof value !== "object" ||
       typeof value.itemId !== "string" ||
-      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value.itemId.trim()) ||
+      !/^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|xf:[0-9]{1,61})$/.test(
+        value.itemId.trim(),
+      ) ||
       typeof value.itemName !== "string" ||
       !value.itemName.trim() ||
       value.itemName.length > 200 ||
@@ -92,6 +95,30 @@ export function validateItems(
         "Each item needs a valid POS ID, name and exact source names.",
       );
     const itemId = value.itemId.trim();
+    if (itemId.startsWith("xf:")) {
+      const rule = getXformityRule(itemId);
+      if (
+        value.buttonNames.length &&
+        (!rule ||
+          rule.mode === "withheld" ||
+          value.buttonNames.length !== 1 ||
+          value.buttonNames[0] !== rule.name)
+      ) {
+        throw new ItemSalesInputError(
+          "Choose the matching xFormity product from the item catalog.",
+        );
+      }
+      if (observedIds.has(itemId))
+        throw new ItemSalesInputError(
+          `xFormity product ${itemId.slice(3)} is selected more than once.`,
+        );
+      observedIds.add(itemId);
+      return {
+        itemId,
+        itemName: rule?.name ?? value.itemName.trim(),
+        buttonNames: value.buttonNames.length ? [rule!.name] : [],
+      };
+    }
     const buttonNames = [
       ...new Set<string>(
         value.buttonNames.map((name: unknown): string => {

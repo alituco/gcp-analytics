@@ -71,6 +71,9 @@ const group = {
   id: 5,
   name: "Shared bakery",
   version: 2,
+  items: [
+    { itemId: "xf:2778", itemName: "Croissant", buttonNames: ["Croissant"] },
+  ],
   defaultStoreIds: [109, 120],
 };
 const record =
@@ -129,6 +132,14 @@ stub("../services/dunn/itemSales/itemSales.service", {
     availableThrough: "2026-10-28",
     generatedAt: "2026-10-30T00:00:00Z",
     warnings: ["Missing data — check the selected dates."],
+  }),
+});
+
+stub("../services/dunn/itemSales/xformityCatalog", {
+  searchXformityCatalog: record("xformity", {
+    items: [],
+    availableThrough: null,
+    truncated: false,
   }),
 });
 
@@ -218,6 +229,88 @@ test("bootstrap restricts availability and stores to the current user's store nu
     [109],
   ]);
   assert.equal(res.headers["Cache-Control"], "no-store");
+});
+
+test("the code picker bootstraps without fetching stored group lists", async () => {
+  const res = responseRecorder();
+  await controller.getDunnItemSalesBootstrap(
+    request({}, {}, { includeGroups: "false" }),
+    res.response,
+  );
+  assert.deepEqual((res.body() as { groups: unknown[] }).groups, []);
+  assert.equal(
+    (res.body() as { canSearchCatalog: boolean }).canSearchCatalog,
+    true,
+  );
+  assert.equal(
+    calls.some((call) => call.name === "list"),
+    false,
+  );
+});
+
+test("xFormity group requests scope both saved lists and their history", async () => {
+  const req = request({}, {}, { groupCodeSystem: "xformity" });
+  const bootstrap = responseRecorder();
+  await controller.getDunnItemSalesBootstrap(req, bootstrap.response);
+  assert.deepEqual(calls.find((call) => call.name === "list")?.args, [true]);
+  const history = responseRecorder();
+  await controller.getDunnItemSalesGroupAudit(req, history.response);
+  assert.equal(
+    (
+      calls.find((call) => call.name === "audit")?.args[1] as {
+        xformityOnly?: boolean;
+      }
+    ).xformityOnly,
+    true,
+  );
+  const rawSave = responseRecorder();
+  await controller.postDunnItemSalesGroup(
+    request(
+      { name: "Old", items: selection, defaultStoreIds: [] },
+      {},
+      req.query,
+    ),
+    rawSave.response,
+  );
+  assert.equal(rawSave.status(), 400);
+  assert.ok(!calls.some((call) => call.name === "create"));
+});
+
+test("an xFormity saved export resolves its current version and rejects substitutions", async () => {
+  const query = { groupCodeSystem: "xformity" };
+  const body = {
+    startDate: "2026-10-01",
+    endDate: "2026-10-01",
+    storeIds: [109],
+    groupId: 5,
+    groupVersion: 2,
+  };
+  const exported = responseRecorder();
+  await controller.postDunnItemSalesExport(
+    request(body, {}, query),
+    exported.response,
+  );
+  assert.equal(exported.status(), 200);
+  assert.deepEqual(
+    (
+      calls.find((call) => call.name === "export")?.args[0] as {
+        items: unknown[];
+      }
+    ).items,
+    group.items,
+  );
+  const stale = responseRecorder();
+  await controller.postDunnItemSalesExport(
+    request({ ...body, groupVersion: 1 }, {}, query),
+    stale.response,
+  );
+  assert.equal(stale.status(), 409);
+  const substituted = responseRecorder();
+  await controller.postDunnItemSalesExport(
+    request({ ...body, items: selection }, {}, query),
+    substituted.response,
+  );
+  assert.equal(substituted.status(), 400);
 });
 
 test("ordinary Dunn viewers can edit shared groups; actor identity comes from auth, not the body", async () => {
@@ -421,6 +514,30 @@ test("duplicate names have a separate 409 code from stale edits", async () => {
   );
   assert.equal(res.status(), 409);
   assert.equal((res.body() as { error: string }).error, "name_conflict");
+});
+
+test("explicit xFormity lookup respects store scope and the original catalog stays available", async () => {
+  for (const [codeSystem, expected] of [
+    ["xformity", "xformity"],
+    ["plum", "catalog"],
+  ] as const) {
+    const res = responseRecorder();
+    await controller.postDunnItemSalesCatalog(
+      request({ storeIds: [109], codeSystem, ids: ["2778"] }),
+      res.response,
+    );
+    assert.equal(res.status(), 200);
+    assert.deepEqual(calls.at(-1), {
+      name: expected,
+      args: [{ storeIds: [109], ids: ["2778"], search: undefined }],
+    });
+  }
+  const invalid = responseRecorder();
+  await controller.postDunnItemSalesCatalog(
+    request({ storeIds: [109], codeSystem: "other" }),
+    invalid.response,
+  );
+  assert.equal(invalid.status(), 400);
 });
 
 test("unseeded catalog returns an explicit 503 instead of an empty search", async () => {

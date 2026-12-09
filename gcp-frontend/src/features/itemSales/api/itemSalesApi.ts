@@ -12,6 +12,8 @@ export type CatalogItem = ItemSelection & {
   firstSeen: string | null;
   lastSeen: string | null;
   storeCount?: number;
+  mappingStatus?: "mapped" | "candidate" | "unmapped";
+  mappingEvidence?: string;
 };
 
 export type ItemGroup = {
@@ -30,6 +32,7 @@ export type ItemGroup = {
 export type ItemSalesStore = { id: number; name: string };
 export type ItemSalesBootstrap = {
   canManageGroups?: boolean;
+  canSearchCatalog?: boolean;
   canExport?: boolean;
   groups: ItemGroup[];
   stores: ItemSalesStore[];
@@ -108,6 +111,8 @@ export function csvDownloadName(
 
 export function createItemSalesApi(brand: ItemSalesBrand) {
   const config = ITEM_SALES_BRANDS[brand];
+  const groupQuery =
+    brand === "dunn_brothers" ? "?groupCodeSystem=xformity" : "";
   let pending = new AbortController();
   // Each client is fixed to one brand. Cancel old requests on unmount; renewing
   // the controller also supports React's development effect setup/cleanup cycle.
@@ -158,7 +163,7 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
   }
 
   function fetchItemSalesBootstrap(): Promise<ItemSalesBootstrap> {
-    return json("/bootstrap");
+    return json(`/bootstrap${groupQuery}`);
   }
 
   async function saveItemGroup(
@@ -166,7 +171,9 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
     groupId?: number,
   ): Promise<ItemGroup> {
     const response = await json<{ group: ItemGroup }>(
-      groupId == null ? "/groups" : `/groups/${groupId}`,
+      groupId == null
+        ? `/groups${groupQuery}`
+        : `/groups/${groupId}${groupQuery}`,
       { method: groupId == null ? "POST" : "PUT", body: JSON.stringify(input) },
     );
     return response.group;
@@ -176,25 +183,52 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
     groupId: number,
     version: number,
   ): Promise<void> {
-    await request(`/groups/${groupId}`, {
+    await request(`/groups/${groupId}${groupQuery}`, {
       method: "DELETE",
       body: JSON.stringify({ version }),
     });
   }
 
-  function searchItemSalesCatalog(
-    input: { storeIds: number[]; search?: string; ids?: string[] },
-    signal?: AbortSignal,
-  ): Promise<{
+  type CatalogResponse = {
     items: CatalogItem[];
     availableThrough: string | null;
     truncated: boolean;
-  }> {
-    return json("/catalog", {
-      method: "POST",
-      body: JSON.stringify(input),
-      signal,
-    });
+  };
+
+  async function searchItemSalesCatalog(
+    input: {
+      storeIds: number[];
+      search?: string;
+      ids?: string[];
+      codeSystem?: "xformity";
+    },
+    signal?: AbortSignal,
+  ): Promise<CatalogResponse> {
+    const lookup = (ids?: string[]) =>
+      json<CatalogResponse>("/catalog", {
+        method: "POST",
+        body: JSON.stringify({ ...input, ids }),
+        signal,
+      });
+    // A mapped code has one record. Keep 250-code selections within the
+    // catalogue's 200-result page size when pasting or loading a group.
+    if (
+      input.codeSystem === "xformity" &&
+      input.ids &&
+      input.ids.length > 200 &&
+      input.ids.length <= 250
+    ) {
+      const [first, last] = await Promise.all([
+        lookup(input.ids.slice(0, 125)),
+        lookup(input.ids.slice(125)),
+      ]);
+      return {
+        items: [...first.items, ...last.items],
+        availableThrough: first.availableThrough,
+        truncated: first.truncated || last.truncated,
+      };
+    }
+    return lookup(input.ids);
   }
 
   function fetchItemGroupAudit(
@@ -205,6 +239,7 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
     if (groupId != null) query.set("groupId", String(groupId));
     if (cursor) query.set("beforeId", String(cursor));
     query.set("limit", "25");
+    if (brand === "dunn_brothers") query.set("groupCodeSystem", "xformity");
     return json(`/audit?${query}`);
   }
 
@@ -222,7 +257,7 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
     warnings: string[];
   }> {
     const signal = pending.signal;
-    const response = await request("/export", {
+    const response = await request(`/export${groupQuery}`, {
       method: "POST",
       body: JSON.stringify(input),
     });

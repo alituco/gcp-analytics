@@ -24,7 +24,10 @@ test("export relays the exact POST, session context, CSV bytes and download meta
   let forwardedId: string | undefined;
   const upstream = await listen(t, async (req, res) => {
     assert.equal(req.method, "POST");
-    assert.equal(req.url, "/api/dunn/item-sales/export");
+    assert.equal(
+      req.url,
+      "/api/dunn/item-sales/export?groupCodeSystem=xformity",
+    );
     assert.equal(req.headers.cookie, "session=test");
     assert.equal(req.headers.origin, "https://dashboard.example");
     assert.equal(req.headers.referer, "https://dashboard.example/items");
@@ -49,7 +52,7 @@ test("export relays the exact POST, session context, CSV bytes and download meta
     res.end(csv);
   });
   const url = await listen(t, createDunnItemSalesExportProxy(upstream));
-  const response = await fetch(url, {
+  const response = await fetch(`${url}?groupCodeSystem=xformity`, {
     method: "POST",
     headers: {
       cookie: "session=test",

@@ -80,21 +80,30 @@ export function createDunnItemSalesExportProxy(
       if (req.headers[key] !== undefined) headers[key] = req.headers[key];
     }
 
+    const upstreamUrl = new URL(url);
+    const query = new URLSearchParams(req.url?.split("?", 2)[1]);
+    for (const scope of query.getAll("groupCodeSystem")) {
+      upstreamUrl.searchParams.append("groupCodeSystem", scope);
+    }
     await new Promise<void>((resolve) => {
-      const upstream = request(url, { method: "POST", headers }, (response) => {
-        if (res.destroyed || res.writableEnded) {
-          response.destroy();
-          return;
-        }
-        const forwarded: Record<string, string | string[]> = {};
-        for (const key of exportResponseHeaders) {
-          if (response.headers[key] !== undefined)
-            forwarded[key] = response.headers[key];
-        }
-        res.writeHead(response.statusCode ?? 502, forwarded);
-        response.on("error", () => res.destroy());
-        response.pipe(res);
-      });
+      const upstream = request(
+        upstreamUrl,
+        { method: "POST", headers },
+        (response) => {
+          if (res.destroyed || res.writableEnded) {
+            response.destroy();
+            return;
+          }
+          const forwarded: Record<string, string | string[]> = {};
+          for (const key of exportResponseHeaders) {
+            if (response.headers[key] !== undefined)
+              forwarded[key] = response.headers[key];
+          }
+          res.writeHead(response.statusCode ?? 502, forwarded);
+          response.on("error", () => res.destroy());
+          response.pipe(res);
+        },
+      );
 
       // A total deadline also bounds an upstream that periodically sends bytes.
       const deadline = setTimeout(() => {

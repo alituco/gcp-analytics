@@ -30,6 +30,8 @@ import {
   searchDunnItemSalesCatalog,
 } from "../services/dunn/itemSales/itemSales.service";
 
+import { searchXformityCatalog } from "../services/dunn/itemSales/xformityCatalog";
+
 const BRAND = "dunn_brothers";
 
 async function requireAccess(
@@ -143,6 +145,27 @@ function canPerformItemSalesAction(
   );
 }
 
+function wantsXformityGroups(req: Request): boolean {
+  return req.query.groupCodeSystem === "xformity";
+}
+
+function requireMappedItems(req: Request, items: unknown): void {
+  if (
+    wantsXformityGroups(req) &&
+    (!Array.isArray(items) ||
+      !items.length ||
+      !items.every(
+        (item) =>
+          typeof item?.itemId === "string" && /^xf:[0-9]+$/.test(item.itemId),
+      ))
+  ) {
+    throw new DunnItemSalesRepositoryError(
+      "bad_request",
+      "Choose products using their xFormity codes.",
+    );
+  }
+}
+
 function readableGroups(
   groups: DunnItemSalesGroup[],
   storeIds: readonly number[],
@@ -171,7 +194,9 @@ export async function getDunnItemSalesBootstrap(
   if (!storeIds) return;
   try {
     const [groups, stores] = await Promise.all([
-      listDunnItemSalesGroups(),
+      req.query.includeGroups === "false"
+        ? []
+        : listDunnItemSalesGroups(wantsXformityGroups(req)),
       listDunnItemSalesStores(storeIds),
     ]);
     const availability = await getDunnItemSalesAvailability(
@@ -179,6 +204,7 @@ export async function getDunnItemSalesBootstrap(
     );
     res.json({
       groups: readableGroups(groups, storeIds),
+      canSearchCatalog: canPerformItemSalesAction(authz, "catalog.search"),
       canManageGroups: canPerformItemSalesAction(authz, "groups.create"),
       canExport: canPerformItemSalesAction(authz, "export"),
       stores,
@@ -199,7 +225,10 @@ export async function getDunnItemSalesGroups(
   if (!storeIds) return;
   try {
     res.json({
-      groups: readableGroups(await listDunnItemSalesGroups(), storeIds),
+      groups: readableGroups(
+        await listDunnItemSalesGroups(wantsXformityGroups(req)),
+        storeIds,
+      ),
     });
   } catch (error) {
     fail(res, error);
@@ -213,6 +242,7 @@ export async function postDunnItemSalesGroup(
   const authz = await requireAccess(req, res);
   if (!authz) return;
   try {
+    requireMappedItems(req, req.body?.items);
     const defaults = defaultStoreSelection(req.body?.defaultStoreIds);
     if (defaults.length && !scopeStores(authz, res, defaults)) return;
     const { id, email } = auditUser(req, authz.user);
@@ -234,6 +264,8 @@ export async function putDunnItemSalesGroup(
     const version = positiveInteger(req.body?.version, "Version");
     const defaults = defaultStoreSelection(req.body?.defaultStoreIds);
     const existing = await getDunnItemSalesGroup(id);
+    requireMappedItems(req, existing.items);
+    requireMappedItems(req, req.body?.items);
     const reporting = isAccessReportingContext();
     const allowed = reporting
       ? (authz.accessibleStoreIdNumsByBrand[BRAND] ?? [])
@@ -271,8 +303,11 @@ export async function deleteDunnItemSalesGroup(
   const authz = await requireAccess(req, res);
   if (!authz) return;
   try {
+    const id = positiveInteger(req.params.id, "Group ID");
+    if (wantsXformityGroups(req))
+      requireMappedItems(req, (await getDunnItemSalesGroup(id)).items);
     const group = await archiveDunnItemSalesGroup(
-      positiveInteger(req.params.id, "Group ID"),
+      id,
       positiveInteger(req.body?.version, "Version"),
       {
         id: auditUser(req, authz.user).id,
@@ -307,7 +342,13 @@ export async function getDunnItemSalesGroupAudit(
         "bad_request",
         "History page size cannot exceed 100.",
       );
-    res.json(await listDunnItemSalesAudit(groupId, { beforeId, limit }));
+    res.json(
+      await listDunnItemSalesAudit(groupId, {
+        beforeId,
+        limit,
+        ...(wantsXformityGroups(req) ? { xformityOnly: true } : {}),
+      }),
+    );
   } catch (error) {
     fail(res, error);
   }
@@ -348,7 +389,18 @@ export async function postDunnItemSalesCatalog(
         "Paste no more than 250 item IDs.",
       );
     }
-    res.json(await searchDunnItemSalesCatalog({ storeIds, search, ids }));
+    const codeSystem = req.body?.codeSystem ?? "plum";
+    if (codeSystem !== "plum" && codeSystem !== "xformity") {
+      throw new DunnItemSalesRepositoryError(
+        "bad_request",
+        "Choose a valid item code system.",
+      );
+    }
+    const lookup =
+      codeSystem === "xformity"
+        ? searchXformityCatalog
+        : searchDunnItemSalesCatalog;
+    res.json(await lookup({ storeIds, search, ids }));
   } catch (error) {
     fail(res, error);
   }
@@ -384,7 +436,7 @@ export async function postDunnItemSalesExport(
     const referencesGroup =
       req.body?.groupId !== undefined || req.body?.groupVersion !== undefined;
     if (
-      isAccessReportingContext() &&
+      (isAccessReportingContext() || wantsXformityGroups(req)) &&
       (referencesGroup || !canPerformItemSalesAction(authz, "catalog.search"))
     ) {
       if (req.body?.items !== undefined) {
@@ -410,6 +462,7 @@ export async function postDunnItemSalesExport(
     } else {
       items = normalizeDunnItemSelections(req.body?.items);
     }
+    requireMappedItems(req, items);
     if (items.length === 0)
       throw new DunnItemSalesRepositoryError(
         "bad_request",

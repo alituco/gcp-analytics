@@ -380,3 +380,28 @@ test("no permitted stores returns an empty selector without reading the roster",
   assert.deepEqual(await repository.listDunnItemSalesStores([]), []);
   assert.equal(rosterCalls, 0);
 });
+
+test("shared groups preserve the code system when Plum and xFormity have the same number", async () => {
+  const raw = { itemId: "2778", itemName: "Item 2778", buttonNames: [] };
+  const mapped = {
+    itemId: "xf:2778",
+    itemName: "Croissant",
+    buttonNames: ["Croissant"],
+  };
+  const result = await repository.createDunnItemSalesGroup(
+    { ...input(), items: [raw, mapped] },
+    actor,
+  );
+  assert.deepEqual(result.items, [raw, mapped]);
+  assert.deepEqual(JSON.parse(String(auditArgs[0][7])).items, [raw, mapped]);
+  assert.throws(() =>
+    repository.normalizeDunnItemSelections([
+      { ...mapped, buttonNames: ["Different product"] },
+    ]),
+  );
+  assert.throws(() =>
+    repository.normalizeDunnItemSelections([
+      { ...mapped, itemId: "xf:999999999" },
+    ]),
+  );
+});
