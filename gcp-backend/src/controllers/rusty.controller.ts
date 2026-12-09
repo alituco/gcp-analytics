@@ -2858,30 +2858,24 @@ export async function getDunnItemMappingReview(req: Request, res: Response) {
       typeof q !== "string" ||
       q.length > 300
     ) {
-      return res
-        .status(400)
-        .json({
-          error: "bad_request",
-          detail: "Invalid mapping review request.",
-        });
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "Invalid mapping review request.",
+      });
     }
     const review = await getMappingReviewEvidence(runId, code, q.trim());
     if (!review)
-      return res
-        .status(404)
-        .json({
-          error: "not_found",
-          detail: "This product is no longer awaiting review in this run.",
-        });
+      return res.status(404).json({
+        error: "not_found",
+        detail: "This product is no longer awaiting review in this run.",
+      });
     return res.status(200).json(review);
   } catch (error) {
     console.error("[dunn/plum/item-mappings/review/get]", error);
-    return res
-      .status(500)
-      .json({
-        error: "internal_error",
-        detail: "Could not load the Plum items for review.",
-      });
+    return res.status(500).json({
+      error: "internal_error",
+      detail: "Could not load the Plum items for review.",
+    });
   }
 }
 
@@ -2914,12 +2908,10 @@ export async function reviewDunnItemMapping(req: Request, res: Response) {
       !selections.length ||
       !selections.every(isMappingCandidate)
     ) {
-      return res
-        .status(400)
-        .json({
-          error: "bad_request",
-          detail: "Choose at least one Plum item from the review.",
-        });
+      return res.status(400).json({
+        error: "bad_request",
+        detail: "Choose at least one Plum item from the review.",
+      });
     }
     await approveMapping(
       runId,
