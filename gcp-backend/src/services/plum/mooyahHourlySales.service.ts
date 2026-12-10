@@ -7,14 +7,6 @@ export type NativeHourlyDay = {
   businessDate: string;
   hours: NativeHour[];
 };
-export async function mooyahHourlyStoreKeys(): Promise<string[]> {
-  const { rows } = await pool.query<{
-    store_key: string;
-  }>(`SELECT s.store_key FROM public.mooyah_sales_reporting_stores r
-    JOIN public.stores s ON s.id=r.store_id WHERE s.brand_key='mooyah' ORDER BY s.store_key`);
-  return rows.map((r) => r.store_key);
-}
-
 /** Plum's hourly dashboard is its own source. Its cash-report totals can
  * legitimately differ. Preserve signed cents, native indices and explicit zeros. */
 export function nativeMooyahHourlyDays(
@@ -132,8 +124,12 @@ export async function publishMooyahNativeHours(
     INSERT INTO public.mooyah_plum_hourly_reports(store_id,business_date,source_run_id,scraped_at,hours)
     SELECT s.id,h."businessDate",$1,$2::timestamptz,h.hours
     FROM jsonb_to_recordset($3) h("storeKey" text,"businessDate" date,hours jsonb)
-    JOIN public.stores s ON s.brand_key='mooyah' AND s.store_key=h."storeKey"
-    JOIN public.mooyah_sales_reporting_stores eligible ON eligible.store_id=s.id
+    JOIN public.stores s ON s.brand_key='mooyah' AND ltrim(s.store_key,'0')=h."storeKey"
+      AND NOT EXISTS (
+        SELECT 1 FROM public.stores duplicate
+        WHERE duplicate.brand_key=s.brand_key AND duplicate.id<>s.id
+          AND ltrim(duplicate.store_key,'0')=h."storeKey"
+      )
     JOIN (SELECT id FROM public.plum_ingestion_runs WHERE id=$1 AND brand_key='mooyah'
           AND status='running' AND finished_at IS NULL FOR SHARE) run ON true
     ON CONFLICT(store_id,business_date) DO UPDATE SET source_run_id=EXCLUDED.source_run_id,

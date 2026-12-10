@@ -5,6 +5,7 @@ import {
   type MooyahSalesView,
 } from "../repositories/mooyahSales.repo";
 import { getDailyFlashFiscalBounds } from "../repositories/fiscalPeriods.repo";
+import { getDaypartProfile } from "../services/dayparts/daypartProfiles";
 import { isBusinessDate } from "../services/accessV2/scope";
 
 export function getMooyahSales(view: MooyahSalesView) {
@@ -88,7 +89,13 @@ export function getMooyahSales(view: MooyahSalesView) {
         )
           throw error;
       }
-      return response.json({ ...report, fiscal });
+      return response.json({
+        ...report,
+        fiscal,
+        ...(view === "daily"
+          ? { daypartProfile: getDaypartProfile("mooyah") }
+          : {}),
+      });
     } catch (error) {
       if (error instanceof SalesScopeError)
         return response.status(403).json({ error: "forbidden" });

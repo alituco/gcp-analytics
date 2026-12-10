@@ -258,7 +258,9 @@ export default function DaypartSalesCard({
                           maxSales > 0
                             ? Math.max((row.sales / maxSales) * 100, 4)
                             : 0;
-                        const isPositive = row.salesChangePercent >= 0;
+                        const isPositive =
+                          row.salesChangePercent !== null &&
+                          row.salesChangePercent >= 0;
                         return (
                           <tr key={row.daypart}>
                             <td>
@@ -289,10 +291,16 @@ export default function DaypartSalesCard({
                             </td>
                             <td
                               className={`text-end fw-medium ${
-                                isPositive ? "text-success" : "text-danger"
+                                row.salesChangePercent === null
+                                  ? "text-muted"
+                                  : isPositive
+                                    ? "text-success"
+                                    : "text-danger"
                               }`}
                             >
-                              {formatPercent(row.salesChangePercent)}
+                              {row.salesChangePercent === null
+                                ? "—"
+                                : formatPercent(row.salesChangePercent)}
                             </td>
                           </tr>
                         );

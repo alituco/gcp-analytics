@@ -66,13 +66,13 @@ test("withholds malformed, unknown-site, wrong-date, unapproved and duplicate st
     nativeMooyahHourlyDays({ ...payload, reportType: "other" }, [date], keys),
   );
 });
-test("persists only exact source observations behind the canonical MOOYAH roster and live run guards", async (t) => {
+test("persists only exact source observations behind a MOOYAH store and live run guards", async (t) => {
   let writes = 0;
   t.mock.method(
     pool,
     "query",
     async (sql: string, [id, generated, json]: [number, string, string]) => {
-      assert.match(sql, /public\.mooyah_sales_reporting_stores/);
+      assert.match(sql, /public\.stores/);
       assert.match(sql, /FOR SHARE/);
       assert.match(sql, /EXCLUDED\.scraped_at/);
       assert.equal(id, 3);

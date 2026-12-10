@@ -244,7 +244,6 @@ export async function ingestPlumSalesWindow(input: {
   dryRun?: boolean;
   audit: ReturnType<typeof createSalesWindowAudit>;
   nativeHourly?: {
-    storeKeys: string[];
     capture: (payload: PlumSessionPayload) => Promise<void>;
   };
 }) {
@@ -254,7 +253,7 @@ export async function ingestPlumSalesWindow(input: {
   const options: PlumReportOptions = {
     lookbackDays: windowDates.length,
     queuePriority: dryRun ? "dry_run" : "production",
-    hourlyStoreKeys: input.nativeHourly?.storeKeys,
+    hourlyAllStores: Boolean(input.nativeHourly),
   };
   let payload: PlumSessionPayload;
   let expectedStores: DbPlumIngestionStoreConfig[];
@@ -292,11 +291,11 @@ export async function ingestPlumSalesWindow(input: {
         "MOOYAH report coverage does not match its live restaurant roster",
       );
     }
-    if (input.nativeHourly?.storeKeys.length)
-      await input.nativeHourly.capture(payload);
+
     counts.rowsAttempted = discovered.length * windowDates.length;
     await updatePlumIngestionRunProgress(runId, counts, true);
     const resolved = await resolveDiscoveredMooyahStores(runId, discovered);
+    if (input.nativeHourly) await input.nativeHourly.capture(payload);
     const rosterLabels = discovered.flatMap((store) =>
       store.franchisees?.length
         ? [{ store_key: store.storeKey, groups: store.franchisees }]

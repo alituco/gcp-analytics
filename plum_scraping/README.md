@@ -136,12 +136,13 @@ from the other brands. On the first local run, you can also sign in through
 the Chrome window the host opens. Run history shows store results and any
 issues reported during discovery or sales collection.
 
-Each MOOYAH run also requests the native Plum dashboard hourly report for the
-approved reporting stores. Before rollout, apply `0093_mooyah_hourly_sales.sql`
-then `0094_mooyah_sales_access.sql`, and deploy the host scraper, backend and
-frontend together. Platform admins can select all MOOYAH stores evidenced by Plum
+Each MOOYAH run also requests the native Plum dashboard hourly report for every
+restaurant discovered in Plum. Before rollout, apply migrations
+`0093_mooyah_hourly_sales.sql`, `0094_mooyah_sales_access.sql`, and
+`0095_mooyah_plum_franchisees.sql` in order, then deploy the host scraper,
+backend and frontend together. Platform admins can select all MOOYAH stores evidenced by Plum
 sales or dated ingestion results, including stores with missing reports. The
-franchisee rollout and hourly collection cover Gala stores 204 (Alliance),
+franchisee rollout covers Gala stores 204 (Alliance),
 351 (Hollyhock), 353 (Dallas Fort Worth) and 356 (Rockwall). Access Management
 controls module approvals and user grants separately. Both remain off for new
 franchisee accounts until an administrator enables them.
@@ -150,7 +151,8 @@ Dashboard360 stores the returned site, business date, hour indices, signed net
 sales and checks independently from the daily cash totals. An explicitly reported zero
 is preserved. Absent bins and days remain unavailable. Each newer result replaces
 that store’s complete histogram. If an hourly request fails, Ingestion Settings shows a partial run and lists
-the affected store and date. Successful reports are retained.
+the affected store and date. Successful reports are retained. MOOYAH Daypart
+Sales uses Rusty Taco’s time windows and the native hourly report.
 
 ### Backfill historical Daily, Weekly and Hourly Sales
 
@@ -162,7 +164,10 @@ roster. The host subset mapping must contain those store numbers. An explicitly 
 a zero-sales day. A missing rollup leaves the date unavailable. Every explicitly returned native hour, including zero or signed sales, is
 stored as reported. A store-day can have hourly data independently of its daily row.
 
-The command processes date windows sequentially at lower queue priority. The default
+Add `--hourly-only` to fill hourly gaps across all restaurants in the Plum roster without
+changing daily sales. The hourly-only default is seven days per window.
+
+The command processes date windows sequentially at lower queue priority. The daily and hourly default together
 is 28 days per window, with `--window-days 1..35` and optional `--max-windows N`.
 A capped run returns `nextFrom` to continue. Repeating an interval skips complete
 days and retries missing daily or hourly observations.

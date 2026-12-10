@@ -41,6 +41,7 @@ import type {
 } from "../types";
 import {
   dailyWidgets,
+  mooyahDayparts,
   directory,
   loadFacts,
 } from "../../mooyahSales/sharedSales";
@@ -600,6 +601,13 @@ export default function DailySalesDashboard({
     setLiveKpis(model.kpis);
     setLiveTrend(model.trend);
     setLiveTimeHorizons(model.horizons);
+    const dayparts = mooyahDayparts(
+      mooyahFacts,
+      selectedStoreIds,
+      kpiTimeRange,
+    );
+    setLiveDaypartSales(dayparts.data);
+    setLiveDaypartCoverage(dayparts.coverage);
     setLiveTopPerformers(model.top);
     setLiveBottomPerformers(model.bottom);
     setLoadingTimeHorizons(false);

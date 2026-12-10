@@ -419,7 +419,7 @@ def read_cross_listed_sites(client, users, listings, sales_by_site, days, confli
             source_errors.update(missing)
 
 
-def scrape(client, stores, end, lookback, hourly_stores=()):
+def scrape(client, stores, end, lookback, hourly_stores=(), hourly_all_stores=False):
     start = end - timedelta(days=lookback - 1)
     days = {start + timedelta(days=n) for n in range(lookback)}
     requested = defaultdict(list)
@@ -523,7 +523,7 @@ def scrape(client, stores, end, lookback, hourly_stores=()):
                 source_errors.update(missing)
             # A weekly cash report and the POS hourly dashboard are independent reports.
             # Fetch from the site's owning, authenticated franchise context, even when the cash report is absent.
-            if key in hourly_keys and site_id not in hourly_by_site:
+            if (hourly_all_stores or key in hourly_keys) and site_id not in hourly_by_site:
                 hours = hourly_by_site[site_id] = []
                 for day in sorted(days):
                     try:
@@ -562,7 +562,7 @@ def scrape(client, stores, end, lookback, hourly_stores=()):
                 ],
             }
         )
-        if key in hourly_keys:
+        if hourly_all_stores or key in hourly_keys:
             # Distinct site histories for a single location cannot be added without alias reconciliation.
             if len(sites) == 1:
                 hourly_reports.extend(hourly_by_site.get(sites[0]["site_id"], []))
@@ -586,7 +586,7 @@ def scrape(client, stores, end, lookback, hourly_stores=()):
         "discoveredStores": discovered,
         "stores": results,
         "failedStores": failures,
-        **({"hourlyReports": hourly_reports, "hourlyErrors": hourly_errors} if hourly_keys else {}),
+        **({"hourlyReports": hourly_reports, "hourlyErrors": hourly_errors} if hourly_all_stores or hourly_keys else {}),
     }
 
 
@@ -597,6 +597,7 @@ def main():
     parser.add_argument("--end", type=date.fromisoformat, required=True)
     parser.add_argument("--lookback", type=int, choices=range(1, 36), required=True)
     parser.add_argument("--mapping", type=Path)
+    parser.add_argument("--hourly-all-stores", action="store_true")
     parser.add_argument("--hourly-stores", nargs="+", type=int, default=[])
     scope = parser.add_mutually_exclusive_group(required=True)
     scope.add_argument("--stores", nargs="+", type=int)
@@ -613,7 +614,7 @@ def main():
     try:
         client = MooyahClient(json.loads(args.headers.read_text()), json.loads(args.cookies.read_text()))
         try:
-            payload = scrape(client, stores, args.end, args.lookback, args.hourly_stores)
+            payload = scrape(client, stores, args.end, args.lookback, args.hourly_stores, args.hourly_all_stores)
         finally:
             client.http.close()
     except SessionExpired:

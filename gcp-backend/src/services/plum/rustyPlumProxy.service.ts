@@ -106,6 +106,7 @@ export type PlumReportOptions = {
   lookbackDays?: number;
   queuePriority?: PlumHostQueuePriority;
   hourlyStoreKeys?: string[];
+  hourlyAllStores?: boolean;
 };
 
 const DEFAULT_QUEUE_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
@@ -568,6 +569,11 @@ async function requestPlumReport(
           options.hourlyStoreKeys?.length
         )
           body.hourly_store_keys = options.hourlyStoreKeys;
+        if (
+          endpointPath === "/mooyah_plum_daily_sales_report" &&
+          options.hourlyAllStores
+        )
+          body.hourly_all_stores = true;
         if (storeIds && storeIds.length > 0) {
           body.store_ids = storeIds;
         }

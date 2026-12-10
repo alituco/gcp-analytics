@@ -10,6 +10,14 @@ import type { WeeklyStore } from "../weeklySales/api/weeklySalesApi";
 import type { SalesReport, SalesGrain } from "./report";
 
 type Facts = SalesReport & {
+  daypartProfile?: { daypart: string; window: string }[];
+  dayparts?: {
+    storeId: number;
+    date: string;
+    part: number;
+    netCents: number;
+    checks: number;
+  }[];
   fiscal?: Partial<Record<"PTD" | "QTD" | "YTD", string>>;
 };
 type Row = Facts["days"][number];
@@ -95,6 +103,97 @@ function first(date: string, range: string) {
     ? date.slice(0, 4) + "-01-01"
     : shift(date, 1 - (days[range] ?? 1));
 }
+export function mooyahDayparts(
+  report: Facts,
+  keys: number[] | undefined,
+  range: string,
+) {
+  const start = first(report.date, range);
+  const scope = report.stores.filter(
+    (store) => !keys || keys.includes(Number(store.storeKey)),
+  );
+  const ids = new Set(scope.map((store) => store.id));
+  const rows = (report.dayparts ?? []).filter((row) => ids.has(row.storeId));
+  const index = (storeId: number, date: string) => storeId + "/" + date;
+  const covered = new Set(rows.map((row) => index(row.storeId, row.date)));
+  const expected = report.days.filter(
+    (row) =>
+      ids.has(row.storeId) && row.date >= start && row.date <= report.date,
+  );
+  const excludedStores = scope.flatMap((store) => {
+    const salesDays = expected.filter((day) => day.storeId === store.id);
+    const missing = salesDays.filter(
+      (day) => !covered.has(index(store.id, day.date)),
+    );
+    if (!missing.length) return [];
+    const dates = missing.map((day) => day.date).sort();
+    return [
+      {
+        storeId: store.storeKey,
+        storeName: store.name,
+        salesDays: salesDays.length,
+        coveredDays: salesDays.length - missing.length,
+        missingCurrentDays: missing.length,
+        firstMissingDate: dates[0],
+        lastMissingDate: dates.at(-1)!,
+        reason:
+          missing.length === salesDays.length
+            ? ("no_hourly_data" as const)
+            : ("partial_hourly_data" as const),
+      },
+    ];
+  });
+  const excluded = new Set(excludedStores.map((store) => store.storeId));
+  const eligible = new Set(
+    scope
+      .filter((store) => !excluded.has(store.storeKey))
+      .map((store) => store.id),
+  );
+  const current = rows.filter(
+    (row) =>
+      eligible.has(row.storeId) && row.date >= start && row.date <= report.date,
+  );
+  const currentDates = new Set(
+    current.map((row) => index(row.storeId, row.date)),
+  );
+  const prior = rows.filter((row) =>
+    currentDates.has(index(row.storeId, shift(row.date, 364))),
+  );
+  const paired = current.every((row) =>
+    covered.has(index(row.storeId, shift(row.date, -364))),
+  );
+  const net = current.reduce((sum, row) => sum + row.netCents, 0);
+  const sum = (input: typeof rows, part: number) =>
+    input
+      .filter((row) => row.part === part)
+      .reduce(
+        (totals, row) => ({
+          net: totals.net + row.netCents,
+          checks: totals.checks + row.checks,
+        }),
+        { net: 0, checks: 0 },
+      );
+  const data = current.length
+    ? (report.daypartProfile ?? []).map((definition, part) => {
+        const now = sum(current, part),
+          last = sum(prior, part);
+        return {
+          ...definition,
+          sales: now.net / 100,
+          traffic: now.checks,
+          avgCheck: now.checks ? now.net / 100 / now.checks : 0,
+          salesMixPercent: net ? (100 * now.net) / net : 0,
+          lastYearSales: last.net / 100,
+          salesChangePercent: paired ? change(now.net, last.net) : null,
+        };
+      })
+    : [];
+  return {
+    data,
+    coverage: { isComplete: excludedStores.length === 0, excludedStores },
+  };
+}
+
 export function dailyWidgets(
   r: Facts,
   keys: number[] | undefined,

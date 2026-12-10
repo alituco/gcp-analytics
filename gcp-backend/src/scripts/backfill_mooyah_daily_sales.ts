@@ -35,7 +35,8 @@ export function parseDailyBackfillArgs(args: string[]) {
     options: {
       from: { type: "string" },
       to: { type: "string" },
-      "window-days": { type: "string", default: "28" },
+      "window-days": { type: "string" },
+      "hourly-only": { type: "boolean" },
       "max-windows": { type: "string" },
       apply: { type: "boolean" },
       probe: { type: "boolean" },
@@ -56,7 +57,7 @@ export function parseDailyBackfillArgs(args: string[]) {
     to = parseDay(values.to);
   if (
     from > to ||
-    from < "2025-01-01" ||
+    (!values["hourly-only"] && from < "2025-01-01") ||
     to >=
       new Intl.DateTimeFormat("en-CA", {
         timeZone: "America/Los_Angeles",
@@ -65,13 +66,18 @@ export function parseDailyBackfillArgs(args: string[]) {
         day: "2-digit",
       }).format(new Date())
   )
-    throw Error("Choose completed business dates from 2025-01-01 onward");
+    throw Error(
+      "Choose completed business dates (daily sales start at 2025-01-01)",
+    );
   const parsePositive = (s: string) => {
     if (!/^[1-9]\d*$/.test(s) || !Number.isSafeInteger(Number(s)))
       throw Error("Window limits must be positive whole numbers");
     return Number(s);
   };
-  const windowDays = parsePositive(values["window-days"]!);
+  const hourlyOnly = values["hourly-only"] === true;
+  const windowDays = parsePositive(
+    values["window-days"] ?? (hourlyOnly ? "7" : "28"),
+  );
   if (windowDays > 35) throw Error("Plum supports up to 35 days per window");
   if (
     [values.apply, values.probe, values["dry-run"]].filter(Boolean).length > 1
@@ -81,6 +87,7 @@ export function parseDailyBackfillArgs(args: string[]) {
     from,
     to,
     windowDays,
+    hourlyOnly,
     maxWindows: values["max-windows"]
       ? parsePositive(values["max-windows"])
       : Infinity,
@@ -93,15 +100,20 @@ function shift(ymd: string, days: number) {
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
-export async function loadDailyGaps(dates: string[]): Promise<BackfillStore[]> {
+export async function loadDailyGaps(
+  dates: string[],
+  hourlyOnly = false,
+): Promise<BackfillStore[]> {
   const { rows } = await pool.query<BackfillStore>(
-    `SELECT s.id::integer as store_id,s.store_key,
+    `SELECT s.id::integer as store_id,ltrim(s.store_key,'0') AS store_key,
        COALESCE(array_agg(d.day::text ORDER BY d.day) FILTER (WHERE f.id IS NULL OR (f.no_data AND f.source='plum_pos' AND (f.net_sales,f.gross_sales,f.tax,f.trans_count) IS DISTINCT FROM (0::numeric,0::numeric,0::numeric,0))),ARRAY[]::text[]) missing_dates,
        COALESCE(array_agg(d.day::text ORDER BY d.day) FILTER (WHERE h.store_id IS NULL),ARRAY[]::text[]) hourly_dates
-     FROM public.mooyah_sales_reporting_stores r JOIN public.stores s ON s.id=r.store_id AND s.brand_key='mooyah'
+     FROM public.stores s
+     JOIN ${hourlyOnly ? "public.mooyah_plum_franchisees r ON r.store_key=ltrim(s.store_key,'0')" : "public.mooyah_sales_reporting_stores r ON r.store_id=s.id"}
      CROSS JOIN unnest($1::date[]) d(day)
      LEFT JOIN public.plum_daily_store_sales f ON f.store_id=s.id AND f.brand_key=s.brand_key AND f.business_date=d.day
      LEFT JOIN public.mooyah_plum_hourly_reports h ON h.store_id=s.id AND h.business_date=d.day
+     WHERE s.brand_key='mooyah'
      GROUP BY s.id,s.store_key ORDER BY s.store_key`,
     [dates],
   );
@@ -204,10 +216,13 @@ export async function runDailyBackfill(
     )
       dates.push(d);
     const end = dates[dates.length - 1];
-    const scope = await loadDailyGaps(dates),
-      selected = scope.filter(
-        (s) => s.missing_dates.length || s.hourly_dates?.length,
-      );
+    const loaded = await loadDailyGaps(dates, args.hourlyOnly);
+    const scope = args.hourlyOnly
+      ? loaded.map((store) => ({ ...store, missing_dates: [] }))
+      : loaded;
+    const selected = scope.filter(
+      (s) => s.missing_dates.length || s.hourly_dates?.length,
+    );
     const attempted = selected.reduce(
       (sum, s) => sum + s.missing_dates.length,
       0,
@@ -246,7 +261,9 @@ export async function runDailyBackfill(
       try {
         const payload = await fetchReport(
           end,
-          selected.map((s) => Number(s.store_key)),
+          args.hourlyOnly
+            ? undefined
+            : selected.map((s) => Number(s.store_key)),
           {
             lookbackDays: dates.length,
             queuePriority: "dry_run",
@@ -255,7 +272,17 @@ export async function runDailyBackfill(
               .map((s) => s.store_key),
           },
         );
-        const eligible = historicalDailyRows(payload, dates, scope);
+        if (
+          payload.reportType !== "mooyah_daily_sales" ||
+          payload.windowStart !== start ||
+          payload.windowEnd !== end
+        )
+          throw Error(
+            "Historical Plum response did not match the requested brand and window",
+          );
+        const eligible = args.hourlyOnly
+          ? []
+          : historicalDailyRows(payload, dates, scope);
         const hourlyKeys = selected
           .filter((s) => s.hourly_dates?.length)
           .map((s) => s.store_key);
@@ -310,7 +337,9 @@ export async function runDailyBackfill(
             });
           counts.rowsUpserted = written.length;
           filled += written.length;
-          const stillMissing = await loadDailyGaps(dates);
+          const stillMissing = args.hourlyOnly
+            ? []
+            : await loadDailyGaps(dates);
           const failures = stillMissing.flatMap((s) =>
             s.missing_dates.map((d) => ({
               storeKey: s.store_key,
@@ -342,7 +371,7 @@ export async function runDailyBackfill(
           if (!finalized)
             throw Error("Historical run was superseded before completion");
           console.log(
-            `  run ${runId}: ${written.length} daily store-days saved, ${counts.rowsFailed} daily store-days still missing`,
+            `  run ${runId}: ${nativeCount} hourly store-days saved, ${written.length} daily store-days saved, ${counts.rowsFailed} daily store-days still missing`,
           );
         }
       } catch (e) {

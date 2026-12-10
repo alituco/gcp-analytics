@@ -53,7 +53,7 @@ export interface DaypartSalesDatum {
   avgCheck: number;
   salesMixPercent: number;
   lastYearSales: number;
-  salesChangePercent: number;
+  salesChangePercent: number | null;
 }
 
 export interface DaypartCoverageExcludedStore {

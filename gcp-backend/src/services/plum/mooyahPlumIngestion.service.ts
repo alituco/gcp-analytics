@@ -9,7 +9,6 @@ import {
   mooyahHourlySourceFailures,
   recordMooyahHourlyFailure,
   saveMooyahNativeHours,
-  mooyahHourlyStoreKeys,
 } from "./mooyahHourlySales.service";
 import { formatPlumError } from "./rustyPlumProxy.service";
 import {
@@ -53,17 +52,6 @@ export async function executeMooyahPlumIngestion(
       targetBusiDate,
       options.lookbackDays ?? 7,
     );
-    let storeKeys: string[] = [];
-    try {
-      storeKeys = await mooyahHourlyStoreKeys();
-    } catch {
-      addFailure(
-        failures,
-        "Hourly sales",
-        "Could not load the hourly reporting store list.",
-      );
-      await recordMooyahHourlyFailure(runId, "hourly_roster_failed");
-    }
     await ingestPlumSalesWindow({
       brandKey,
       runId,
@@ -72,8 +60,9 @@ export async function executeMooyahPlumIngestion(
       dryRun: options.dryRun,
       audit,
       nativeHourly: {
-        storeKeys,
         capture: async (payload) => {
+          const storeKeys =
+            payload.discoveredStores?.map((store) => store.storeKey) ?? [];
           const hourlyFailures = mooyahHourlySourceFailures(
             payload,
             windowDates,

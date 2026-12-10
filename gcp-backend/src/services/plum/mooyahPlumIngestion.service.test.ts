@@ -55,12 +55,6 @@ function mockRun(
     });
   });
   t.mock.method(pool, "query", async (sql: string, values: unknown[]) => {
-    if (
-      sql.includes(
-        "SELECT s.store_key FROM public.mooyah_sales_reporting_stores",
-      )
-    )
-      return { rows: storeKeys.map((store_key) => ({ store_key })) };
     if (sql.includes("INSERT INTO public.stores")) {
       assert.deepEqual(values[0], storeKeys);
       assert.match(sql, /Mooyah \/ Ownership Unconfirmed/);
@@ -141,7 +135,7 @@ test("MOOYAH manual-length sales window calls one sales endpoint and stores an a
         busi_date: businessDate,
         all_stores: true,
         lookback_days: 1,
-        hourly_store_keys: ["356"],
+        hourly_all_stores: true,
       },
     },
   ]);

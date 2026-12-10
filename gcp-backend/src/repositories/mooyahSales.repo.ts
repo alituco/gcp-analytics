@@ -1,3 +1,4 @@
+import { getDaypartProfile } from "../services/dayparts/daypartProfiles";
 import { pool } from "../config/db";
 import type { Pool } from "pg";
 import { getAccessExecution } from "../services/accessV2/runtime";
@@ -171,6 +172,32 @@ export async function readMooyahSales(
         JOIN authorized_days d ON d.id=h.store_id AND d.day=h.business_date), '[]'::jsonb) AS hourly,
       '[]'::jsonb AS days, '[]'::jsonb AS history, NULL::jsonb AS comparison
     FROM bounds b WHERE ${allowedSelection}`;
+  const daypartProfile = getDaypartProfile("mooyah");
+  const daypartCase = daypartProfile
+    .map((part, index) => {
+      const operator = part.startHour < part.endHour ? "AND" : "OR";
+      return `WHEN ((h.hour % 24) >= ${part.startHour} ${operator} (h.hour % 24) < ${part.endHour}) THEN ${index}`;
+    })
+    .join(" ");
+  const dayparts =
+    view === "daily" && lookback
+      ? `, hourly_dayparts AS (
+    SELECT DISTINCT d.id,d.day FROM candidates d CROSS JOIN bounds b
+    WHERE ${periodScope} AND d.day BETWEEN (b.finish - 89 - CASE WHEN d.previous THEN 364 ELSE 0 END)
+      AND (b.finish - CASE WHEN d.previous THEN 364 ELSE 0 END)
+  ), daypart_totals AS (
+    SELECT h.store_id,h.business_date,CASE ${daypartCase} END AS part,
+      (sum(h.net_sales)*100)::bigint AS net_cents,sum(h.trans_count) AS checks
+    FROM public.mooyah_plum_hourly_sales h
+    JOIN hourly_dayparts d ON d.id=h.store_id AND d.day=h.business_date
+    GROUP BY 1,2,3
+  )`
+      : "";
+  const daypartResult = dayparts
+    ? `,coalesce((SELECT jsonb_agg(jsonb_build_object(
+    'storeId',store_id,'date',business_date,'part',part,'netCents',net_cents,'checks',checks))
+    FROM daypart_totals),'[]'::jsonb) AS dayparts`
+    : "";
   const dailyReport = `, candidates AS (
       SELECT false AS previous,id,day FROM authorized_days
       UNION ALL SELECT true,id,day - 364 FROM authorized_days WHERE day - 364 >= DATE '0001-01-01'
@@ -198,8 +225,9 @@ export async function readMooyahSales(
       FROM facts c LEFT JOIN facts p ON p.previous AND p.id=c.id AND p.day=c.day-364
       WHERE NOT c.previous GROUP BY ${historyBucket}
     )
+    ${dayparts}
     SELECT b.finish::text AS date, b.start::text AS start, b.finish::text AS end,
-      ${stores} AS stores,
+      ${stores} AS stores ${daypartResult},
       coalesce(cur.expected, '[]'::jsonb) AS expected, coalesce(cur.days, '[]'::jsonb) AS days,
       '[]'::jsonb AS hourly,
       coalesce((SELECT jsonb_agg(jsonb_build_object(

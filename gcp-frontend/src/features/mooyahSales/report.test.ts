@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dailyWidgets, directory } from "./sharedSales";
+import { dailyWidgets, directory, mooyahDayparts } from "./sharedSales";
 import type { SalesReport } from "./report";
 
 const date = "2026-12-03";
@@ -64,4 +64,18 @@ test("partial history compares the same stores while preserving the current sale
   assert.equal(sales.previousValue, 10);
   assert.equal(sales.changePercent?.toFixed(1), "29.5");
   assert.equal(sales.comparisonLabel, "vs LY · 1 matched store");
+});
+
+test("dayparts use native hourly totals and label sales coverage gaps", () => {
+  const facts = {
+    ...report,
+    days: [...report.days, { ...report.days[0], storeId: 67 }],
+    daypartProfile: [{ daypart: "Lunch", window: "10:00am - 2:00pm" }],
+    dayparts: [{ storeId: 41, date, part: 0, netCents: 1200, checks: 2 }],
+  };
+  const result = mooyahDayparts(facts, undefined, "1D");
+  assert.equal(result.data[0].sales, 12);
+  assert.equal(result.data[0].traffic, 2);
+  assert.equal(result.data[0].salesChangePercent, null);
+  assert.equal(result.coverage.excludedStores[0].storeId, "102");
 });
