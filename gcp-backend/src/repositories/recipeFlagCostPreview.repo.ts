@@ -45,7 +45,15 @@ function proposedVersion(
     (v) => v.baseline || v.effectiveDate <= effectiveDate,
   );
   const version: CostVersion = prior
-    ? { ...prior, baseline: false, effectiveDate }
+    ? {
+        ...prior,
+        baseline: false,
+        effectiveDate,
+        components: prior.components.map((line) => ({
+          ...line,
+          portionRecordedHere: false,
+        })),
+      }
     : {
         effectiveDate,
         baseline: false,
@@ -59,6 +67,7 @@ function proposedVersion(
           unit: c.sourceUnit ?? c.unit,
         })),
       };
+  version.sequence = Infinity;
   if (flag.kind === "prep_yield") {
     if (version.kind !== "prep" || unit === "ea") stale();
     version.batchYieldOz =
@@ -74,7 +83,6 @@ function proposedVersion(
       line.ingredientId !== flag.ingredientId
     )
       stale();
-    version.components = version.components.slice();
     if (flag.purchasePortion) {
       if (flag.purchasePortion.unit !== unit) stale();
       version.components[index] = {
@@ -95,10 +103,16 @@ function proposedVersion(
         evidence: {},
         purchasePortion: null,
         portionConfirmed: true,
+        portionRecordedHere: true,
       };
     }
   }
-  return { ...row, versions: [version, ...(row.versions ?? [])] };
+  const versions = [version, ...(row.versions ?? [])].sort(
+    (a, b) =>
+      Number(a.baseline) - Number(b.baseline) ||
+      b.effectiveDate.localeCompare(a.effectiveDate),
+  );
+  return { ...row, versions };
 }
 
 /** Apply the proposed change only to this in-memory cost graph, with the same dated review scope as the writer. */
@@ -150,7 +164,14 @@ export function contextAfterFlagAnswer(
           ]),
         );
         prepBatchMeasurements = [
-          { prepId, quantity, unit, effectiveDate, reviewedMembers },
+          {
+            prepId,
+            quantity,
+            unit,
+            effectiveDate,
+            reviewedMembers,
+            recordedAt: Infinity,
+          },
           ...prepBatchMeasurements,
         ];
       } else {
@@ -173,6 +194,7 @@ export function contextAfterFlagAnswer(
             quantity,
             effectiveDate,
             reviewKind: "measurement",
+            recordedAt: Infinity,
             reviewedMembers,
           },
           ...conversions,

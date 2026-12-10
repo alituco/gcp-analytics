@@ -350,9 +350,13 @@ export default function RecipeCatalogViewer({
             ? openRecipe(recipeId)
             : backToList()
         }
-        onSaved={(id, date) => {
+        onSaved={(id, date, yieldOnly) => {
           setReload((value) => value + 1);
-          setSavedMessage("Recipe saved · Effective " + dateLabel(date));
+          setSavedMessage(
+            yieldOnly
+              ? "Batch yield updated for every date that uses the same batch recipe."
+              : "Recipe saved · Effective " + dateLabel(date),
+          );
           navigate(
             date > businessDate()
               ? {}

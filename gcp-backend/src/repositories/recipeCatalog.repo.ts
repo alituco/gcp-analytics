@@ -231,10 +231,47 @@ function sourceInfo(row: {
 
 function nextEffectiveDateColumn(showSchedule: boolean, cutoffSql: string) {
   if (!showSchedule) return "";
+  // Compare the winning definitions on either side of each future date. An
+  // intervening save can supersede an edit on the same day, or be backdated.
+  // Batch yields apply across matching definitions, so only compare recipe
+  // identity and ingredient lines when looking for a scheduled change.
   return `(SELECT to_char(min(f.effective_date),'YYYY-MM-DD')
-        FROM recipe_catalog.recipe_versions f
-        WHERE r.scheduled_date IS NULL AND f.brand_key = r.brand_key AND f.recipe_id = r.id
-          AND f.effective_date > ${cutoffSql}) AS next_effective_date,`;
+        FROM (
+          SELECT DISTINCT ON (f.effective_date) f.*
+          FROM recipe_catalog.recipe_versions f
+          WHERE r.scheduled_date IS NULL AND f.brand_key = r.brand_key AND f.recipe_id = r.id
+            AND f.effective_date > ${cutoffSql}
+          ORDER BY f.effective_date, f.sequence DESC
+        ) f
+        LEFT JOIN LATERAL (
+          SELECT v.id, v.name, v.kind FROM recipe_catalog.recipe_versions v
+          WHERE v.brand_key=f.brand_key AND v.recipe_id=f.recipe_id AND v.effective_date < f.effective_date
+          ORDER BY v.effective_date DESC, v.sequence DESC LIMIT 1
+        ) prior ON true
+        WHERE prior.id IS NULL OR (f.name,f.kind) IS DISTINCT FROM (prior.name,prior.kind)
+          OR EXISTS (
+            SELECT 1
+            FROM (SELECT * FROM recipe_catalog.recipe_version_lines WHERE version_id=f.id) n
+            FULL JOIN (SELECT * FROM recipe_catalog.recipe_version_lines WHERE version_id=prior.id) p USING (position)
+            LEFT JOIN recipe_catalog.recipe_components s ON s.id=n.source_component_id AND s.recipe_id=f.recipe_id
+            LEFT JOIN recipe_catalog.recipe_versions review ON review.id=n.portion_confirmed_version_id
+            WHERE n.id IS NULL OR p.id IS NULL
+              OR (n.source_component_id,n.ingredient_id,n.sub_recipe_id)
+                IS DISTINCT FROM (p.source_component_id,p.ingredient_id,p.sub_recipe_id)
+              OR ((n.quantity,n.unit,n.purchase_ingredient_id,n.purchase_quantity,n.purchase_unit,n.portion_confirmed_version_id)
+                IS DISTINCT FROM (p.quantity,p.unit,p.purchase_ingredient_id,p.purchase_quantity,p.purchase_unit,p.portion_confirmed_version_id)
+                AND NOT COALESCE((
+                  -- A recorded workbook equivalent describes the existing row.
+                  -- Editing a workbook "each" count changes the recipe itself.
+                  s.id IS NOT NULL AND (review.effective_date=f.effective_date OR
+                    (p.portion_confirmed_version_id IS NOT NULL AND (p.quantity,p.unit) IS NOT DISTINCT FROM (n.quantity,n.unit)))
+                  AND n.portion_confirmed_version_id IS NOT NULL
+                  AND (n.ingredient_id,n.sub_recipe_id) IS NOT DISTINCT FROM (s.ingredient_id,s.sub_recipe_id)
+                  AND ((p.quantity,p.unit) IS NOT DISTINCT FROM (s.quantity,s.unit_raw) OR p.portion_confirmed_version_id IS NOT NULL)
+                  AND NOT (s.unit_raw='ea' AND ((n.unit='ea' AND n.quantity IS DISTINCT FROM s.quantity)
+                                             OR (p.unit='ea' AND p.quantity IS DISTINCT FROM s.quantity)))
+                ),false))
+          )) AS next_effective_date,`;
 }
 
 export async function listCatalogRecipeIndex(

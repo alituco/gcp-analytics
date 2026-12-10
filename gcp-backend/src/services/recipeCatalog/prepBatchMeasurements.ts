@@ -19,6 +19,7 @@ export type PrepBatchMeasurement = {
   /** Amount of prepared product represented by one workbook Batch. */
   quantity: number;
   effectiveDate: string;
+  recordedAt?: number;
   reviewedMembers?: Record<string, PrepBatchSource> | null;
 };
 
@@ -29,7 +30,7 @@ export async function listPrepBatchMeasurements(
 ): Promise<PrepBatchMeasurement[]> {
   if (brand !== "mooyah" || !prepIds.length) return [];
   const result = await db.query<PrepBatchMeasurement>(
-    `SELECT prep_id AS "prepId", unit, quantity::float8 AS quantity, effective_date::text AS "effectiveDate", reviewed_members AS "reviewedMembers"
+    `SELECT prep_id AS "prepId", unit, quantity::float8 AS quantity, effective_date::text AS "effectiveDate", reviewed_members AS "reviewedMembers", EXTRACT(EPOCH FROM recorded_at)::float8 AS "recordedAt"
      FROM recipe_catalog.prep_batch_measurements WHERE brand_key=$1 AND prep_id=ANY($2::uuid[])
      ORDER BY effective_date DESC, recorded_at DESC, review_revision DESC`,
     [brand, prepIds],
@@ -134,20 +135,25 @@ export function applyPrepBatchMeasurements(
       const source = prepBatchReviewSource(recipe, line, child);
       if (!source) return line;
       const key = `portion:${recipe.id}:${line.id}`;
-      const entry = entries.find(
-        (e) =>
-          (!line.workbookEntryEndsOn ||
-            e.effectiveDate < line.workbookEntryEndsOn) &&
-          (!e.reviewedMembers || e.reviewedMembers[key]),
-      );
+      const entry = entries.find((e) => {
+        if (
+          line.workbookEntryEndsOn &&
+          e.effectiveDate >= line.workbookEntryEndsOn
+        )
+          return false;
+        if (!e.reviewedMembers) return true;
+        if (
+          line.workbookEntryStartsOn &&
+          e.effectiveDate < line.workbookEntryStartsOn
+        )
+          return false;
+        const reviewed = e.reviewedMembers[key];
+        return (
+          reviewed?.sourceQuantity === source.sourceQuantity &&
+          reviewed.basis === source.basis
+        );
+      });
       if (!entry) return line;
-      const reviewed = entry.reviewedMembers?.[key];
-      if (
-        reviewed &&
-        (reviewed.sourceQuantity !== source.sourceQuantity ||
-          reviewed.basis !== source.basis)
-      )
-        return line;
       return {
         ...line,
         quantity: String(source.sourceQuantity * entry.quantity),

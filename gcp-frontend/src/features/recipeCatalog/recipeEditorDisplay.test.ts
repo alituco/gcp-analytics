@@ -9,6 +9,7 @@ import {
   fluidOunces,
   formatQuantity,
   hasEnteredPortion,
+  isBatchYieldOnlyChange,
   lineForChoice,
   measuredWeight,
   mergeReviewedLines,
@@ -97,6 +98,38 @@ const line: RecipeLine = {
   quantity: 3,
   unit: "pump",
 };
+test("yield-only edits use measurement wording while new recipes and combined edits keep their start dates", () => {
+  const prep: RecipeDefinition = {
+    name: "Sauce",
+    kind: "prep",
+    batchYieldOz: 12,
+    lines: [line],
+  };
+  const volume = { ...prep, batchYieldOz: null, batchYieldFlOz: 8 };
+  assert.ok(isBatchYieldOnlyChange(prep, volume));
+  assert.ok(isBatchYieldOnlyChange(prep, { ...prep, batchYieldOz: 14 }));
+  assert.ok(
+    isBatchYieldOnlyChange(volume, { ...volume, batchYieldFlOz: null }),
+  );
+  assert.equal(isBatchYieldOnlyChange(null, volume), false);
+  assert.equal(
+    isBatchYieldOnlyChange(prep, { ...prep, batchYieldFlOz: null }),
+    false,
+  );
+  for (const combined of [
+    { ...volume, name: "Hot sauce" },
+    { ...volume, lines: [] },
+    { ...volume, lines: [{ ...line, ingredientId: "pepper" }] },
+    { ...volume, lines: [{ ...line, quantity: 2 }] },
+    {
+      ...volume,
+      lines: [{ ...line, portionConfirmationRevision: "reviewed" }],
+    },
+  ]) {
+    assert.equal(isBatchYieldOnlyChange(prep, combined), false);
+  }
+});
+
 test("in-editor review updates the measured line while preserving unrelated draft edits", () => {
   const other = { ...line, sourceComponentId: null, ingredientId: "onion" };
   const before: RecipeDefinition = {

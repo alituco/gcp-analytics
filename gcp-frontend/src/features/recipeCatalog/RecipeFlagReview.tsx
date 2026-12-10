@@ -291,11 +291,13 @@ export function RecipeFlagReview({
             This measurement applies wherever MOOYAH uses this supplier product.
           </p>
         )}
-        <p className={styles.context}>
-          {flag.kind === "prep_yield"
-            ? batchYieldHistoryNote
-            : `${reviewsRecipeMeasurement(flag) ? "Recipe as of" : "Effective"} ${dateLabel(date)}`}
-        </p>
+        {flag.kind === "prep_yield" ? (
+          <p className={styles.context}>{batchYieldHistoryNote}</p>
+        ) : (
+          !reviewsRecipeMeasurement(flag) && (
+            <p className={styles.context}>Effective {dateLabel(date)}</p>
+          )
+        )}
         {!product && !group && !state && !error && (
           <RecipeSkeleton variant="line" label="Checking affected recipes" />
         )}
