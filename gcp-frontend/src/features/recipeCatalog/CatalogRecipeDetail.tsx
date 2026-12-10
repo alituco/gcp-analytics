@@ -208,10 +208,10 @@ export function CatalogRecipeDetail({
   const missing = summary
     ? summary.requiredInputs - summary.pricedInputs
     : null;
-  const purchasedRanch = summary?.lines?.find(
-    (line) => line.componentId === "bottled_ranch",
+  const purchasedIngredient = summary?.lines?.find(
+    (line) => line.purchasedForRecipeId === recipe.recipeId,
   );
-  const ingredientRows = purchasedRanch ? [] : recipe.components;
+  const ingredientRows = purchasedIngredient ? [] : recipe.components;
   const isPrep = recipe.recipeType === "prep";
   const per = isPrep ? (history?.servingEstimate ? "drink" : "batch") : "item";
   const basisDate = asOf || history?.definitionDate || businessDate();
@@ -424,13 +424,8 @@ export function CatalogRecipeDetail({
         ) : (
           <span role="status">Current purchase costs are unavailable.</span>
         )}
-        {summary?.ranchSource && (
-          <span>
-            Ranch · {summary.ranchSource}
-            {summary.ranchInvoices?.length
-              ? " · " + summary.ranchInvoices.join(", ")
-              : ""}
-          </span>
+        {summary?.prepCostSource && (
+          <span>Prep cost · {summary.prepCostSource}</span>
         )}
         {cutoff && <span>Latest purchase prices through {cutoff}</span>}
         {recipe.cost?.baseMixOnly && <span>Base mix only</span>}
@@ -476,20 +471,44 @@ export function CatalogRecipeDetail({
                 </tr>
               </thead>
               <tbody>
-                {purchasedRanch && (
+                {purchasedIngredient && (
                   <tr>
-                    <td>{purchasedRanch.quantity} fl oz</td>
                     <td>
-                      Bottled ranch dressing{" "}
-                      <small>{money(purchasedRanch.unitPrice)} per fl oz</small>
+                      {purchasedIngredient.quantity} {purchasedIngredient.unit}
                     </td>
-                    <td>{money(purchasedRanch.cost)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className={css.name}
+                        onClick={() =>
+                          onOpenIngredient(purchasedIngredient.ingredientId)
+                        }
+                      >
+                        {purchasedIngredient.name}
+                      </button>{" "}
+                      <small>
+                        {money(purchasedIngredient.unitPrice)} per{" "}
+                        {purchasedIngredient.unit}
+                      </small>
+                    </td>
+                    <td>{money(purchasedIngredient.cost)}</td>
                   </tr>
                 )}
                 {ingredientRows.map((line) => {
                   const cost = summary?.componentCosts.find(
                     (c) => c.componentId === line.componentId,
                   );
+                  const purchasedNames = [
+                    ...new Set(
+                      summary?.lines
+                        .filter(
+                          (part) =>
+                            part.componentId === line.componentId &&
+                            part.purchasedForRecipeId,
+                        )
+                        .map((part) => part.name),
+                    ),
+                  ];
                   const accepted = acceptedComponentQuantity(cost);
                   const review = cost?.portionReview;
                   const questions = questionsByLine.get(line.componentId);
@@ -544,6 +563,11 @@ export function CatalogRecipeDetail({
                           </button>
                         ) : (
                           "Unavailable input"
+                        )}
+                        {purchasedNames.length > 0 && (
+                          <small>
+                            Purchased alternative · {purchasedNames.join(", ")}
+                          </small>
                         )}
                         {accepted &&
                           !direct &&

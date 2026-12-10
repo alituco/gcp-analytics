@@ -162,6 +162,7 @@ function ChooseComponent({
   date,
   priceCache,
   current,
+  ingredientsOnly = false,
   onChoose,
   onCancel,
 }: {
@@ -169,6 +170,7 @@ function ChooseComponent({
   date: string;
   priceCache: Map<string, number | null>;
   current?: string;
+  ingredientsOnly?: boolean;
   onChoose: (option: ComponentChoice) => void;
   onCancel: () => void;
 }) {
@@ -179,12 +181,13 @@ function ChooseComponent({
     () =>
       options.filter(
         (option) =>
-          option.id !== current &&
+          (!ingredientsOnly || option.type === "ingredient") &&
+          (ingredientsOnly || option.id !== current) &&
           option.name
             .toLocaleLowerCase()
             .includes(search.trim().toLocaleLowerCase()),
       ),
-    [options, current, search],
+    [options, current, search, ingredientsOnly],
   );
   const groups = useMemo(
     () =>
@@ -202,6 +205,7 @@ function ChooseComponent({
     typeof groups | null
   >(null);
   useEffect(() => {
+    if (ingredientsOnly) return;
     const missing = groups.flatMap((group) =>
       group.visible.filter((option) => !priceCache.has(option.id)),
     );
@@ -241,11 +245,11 @@ function ChooseComponent({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [groups, priceCache, date]);
+  }, [groups, priceCache, date, ingredientsOnly]);
   return (
     <div className={styles.chooser}>
       <label className={styles.label}>
-        Find an ingredient or prep
+        {ingredientsOnly ? "Find an ingredient" : "Find an ingredient or prep"}
         <input
           autoFocus
           type="search"
@@ -285,6 +289,9 @@ function ChooseComponent({
                   <button
                     type="button"
                     key={option.id}
+                    aria-pressed={
+                      ingredientsOnly ? option.id === current : undefined
+                    }
                     onClick={() => onChoose(option)}
                   >
                     <i
@@ -294,19 +301,21 @@ function ChooseComponent({
                       }
                     />
                     <span>{option.name}</span>
-                    <small
-                      className={
-                        priceLoading ? styles.optionPricePending : undefined
-                      }
-                    >
-                      {priceLoading ? (
-                        <RecipeSkeleton variant="line" />
-                      ) : price == null ? (
-                        "Price unavailable"
-                      ) : (
-                        amount(price) + " / " + unit
-                      )}
-                    </small>
+                    {!ingredientsOnly && (
+                      <small
+                        className={
+                          priceLoading ? styles.optionPricePending : undefined
+                        }
+                      >
+                        {priceLoading ? (
+                          <RecipeSkeleton variant="line" />
+                        ) : price == null ? (
+                          "Price unavailable"
+                        ) : (
+                          amount(price) + " / " + unit
+                        )}
+                      </small>
+                    )}
                   </button>
                 );
               })}
@@ -570,7 +579,9 @@ export function RecipeEditor({
   const [lines, setLines] = useState<DraftLine[]>([]);
   const nextKey = useRef(0);
   const [selectedYieldUnit, setYieldUnit] = useState("oz");
-  const [picker, setPicker] = useState<number | "add" | null>(null);
+  const [picker, setPicker] = useState<number | "add" | "alternative" | null>(
+    null,
+  );
   const [ack, setAck] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -681,8 +692,6 @@ export function RecipeEditor({
           const source = record?.definition ?? blank;
           setDraft({
             ...source,
-            purchasedAlternative:
-              mode === "edit" ? source.purchasedAlternative : null,
             name: mode === "duplicate" ? source.name + " (copy)" : source.name,
           });
           setLines(
@@ -782,7 +791,8 @@ export function RecipeEditor({
     () => ({
       name: draft.name.trim(),
       kind: draft.kind,
-      purchasedAlternative: draft.purchasedAlternative ?? null,
+      alternativeIngredientId:
+        draft.kind === "prep" ? (draft.alternativeIngredientId ?? null) : null,
       batchYieldOz: draft.kind === "prep" ? draft.batchYieldOz : null,
       batchYieldFlOz:
         draft.kind === "prep" ? (draft.batchYieldFlOz ?? null) : null,
@@ -1777,32 +1787,66 @@ export function RecipeEditor({
                     </button>
                   )}
                 </section>
-                {mode === "edit" && state?.canUseBottledRanch && (
-                  <section className={styles.card}>
-                    <label className={styles.label}>
-                      Purchased alternative (optional)
-                      <select
-                        value={draft.purchasedAlternative ?? ""}
-                        onChange={(event) => {
+                {draft.kind === "prep" && (
+                  <section
+                    className={styles.card}
+                    aria-label="Purchased alternative"
+                  >
+                    <h2>Purchased alternative (optional)</h2>
+                    {picker === "alternative" ? (
+                      <ChooseComponent
+                        ingredientsOnly
+                        date={date}
+                        priceCache={pickerPrices}
+                        options={choices}
+                        current={draft.alternativeIngredientId ?? undefined}
+                        onChoose={(option) => {
                           edit();
                           setDraft({
                             ...draft,
-                            purchasedAlternative:
-                              event.target.value === "bottled_ranch"
-                                ? "bottled_ranch"
-                                : null,
+                            alternativeIngredientId: option.id,
                           });
+                          setPicker(null);
                         }}
-                      >
-                        <option value="">None</option>
-                        <option value="bottled_ranch">
-                          Bottled ranch dressing
-                        </option>
-                      </select>
-                    </label>
+                        onCancel={() => setPicker(null)}
+                      />
+                    ) : (
+                      <>
+                        {draft.alternativeIngredientId && (
+                          <p>
+                            {names.get(draft.alternativeIngredientId) ??
+                              "Unavailable ingredient"}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          className={shared.secondaryButton}
+                          onClick={() => setPicker("alternative")}
+                        >
+                          {draft.alternativeIngredientId
+                            ? "Change ingredient"
+                            : "Choose ingredient"}
+                        </button>
+                        {draft.alternativeIngredientId && (
+                          <button
+                            type="button"
+                            className={shared.secondaryButton}
+                            onClick={() => {
+                              edit();
+                              setDraft({
+                                ...draft,
+                                alternativeIngredientId: null,
+                              });
+                            }}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </>
+                    )}
                     <p>
-                      Use the store’s bottled ranch price when the house-made
-                      recipe is missing a price.
+                      Use this ingredient’s store price when the house-made prep
+                      is missing a price.
                     </p>
                   </section>
                 )}

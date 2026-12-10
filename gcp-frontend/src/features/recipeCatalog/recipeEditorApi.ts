@@ -20,7 +20,7 @@ export type RecipeDefinition = {
   name: string;
   kind: CatalogRecipeType;
   batchYieldOz: number | null;
-  purchasedAlternative?: "bottled_ranch" | null;
+  alternativeIngredientId?: string | null;
   batchYieldFlOz?: number | null;
   lines: RecipeLine[];
 };
@@ -43,7 +43,6 @@ export type RecipeChange = {
   previousDefinition: RecipeDefinition | null;
 };
 export type EditorState = {
-  canUseBottledRanch?: boolean;
   recipeId: string;
   definition: RecipeDefinition | null;
   revision: string;

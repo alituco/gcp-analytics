@@ -20,7 +20,7 @@ import {
 } from "./recipePortions";
 
 const brand = "mooyah";
-const ranchPrepId = "2716c032-24bf-8344-919c-6efc41897d07";
+
 type Query = Pick<PoolClient, "query">;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 
@@ -39,7 +39,7 @@ export type RecipeDefinition = {
   name: string;
   kind: "menu" | "prep" | "recipe";
   batchYieldOz: number | null;
-  purchasedAlternative?: "bottled_ranch" | null;
+  alternativeIngredientId?: string | null;
   batchYieldFlOz?: number | null;
   lines: RecipeLine[];
 };
@@ -101,12 +101,9 @@ export function parseRecipeDefinition(value: unknown): RecipeDefinition {
     invalid("Enter a recipe name of up to 300 characters.");
   if (raw.kind !== "menu" && raw.kind !== "prep" && raw.kind !== "recipe")
     invalid("Choose a recipe type.");
-  const alternative = raw.purchasedAlternative;
-  if (
-    alternative != null &&
-    (alternative !== "bottled_ranch" || raw.kind !== "prep")
-  )
-    invalid("Choose a valid purchased alternative.");
+  const alternative = id(raw.alternativeIngredientId);
+  if (alternative && raw.kind !== "prep")
+    invalid("Only prep recipes can use a purchased alternative.");
   const batchYieldOz = numeric(raw.batchYieldOz);
   const batchYieldFlOz = numeric(raw.batchYieldFlOz);
   if (
@@ -150,8 +147,8 @@ export function parseRecipeDefinition(value: unknown): RecipeDefinition {
     kind: raw.kind,
     batchYieldOz,
     lines,
-    ...(alternative !== undefined
-      ? { purchasedAlternative: alternative as "bottled_ranch" | null }
+    ...(raw.alternativeIngredientId !== undefined
+      ? { alternativeIngredientId: alternative }
       : {}),
     ...(raw.batchYieldFlOz !== undefined ? { batchYieldFlOz } : {}),
   };
@@ -192,7 +189,7 @@ async function loadRecipe(
     `SELECT v.id, v.sequence, CASE WHEN v.is_baseline THEN NULL ELSE v.effective_date::text END AS "effectiveDate",
       to_char(v.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "recordedAt",
       u.email AS "actorEmail", v.replaced_version_id AS replaced, jsonb_build_object(
-        'name',v.name,'kind',v.kind,'batchYieldOz',v.batch_yield_oz,'batchYieldFlOz',v.batch_yield_fl_oz,'purchasedAlternative',v.purchased_alternative,'lines',
+        'name',v.name,'kind',v.kind,'batchYieldOz',v.batch_yield_oz,'batchYieldFlOz',v.batch_yield_fl_oz,'alternativeIngredientId',v.alternative_ingredient_id,'lines',
         COALESCE((SELECT jsonb_agg(${jsonLine("l", "source_component_id", "unit")} ||
           jsonb_strip_nulls(jsonb_build_object('portionConfirmationRevision', l.portion_confirmed_version_id,
             'purchasePortion', CASE WHEN l.purchase_ingredient_id IS NOT NULL THEN jsonb_build_object(
@@ -373,7 +370,6 @@ export async function getRecipeEditor(recipeId: string, asOfDate: string) {
       recipeId,
       definition,
       importedAmounts,
-      canUseBottledRanch: recipeId === ranchPrepId,
       revision: recipe.revision,
       firstEffectiveDate: recipe.firstEffectiveDate,
       impact,
@@ -508,12 +504,10 @@ async function validateTargets(
   groupFlagUnits?: MeasuredPortionUnit[],
 ) {
   const def = input.definition;
-  if (def.purchasedAlternative && input.recipeId !== ranchPrepId)
-    invalid("Bottled ranch is available for the ranch prep.");
   if (
     input.recipeId &&
-    source?.definition.purchasedAlternative &&
-    def.purchasedAlternative === undefined
+    source?.definition.alternativeIngredientId &&
+    def.alternativeIngredientId === undefined
   )
     conflict("Reload the recipe editor to review the purchased alternative.");
   if (input.recipeId && source && def.kind !== source.definition.kind)
@@ -543,9 +537,16 @@ async function validateTargets(
     ),
   ];
   const available = await recipePortionChoices(db, brand, input.effectiveDate, {
-    ingredients: ingredientIds,
+    ingredients: def.alternativeIngredientId
+      ? [...ingredientIds, def.alternativeIngredientId]
+      : ingredientIds,
     preps: checkWeightYield ? [...childIds, source.recipeId] : childIds,
   });
+  if (
+    def.alternativeIngredientId &&
+    !available.ingredients.some((i) => i.id === def.alternativeIngredientId)
+  )
+    invalid("Choose an ingredient from the active catalog.");
   if (checkWeightYield) {
     const prep = available.preps.find(
       (choice) => choice.id === source.recipeId,
@@ -817,7 +818,7 @@ async function writeSnapshot(
   const versionId = randomUUID();
   await db.query(
     `INSERT INTO recipe_catalog.recipe_versions
-    (id,recipe_id,brand_key,effective_date,recorded_by,is_baseline,name,kind,batch_yield_oz,replaced_version_id,request_id,request_hash,batch_yield_fl_oz,purchased_alternative)
+    (id,recipe_id,brand_key,effective_date,recorded_by,is_baseline,name,kind,batch_yield_oz,replaced_version_id,request_id,request_hash,batch_yield_fl_oz,alternative_ingredient_id)
     VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
     [
       versionId,
@@ -833,7 +834,7 @@ async function writeSnapshot(
       options.requestId ?? null,
       options.requestHash ?? null,
       def.batchYieldFlOz ?? null,
-      def.purchasedAlternative ?? null,
+      def.alternativeIngredientId ?? null,
     ],
   );
   const rows = def.lines.map((line, index) => ({
@@ -1072,8 +1073,8 @@ export async function saveRecipeVersion(input: SaveRecipeInput) {
         source.definition.lines,
       );
       if (
-        (input.definition.purchasedAlternative ?? null) !==
-          (source.definition.purchasedAlternative ?? null) ||
+        (input.definition.alternativeIngredientId ?? null) !==
+          (source.definition.alternativeIngredientId ?? null) ||
         prior.length !== source.definition.lines.length ||
         prior.some((line, i) => !line || line !== source.definition.lines[i]) ||
         input.definition.name !== source.definition.name ||

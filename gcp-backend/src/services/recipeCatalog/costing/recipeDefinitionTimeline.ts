@@ -27,7 +27,8 @@ export type CostVersion = {
   name: string;
   kind: string;
   batchYieldOz: number | null;
-  purchasedAlternative?: "bottled_ranch" | null;
+  alternativeIngredientId?: string | null;
+  alternativeIngredientName?: string | null;
   batchYieldFlOz?: number | null;
   components: HistoryComponent[];
 };
@@ -238,7 +239,8 @@ export function costGraphAt(
         kind: version.kind,
         components,
         batchYieldOz: batchYield.batchYieldOz,
-        purchasedAlternative: version.purchasedAlternative ?? null,
+        alternativeIngredientId: version.alternativeIngredientId ?? null,
+        alternativeIngredientName: version.alternativeIngredientName,
         batchYieldFlOz: batchYield.batchYieldFlOz ?? null,
         evidence: changed ? {} : origin.evidence,
         definitionEdited:

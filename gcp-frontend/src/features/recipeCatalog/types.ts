@@ -221,8 +221,7 @@ export type CatalogIngredientResponse = {
 };
 
 export type CatalogHistoricalCost = {
-  ranchInvoices?: string[];
-  ranchSource?: "House-made" | "Bottled" | "Missing price";
+  prepCostSource?: "House-made" | "Purchased" | "Incomplete";
   assumptions?: string[];
   opsConfirmations?: string[];
   month: string;
@@ -241,6 +240,7 @@ export type CatalogHistoricalCost = {
     quantity: number;
     unit: string;
     unitPrice: number | null;
+    purchasedForRecipeId?: string;
     cost: number | null;
     priceStart?: string | null;
     priceEnd?: string | null;

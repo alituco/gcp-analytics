@@ -88,7 +88,8 @@ export type HistoryRecipe = {
   name: string;
   kind: string;
   batchYieldOz?: number | null;
-  purchasedAlternative?: "bottled_ranch" | null;
+  alternativeIngredientId?: string | null;
+  alternativeIngredientName?: string | null;
   batchYieldFlOz?: number | null;
   workbookVolumeYield?: PrepVolumeYield | null;
   workbookWeightYield?: { oz: number; assumption: string } | null;
@@ -685,7 +686,7 @@ export function calculateRecipeCostHistory(
     notes.add(note);
     componentAssumptions.set(componentId, notes);
   }
-  const ranchBatches: {
+  const alternativeBatches: {
     start: number;
     end: number;
     input: (typeof inputs)[number];
@@ -882,27 +883,29 @@ export function calculateRecipeCostHistory(
         expand(line.childId, factor * allocation.fraction, path, componentId);
       } else block(`${line.name}: ingredient link missing`, componentId);
     }
-    const batchVolume =
-      recipe.batchYieldOz == null
-        ? (recipe.batchYieldFlOz ?? recipe.workbookVolumeYield?.flOz)
-        : null;
+    const volume = recipe.batchYieldFlOz ?? recipe.workbookVolumeYield?.flOz;
+    const weight = recipe.batchYieldOz ?? recipe.workbookWeightYield?.oz;
+    const useWeight =
+      recipe.batchYieldOz != null || (!volume && weight != null);
+    const output = useWeight ? (weight ?? 0) / 16 : volume;
     if (
-      recipe.purchasedAlternative === "bottled_ranch" &&
-      batchVolume &&
-      batchVolume > 0 &&
+      recipe.kind === "prep" &&
+      recipe.alternativeIngredientId &&
+      output &&
+      output > 0 &&
       blockCount === initialBlocks &&
       inputs.length > firstInput
     ) {
-      const componentId = rootComponentId ?? "bottled_ranch";
-      ranchBatches.push({
+      const componentId = rootComponentId ?? recipe.id;
+      alternativeBatches.push({
         start: firstInput,
         end: inputs.length,
         input: {
-          ingredientId: "bottled_ranch",
+          ingredientId: recipe.alternativeIngredientId,
           componentId,
-          name: "Bottled ranch dressing",
-          unit: "fl oz",
-          quantity: batchVolume * factor,
+          name: recipe.alternativeIngredientName ?? "Purchased ingredient",
+          unit: useWeight ? "lb" : "fl oz",
+          quantity: output * factor,
           source: { recipeId: id, componentId },
         },
       });
@@ -910,7 +913,8 @@ export function calculateRecipeCostHistory(
   }
   expand(rootId, 1, new Set());
   const relevant = new Set(inputs.map((i) => i.ingredientId));
-  if (ranchBatches.length) relevant.add("bottled_ranch");
+  for (const batch of alternativeBatches)
+    relevant.add(batch.input.ingredientId);
   const rawIngredients = new Set(
     inputs.filter((i) => i.rawPack).map((i) => i.ingredientId),
   );
@@ -919,6 +923,8 @@ export function calculateRecipeCostHistory(
       .filter((i) => i.unit === "lb" && !i.rawPack)
       .map((i) => i.ingredientId),
   );
+  for (const batch of alternativeBatches)
+    if (batch.input.unit === "lb") weighted.add(batch.input.ingredientId);
   const measuredProducts = new Map<string, IngredientMeasurement[]>();
   for (const measurement of options.measurements ?? []) {
     if (!weighted.has(measurement.ingredientId)) continue;
@@ -1166,36 +1172,34 @@ export function calculateRecipeCostHistory(
                 : undefined));
       }
       let chosenInputs = inputs;
-      let rootBottled = false;
-      let ranchInvoices: string[] | undefined;
-      let ranchSource: "House-made" | "Bottled" | "Missing price" | undefined;
-      if (storeId !== null && ranchBatches.length) {
-        chosenInputs = [...inputs];
-        // Expand records these disjoint occurrences in recipe order. Work backwards
-        // so replacing a whole batch preserves the offsets of preceding batches.
-        for (const batch of [...ranchBatches].reverse()) {
-          if (inputs.slice(batch.start, batch.end).every(inputRate)) {
-            ranchSource = "House-made";
-          } else if (inputRate(batch.input)) {
-            chosenInputs.splice(
-              batch.start,
-              batch.end - batch.start,
-              batch.input,
-            );
-            rootBottled ||= batch.input.source.recipeId === rootId;
-            ranchSource = "Bottled";
-            ranchInvoices ??= [...latest.values()]
-              .flatMap(({ rows }) => {
-                const row = rows[0];
-                return row.ingredient_id === "bottled_ranch" && row.product_id
-                  ? [row.product_id]
-                  : [];
-              })
-              .sort();
-          } else {
-            ranchSource = "Missing price";
-          }
+      let rootPurchased: (typeof inputs)[number] | undefined;
+      const purchasedInputs = new Set<(typeof inputs)[number]>();
+      if (storeId !== null && alternativeBatches.length) {
+        // Children are recorded before their parent. Keep original offsets so
+        // a parent sees any priced child substitution in its house-made cost.
+        const parts = inputs.map((input, index) => ({ input, index }));
+        for (const batch of alternativeBatches) {
+          const start = parts.findIndex((part) => part.index >= batch.start);
+          const next = parts.findIndex((part) => part.index >= batch.end);
+          const count = (next < 0 ? parts.length : next) - start;
+          if (
+            start < 0 ||
+            count <= 0 ||
+            parts
+              .slice(start, start + count)
+              .every((part) => inputRate(part.input))
+          )
+            continue;
+          if (!inputRate(batch.input)) continue;
+          parts.splice(start, count, {
+            index: batch.start,
+            input: batch.input,
+          });
+          purchasedInputs.add(batch.input);
+          if (batch.input.source.recipeId === rootId)
+            rootPurchased = batch.input;
         }
+        chosenInputs = parts.map((part) => part.input);
       }
       const lines = chosenInputs.map((input) => {
         const rate = inputRate(input);
@@ -1243,6 +1247,9 @@ export function calculateRecipeCostHistory(
           name: input.name,
           quantity: input.quantity,
           unit: input.unit,
+          ...(purchasedInputs.has(input) && {
+            purchasedForRecipeId: input.source.recipeId,
+          }),
           unitPrice: rate ? rate.spend / rate.quantity : null,
           cost,
           assumptions: lineAssumptions,
@@ -1261,15 +1268,15 @@ export function calculateRecipeCostHistory(
           ),
         };
       });
-      const components = rootBottled
+      const components = rootPurchased
         ? [
             {
-              id: "bottled_ranch",
-              ingredientId: "bottled_ranch",
+              id: rootPurchased.componentId,
+              ingredientId: rootPurchased.ingredientId,
               childId: null,
-              name: "Bottled ranch dressing",
-              quantity: String(chosenInputs[0].quantity),
-              unit: "fl oz",
+              name: rootPurchased.name,
+              quantity: String(rootPurchased.quantity),
+              unit: rootPurchased.unit,
               portionConfirmed: true,
             } as HistoryComponent,
           ]
@@ -1396,8 +1403,14 @@ export function calculateRecipeCostHistory(
         complete,
         pricedInputs: priced,
         requiredInputs: chosenInputs.length + blockers.size,
-        ...(ranchSource && { ranchSource }),
-        ...(ranchInvoices?.length && { ranchInvoices }),
+        ...(storeId &&
+          root.alternativeIngredientId && {
+            prepCostSource: rootPurchased
+              ? ("Purchased" as const)
+              : complete
+                ? ("House-made" as const)
+                : ("Incomplete" as const),
+          }),
         storeCount: periodStores.size,
         missing: [...missing],
         lines,

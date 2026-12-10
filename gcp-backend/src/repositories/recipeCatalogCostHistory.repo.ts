@@ -237,36 +237,6 @@ async function loadPurchaseSource(
   }
 }
 
-// Bulk, ready-to-use dressing identified on supplier invoices. Each observed
-// case must independently establish its volume and reconcile to the billed price.
-async function loadBottledRanchPurchases(
-  importIds: string[],
-  db: Pick<typeof pool, "query">,
-) {
-  const result = await db.query<MonthlyPurchase>(
-    `SELECT 'bottled_ranch' AS ingredient_id, concat(o.supplier,' ',o.sku) AS product_id,
-       to_char(o.purchase_date,'YYYY-MM') AS month, to_char(o.purchase_date,'YYYY-MM-DD') AS date,
-       o.store_id,o.pack,sum(o.spend)::text AS spend,sum(o.cases)::text AS cases
-     FROM recipe_catalog.purchase_observations o
-     JOIN recipe_catalog.purchase_imports i ON i.id=o.import_id AND i.brand_key=o.brand_key AND i.status='active'
-     WHERE o.brand_key='mooyah' AND o.import_id=ANY($1::uuid[])
-       AND o.purchase_date BETWEEN greatest(i.source_start,make_date(i.year,1,1))
-                               AND least(i.source_end,make_date(i.year,12,31))
-       AND (o.supplier,o.sku) IN (
-         ('Ben E. Keith','662655'),('Shamrock Foods','0543961'),('Shamrock Foods','1557171'),
-         ('Gordon Food Service','104160'),('Gordon Food Service','188662'),('Gordon Food Service','226205'),
-         ('Gordon Food Service','426598'),('Gordon Food Service','759082'),
-         ('Sysco','1404755'),('Sysco','3714912'),('Sysco','4488912'),('Sysco','5590948'),('Sysco','6154736'))
-       AND o.order_uom='CS' AND o.status IN ('eligible','unmatched_product')
-       AND o.pack ~* '^[[:space:]]*[1-9][0-9]*[[:space:]]*x[[:space:]]*1[[:space:]]*(GA|GAL|GL)[[:space:]]*$'
-       AND o.cases>0 AND o.spend>0 AND o.reported_case_price>0
-       AND abs(o.spend/nullif(o.cases,0)-o.reported_case_price)<=0.011
-     GROUP BY o.supplier,o.sku,o.purchase_date,o.store_id,o.pack`,
-    [importIds],
-  );
-  return result.rows;
-}
-
 async function loadCostPurchases(
   brandKey: string,
   priceSource: Awaited<ReturnType<typeof loadPurchaseSource>>,
@@ -274,7 +244,6 @@ async function loadCostPurchases(
   ingredients: string[],
   snapshot: PurchaseSnapshot | undefined,
   definitionDate: string,
-  includeBottledRanch: boolean,
   db: Pick<typeof pool, "query">,
 ) {
   if (!priceSource) return [];
@@ -292,7 +261,7 @@ async function loadCostPurchases(
         .flatMap((recipe) => recipe.components)
         .find((line) => line.ingredientSourceId === "1008" && line.ingredientId)
         ?.ingredientId;
-    const [linked, patties, bottled] = await Promise.all([
+    const [linked, patties] = await Promise.all([
       loadLinkedPurchases(
         brandKey,
         importIds,
@@ -310,9 +279,8 @@ async function loadCostPurchases(
             },
           )
         : [],
-      includeBottledRanch ? loadBottledRanchPurchases(importIds, db) : [],
     ]);
-    return [...linked, ...patties, ...bottled];
+    return [...linked, ...patties];
   } catch (error) {
     if ((error as { code?: string }).code === "42P01") return [];
     throw error;
@@ -411,7 +379,7 @@ export async function loadRecipePriceContext(
        COALESCE((SELECT v.id FROM recipe_catalog.recipe_versions v WHERE v.brand_key=r.brand_key
          AND v.recipe_id=r.id ORDER BY v.sequence DESC LIMIT 1),r.source_import_id) AS "latestRevision",
        COALESCE((SELECT jsonb_agg(jsonb_build_object(
-         'effectiveDate',v.effective_date::text,'sequence',v.sequence,'baseline',v.is_baseline,'name',v.name,'kind',v.kind,'batchYieldOz',v.batch_yield_oz,'batchYieldFlOz',v.batch_yield_fl_oz,'purchasedAlternative',v.purchased_alternative,
+         'effectiveDate',v.effective_date::text,'sequence',v.sequence,'baseline',v.is_baseline,'name',v.name,'kind',v.kind,'batchYieldOz',v.batch_yield_oz,'batchYieldFlOz',v.batch_yield_fl_oz,'alternativeIngredientId',v.alternative_ingredient_id, 'alternativeIngredientName',(SELECT a.name FROM recipe_catalog.ingredients a WHERE a.id=v.alternative_ingredient_id AND a.brand_key=v.brand_key),
          'components',COALESCE((SELECT jsonb_agg(jsonb_build_object(
            'id',COALESCE(vl.source_component_id,vl.id),'name',COALESCE(vi.name,vc.name),
            'quantity',COALESCE(vl.quantity::text,vl.quantity_raw),'unit',vl.unit,
@@ -474,27 +442,18 @@ export async function loadRecipePriceContext(
     return null;
   // Review the physical purchase packs for every current ingredient, including
   // count, volume, and workbook-specific portion units.
-  const ingredients = measurementSnapshotOn
-    ? [
-        ...new Set(
-          rows.flatMap((recipe) =>
-            recipe.components.flatMap((line) =>
-              line.ingredientId ? [line.ingredientId] : [],
-            ),
-          ),
-        ),
-      ]
-    : [
-        ...new Set([
-          ...(preview?.ingredientIds ?? []),
-          ...savedRows.flatMap((r) =>
-            [
-              ...r.components,
-              ...(r.versions ?? []).flatMap((v) => v.components),
-            ].flatMap((c) => (c.ingredientId ? [c.ingredientId] : [])),
-          ),
-        ]),
-      ];
+  const ingredientIds = new Set(preview?.ingredientIds ?? []);
+  const definitions = measurementSnapshotOn
+    ? rows
+    : savedRows.flatMap((row) => [row, ...(row.versions ?? [])]);
+  for (const definition of definitions) {
+    if (definition.alternativeIngredientId)
+      ingredientIds.add(definition.alternativeIngredientId);
+    for (const line of definition.components) {
+      if (line.ingredientId) ingredientIds.add(line.ingredientId);
+    }
+  }
+  const ingredients = [...ingredientIds];
   const batchPrepIds = [
     ...new Set(
       savedRows.flatMap((recipe) =>
@@ -517,12 +476,6 @@ export async function loadRecipePriceContext(
       ingredients,
       snapshot,
       definitionDate,
-      brandKey === "mooyah" &&
-        savedRows.some((recipe) =>
-          recipe.versions?.some(
-            (version) => version.purchasedAlternative === "bottled_ranch",
-          ),
-        ),
       db,
     ),
     brandKey === "mooyah" && ingredients.length
@@ -573,11 +526,14 @@ export async function previewCatalogRecipeCost(
   sourceMode: "existing" | "duplicate" = "existing",
 ) {
   const ingredientIds = [
-    ...new Set(
-      definition.lines.flatMap((line) =>
+    ...new Set([
+      ...definition.lines.flatMap((line) =>
         line.ingredientId ? [line.ingredientId] : [],
       ),
-    ),
+      ...(definition.alternativeIngredientId
+        ? [definition.alternativeIngredientId]
+        : []),
+    ]),
   ];
   const childIds = [
     ...new Set(
@@ -638,7 +594,10 @@ export async function previewCatalogRecipeCost(
     name: definition.name,
     kind: definition.kind,
     batchYieldOz: definition.batchYieldOz,
-    purchasedAlternative: definition.purchasedAlternative,
+    alternativeIngredientId: definition.alternativeIngredientId,
+    alternativeIngredientName: ingredientMap.get(
+      definition.alternativeIngredientId ?? "",
+    )?.name,
     batchYieldFlOz: definition.batchYieldFlOz ?? null,
     components,
   };
