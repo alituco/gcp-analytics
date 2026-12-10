@@ -42,6 +42,7 @@ import type {
 import {
   dailyWidgets,
   mooyahDayparts,
+  mooyahRevenueCenters,
   directory,
   loadFacts,
 } from "../../mooyahSales/sharedSales";
@@ -623,6 +624,14 @@ export default function DailySalesDashboard({
     chartTimeRange,
     leaderboardTimeRange,
   ]);
+  const mooyahCenters = useMemo(
+    () =>
+      isMooyah && mooyahFacts
+        ? mooyahRevenueCenters(mooyahFacts, selectedStoreIds, kpiTimeRange)
+        : null,
+    [isMooyah, mooyahFacts, selectedStoreIds, kpiTimeRange],
+  );
+
   // ── Fetch KPIs from backend ─────────────────────────────────────────────
   useEffect(() => {
     // Wait until we know the user's accessible stores before querying
@@ -1255,9 +1264,14 @@ export default function DailySalesDashboard({
                 </Card>
               ) : (
                 <SegmentTable
-                  data={liveSegments}
+                  data={mooyahCenters?.segments ?? liveSegments}
                   title="Rev Center Breakdown"
-                  showComparison={!isDunn}
+                  coverageNote={
+                    mooyahCenters?.detailMissing
+                      ? `${mooyahCenters.detailMissing} store-days missing a Plum breakdown`
+                      : undefined
+                  }
+                  showComparison={!isDunn && !isMooyah}
                   hierarchy={
                     isDunn
                       ? DUNN_REV_CENTER_HIERARCHY
@@ -1321,13 +1335,24 @@ export default function DailySalesDashboard({
               </Card>
             ) : (
               <SalesChannelChart
-                data={liveSalesChannels}
+                data={mooyahCenters?.channels ?? liveSalesChannels}
                 title="Rev Center Sales Mix"
+                emptyMessage={
+                  isMooyah
+                    ? "No Plum revenue-center reports for these filters."
+                    : undefined
+                }
+                coverageNote={
+                  mooyahCenters?.mixMissing
+                    ? `${mooyahCenters.mixMissing} store-days missing a Plum breakdown`
+                    : undefined
+                }
                 hidePercentagesOnMobileUntilTap={!isDunn}
                 hierarchy={
-                  isDunn
+                  mooyahCenters?.hierarchy ??
+                  (isDunn
                     ? DUNN_REV_CENTER_HIERARCHY
-                    : RUSTY_REV_CENTER_HIERARCHY
+                    : RUSTY_REV_CENTER_HIERARCHY)
                 }
               />
             )}

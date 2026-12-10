@@ -139,7 +139,7 @@ issues reported during discovery or sales collection.
 Each MOOYAH run also requests the native Plum dashboard hourly report for every
 restaurant discovered in Plum. Before rollout, apply migrations
 `0093_mooyah_hourly_sales.sql`, `0094_mooyah_sales_access.sql`, and
-`0095_mooyah_plum_franchisees.sql` in order, then deploy the host scraper,
+`0095_mooyah_plum_franchisees.sql`, and `0096_mooyah_plum_revenue_centers.sql` in order, then deploy the host scraper,
 backend and frontend together. Platform admins can select all MOOYAH stores evidenced by Plum
 sales or dated ingestion results, including stores with missing reports. The
 franchisee rollout covers Gala stores 204 (Alliance),
@@ -152,7 +152,8 @@ sales and checks independently from the daily cash totals. An explicitly reporte
 is preserved. Absent bins and days remain unavailable. Each newer result replaces
 that store’s complete histogram. If an hourly request fails, Ingestion Settings shows a partial run and lists
 the affected store and date. Successful reports are retained. MOOYAH Daypart
-Sales uses Rusty Taco’s time windows and the native hourly report.
+Sales uses Rusty Taco’s time windows and the native hourly report. The Daily
+Sales revenue-center cards use the named centers in Plum’s weekly cash report.
 
 ### Backfill historical Daily, Weekly and Hourly Sales
 

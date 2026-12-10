@@ -183,6 +183,26 @@ def verified_metrics(row, store, day):
     return metrics
 
 
+def revenue_centers(rows):
+    if not isinstance(rows, list) or not rows:
+        return []
+    centers = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            return []
+        name = row.get("eoCustRevCenter_textDesc")
+        net_cents, checks = row.get("netSales"), row.get("transCount")
+        if (not isinstance(name, str) or not name.strip()
+                or type(net_cents) is not int or abs(net_cents) > 2**53 - 1
+                or type(checks) is not int or not 0 <= checks <= 2**31 - 1):
+            return []
+        label = name.strip()
+        total = centers.setdefault(label, {"name": label, "netCents": 0, "checks": 0})
+        total["netCents"] += net_cents
+        total["checks"] += checks
+    return list(centers.values())
+
+
 def read_report(client, store, context, action, anchor, wanted):
     is_weekly = action == WEEKLY
     selected = {
@@ -227,7 +247,9 @@ def read_report(client, store, context, action, anchor, wanted):
             # Some sites have a zero cshMain despite positive revenue center
             # sales. Ask the dashboard for the day before publishing that zero.
             continue
+        centers = revenue_centers(row.get("eoCshRevCenterDetailArray")) if is_weekly else []
         result[day] = {
+            **({"revenueCenters": centers} if centers else {}),
             **metrics,
             "busiDate": day.isoformat(),
             "store_id": store["store_key"],

@@ -23,6 +23,8 @@ interface SalesChannelChartProps {
   hidePercentagesOnMobileUntilTap?: boolean;
   loading?: boolean;
   hierarchy?: RevCenterHierarchyConfig;
+  coverageNote?: string;
+  emptyMessage?: string;
 }
 
 const defaultData: SalesChannelDatum[] = [
@@ -67,6 +69,8 @@ export default function SalesChannelChart({
   hidePercentagesOnMobileUntilTap = false,
   loading = false,
   hierarchy = RUSTY_REV_CENTER_HIERARCHY,
+  coverageNote,
+  emptyMessage,
 }: SalesChannelChartProps) {
   const [isMobile, setIsMobile] = useState(false);
   const [drillNode, setDrillNode] = useState<DrillNode>(null);
@@ -353,6 +357,18 @@ export default function SalesChannelChart({
 
   const canDrillBack = history.length > 0 || drillNode !== null;
 
+  if (emptyMessage && !loading && data.length === 0) {
+    return (
+      <Card className="custom-card h-100">
+        <Card.Header>
+          <Card.Title className="mb-0">{title}</Card.Title>
+        </Card.Header>
+        <Card.Body>
+          <p className="text-muted mb-0">{emptyMessage}</p>
+        </Card.Body>
+      </Card>
+    );
+  }
   return (
     <Card className="custom-card">
       <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -394,6 +410,9 @@ export default function SalesChannelChart({
       </Card.Header>
 
       <Card.Body>
+        {coverageNote && (
+          <p className="text-muted fs-12 mb-2">{coverageNote}</p>
+        )}
         {/* Hint text */}
         {!loading && !drillNode && slices.some((s) => !s.isLeaf) && (
           <p

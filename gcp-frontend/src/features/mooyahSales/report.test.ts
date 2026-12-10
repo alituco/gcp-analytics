@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dailyWidgets, directory, mooyahDayparts } from "./sharedSales";
+import {
+  dailyWidgets,
+  directory,
+  mooyahDayparts,
+  mooyahRevenueCenters,
+} from "./sharedSales";
 import type { SalesReport } from "./report";
 
 const date = "2026-12-03";
@@ -78,4 +83,36 @@ test("dayparts use native hourly totals and label sales coverage gaps", () => {
   assert.equal(result.data[0].traffic, 2);
   assert.equal(result.data[0].salesChangePercent, null);
   assert.equal(result.coverage.excludedStores[0].storeId, "102");
+});
+
+test("revenue center cards use Plum names and scoped source amounts", () => {
+  const facts = {
+    ...report,
+    revenue_centers: [
+      {
+        storeId: 41,
+        date,
+        centers: [
+          { name: "Dine In", netCents: 1000, checks: 2 },
+          { name: "Call In", netCents: 500, checks: 1 },
+        ],
+      },
+      {
+        storeId: 67,
+        date,
+        centers: [{ name: "Drive Thru", netCents: 4000, checks: 4 }],
+      },
+    ],
+  };
+  const model = mooyahRevenueCenters(facts, [101], "1D");
+  assert.deepEqual(
+    model.channels.map((row) => row.channel),
+    ["Dine In", "Call In"],
+  );
+  assert.equal(model.segments[0].avgCheck, 5);
+  assert.equal(model.segments[0].traffic, 2);
+  assert.equal(
+    model.channels.reduce((total, row) => total + row.value, 0),
+    100,
+  );
 });

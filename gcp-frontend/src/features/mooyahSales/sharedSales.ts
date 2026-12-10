@@ -10,6 +10,11 @@ import type { WeeklyStore } from "../weeklySales/api/weeklySalesApi";
 import type { SalesReport, SalesGrain } from "./report";
 
 type Facts = SalesReport & {
+  revenue_centers?: {
+    storeId: number;
+    date: string;
+    centers: { name: string; netCents: number; checks: number }[];
+  }[];
   daypartProfile?: { daypart: string; window: string }[];
   dayparts?: {
     storeId: number;
@@ -191,6 +196,94 @@ export function mooyahDayparts(
   return {
     data,
     coverage: { isComplete: excludedStores.length === 0, excludedStores },
+  };
+}
+
+export function mooyahRevenueCenters(
+  report: Facts,
+  keys: number[] | undefined,
+  range: string,
+) {
+  const stores = report.stores.filter(
+    (store) => !keys || keys.includes(Number(store.storeKey)),
+  );
+  const ids = new Set(stores.map((store) => store.id));
+  const source = (report.revenue_centers ?? []).filter((row) =>
+    ids.has(row.storeId),
+  );
+  function aggregate(start: string) {
+    const rows = source.filter(
+      (row) => row.date >= start && row.date <= report.date,
+    );
+    const values = new Map<
+      string,
+      { name: string; netCents: number; checks: number }
+    >();
+    for (const row of rows)
+      for (const center of row.centers) {
+        const total = values.get(center.name) ?? {
+          name: center.name,
+          netCents: 0,
+          checks: 0,
+        };
+        total.netCents += center.netCents;
+        total.checks += center.checks;
+        values.set(center.name, total);
+      }
+    const reports = new Set(rows.map((row) => row.storeId + "/" + row.date));
+    const missing = report.days.filter(
+      (row) =>
+        ids.has(row.storeId) &&
+        row.date >= start &&
+        row.date <= report.date &&
+        !reports.has(row.storeId + "/" + row.date),
+    ).length;
+    return {
+      centers: [...values.values()].sort((a, b) => b.netCents - a.netCents),
+      missing,
+    };
+  }
+  const mix = aggregate(first(report.date, "1M"));
+  const detail = aggregate(first(report.date, range));
+  const applicable = mix.centers.filter((row) => row.netCents > 0);
+  const total = applicable.reduce((sum, row) => sum + row.netCents, 0);
+  const colors = [
+    "#10b981",
+    "#3b82f6",
+    "#8b5cf6",
+    "#f59e0b",
+    "#ec4899",
+    "#22d3ee",
+  ];
+  const channels = applicable.map((row, i) => ({
+    channel: row.name,
+    revCenterId: row.name,
+    value: (100 * row.netCents) / total,
+    color: colors[i % colors.length],
+  }));
+  const hierarchy = {
+    labels: Object.fromEntries(
+      channels.map((row) => [row.channel, row.channel]),
+    ),
+    rootNodes: channels.map((row) => ({
+      id: row.channel,
+      label: row.channel,
+      color: row.color,
+      childIds: [row.channel],
+    })),
+  };
+  return {
+    channels,
+    hierarchy,
+    mixMissing: mix.missing,
+    detailMissing: detail.missing,
+    segments: detail.centers.map((row) => ({
+      segment: row.name,
+      sales: row.netCents / 100,
+      traffic: row.checks,
+      avgCheck: row.checks ? row.netCents / 100 / row.checks : 0,
+      compSales: 0,
+    })),
   };
 }
 

@@ -1,3 +1,4 @@
+import { saveMooyahRevenueCenters } from "./mooyahRevenueCenters.service";
 import { pool } from "../../config/db";
 import {
   type DbPlumIngestionRunFailedRow,
@@ -367,6 +368,17 @@ export async function ingestPlumSalesWindow(input: {
     windowDates,
     failures,
   });
+  if (brandKey === "mooyah") {
+    try {
+      await saveMooyahRevenueCenters(runId, payload, rows);
+    } catch {
+      addFailure(
+        failures,
+        "Revenue centers",
+        "Could not save the Plum revenue-center breakdown.",
+      );
+    }
+  }
   counts.rowsFailed = Math.max(0, counts.rowsAttempted - rows.length);
   if (rows.length === 0) {
     throw new Error(

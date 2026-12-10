@@ -161,6 +161,17 @@ class MooyahSalesTests(unittest.TestCase):
                 if self.dashboard["hrlDetailArray"]:
                     self.assertEqual(len(payload["hourlyErrors"]),1)
 
+    def test_weekly_report_retains_revenue_center_cents_and_checks(self):
+        self.weekly[0]["eoCshRevCenterDetailArray"] = [
+            {"eoCustRevCenter_textDesc": "Dine In", "netSales": 70, "transCount": 1},
+            {"eoCustRevCenter_textDesc": "Call In", "netSales": 29, "transCount": 1},
+        ]
+        payload = scrape(self.client, [STORE], DAY, 1)
+        self.assertEqual(payload["stores"][0]["revenueCenters"], [
+            {"name": "Dine In", "netCents": 70, "checks": 1},
+            {"name": "Call In", "netCents": 29, "checks": 1},
+        ])
+
     def test_explicit_zero_sales_remain_valid(self):
         self.weekly[0]["cshMain"] = {k: 0 for k in MONEY}
         payload = scrape(self.client, [STORE], DAY, 1)

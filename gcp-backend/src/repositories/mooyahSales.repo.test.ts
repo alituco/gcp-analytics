@@ -84,6 +84,10 @@ test(
       CREATE TEMP TABLE mooyah_sales_reporting_stores(store_id bigint);
       CREATE TEMP TABLE plum_daily_store_sales(store_id bigint,business_date date,brand_key text,
         source text,no_data boolean,net_sales numeric,gross_sales numeric,tax numeric,trans_count integer);
+      CREATE TEMP TABLE mooyah_plum_revenue_centers(store_id bigint,business_date date,centers jsonb);
+      INSERT INTO mooyah_plum_revenue_centers VALUES
+        (21,'2026-12-09','[{"name":"Dine In","netCents":1500,"checks":2}]'),
+        (23,'2026-12-09','[{"name":"Dine In","netCents":800,"checks":1}]');
       CREATE TEMP TABLE mooyah_plum_hourly_sales(store_id bigint,business_date date,hour integer,net_sales numeric,trans_count integer);
       INSERT INTO stores(id,store_key,display_name,brand_key) VALUES (21,'A','A','mooyah'),(22,'B','Not in rollout','mooyah'),(23,'C','Other operator','mooyah');
       INSERT INTO stores(id,store_key,display_name,brand_key) VALUES (24,'24','No sales','mooyah'),(25,'25','Directory only','mooyah');
@@ -187,6 +191,22 @@ test(
         });
       }
       await runWithAccessExecution(execution("daily"), async () => {
+        const labeled = await readMooyahSales(
+          "daily",
+          "2026-12-09",
+          null,
+          db,
+          "DAY",
+          null,
+          30,
+        );
+        assert.deepEqual(labeled.revenue_centers, [
+          {
+            storeId: 21,
+            date: "2026-12-09",
+            centers: [{ name: "Dine In", netCents: 1500, checks: 2 }],
+          },
+        ]);
         const report = await readMooyahSales("daily", null, null, db);
         assert.equal(report.date, "2026-12-08");
         assert.deepEqual(

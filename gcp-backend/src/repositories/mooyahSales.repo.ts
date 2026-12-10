@@ -42,6 +42,9 @@ type SalesReport = {
   expected: StoreDay[];
   days: SalesDay[];
   hourly: SalesHour[];
+  revenue_centers?: (StoreDay & {
+    centers: { name: string; netCents: number; checks: number }[];
+  })[];
   comparison: {
     start: string;
     end: string;
@@ -198,6 +201,14 @@ export async function readMooyahSales(
     'storeId',store_id,'date',business_date,'part',part,'netCents',net_cents,'checks',checks))
     FROM daypart_totals),'[]'::jsonb) AS dayparts`
     : "";
+  const revenueCenters =
+    view === "daily" && lookback
+      ? `,coalesce((SELECT jsonb_agg(jsonb_build_object(
+      'storeId',r.store_id,'date',r.business_date,'centers',r.centers))
+    FROM public.mooyah_plum_revenue_centers r JOIN authorized_days d
+      ON d.id=r.store_id AND d.day=r.business_date
+    WHERE d.day>=b.finish-89),'[]'::jsonb) AS revenue_centers`
+      : "";
   const dailyReport = `, candidates AS (
       SELECT false AS previous,id,day FROM authorized_days
       UNION ALL SELECT true,id,day - 364 FROM authorized_days WHERE day - 364 >= DATE '0001-01-01'
@@ -227,7 +238,7 @@ export async function readMooyahSales(
     )
     ${dayparts}
     SELECT b.finish::text AS date, b.start::text AS start, b.finish::text AS end,
-      ${stores} AS stores ${daypartResult},
+      ${stores} AS stores ${daypartResult} ${revenueCenters},
       coalesce(cur.expected, '[]'::jsonb) AS expected, coalesce(cur.days, '[]'::jsonb) AS days,
       '[]'::jsonb AS hourly,
       coalesce((SELECT jsonb_agg(jsonb_build_object(

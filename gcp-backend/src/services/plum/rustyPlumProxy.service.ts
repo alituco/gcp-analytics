@@ -26,6 +26,7 @@ export type PlumStoreNetSales = {
   labor_source_field?: string;
   no_data?: boolean;
   raw_plum_dsr?: string;
+  revenueCenters?: unknown;
   source?: "plum_pos" | "altametrics";
   net_sales_source_field: string;
 };
@@ -139,6 +140,9 @@ function ensureStoreRows(value: unknown): PlumStoreNetSales[] {
   return value.map((row) => {
     const rec = (row || {}) as Record<string, unknown>;
     return {
+      ...(rec.org === "mooyah" && Array.isArray(rec.revenueCenters)
+        ? { revenueCenters: rec.revenueCenters }
+        : {}),
       ssPK: String(rec.ssPK ?? ""),
       store_id: String(rec.store_id ?? ""),
       org: String(rec.org ?? ""),
