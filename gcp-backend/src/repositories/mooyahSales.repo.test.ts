@@ -37,6 +37,7 @@ function execution(
   ]);
   return {
     ...base,
+    context: null,
     operation: {
       kind: "module",
       operationId: "fixture",
@@ -75,11 +76,14 @@ test(
     try {
       // Isolated per connection; the same SQL runs against small temporary source tables.
       await client.query(`CREATE TEMP TABLE stores(id bigint,store_key text,display_name text,brand_key text);
+      CREATE TEMP TABLE plum_ingestion_runs(brand_key text,status text,failed_rows jsonb);
+      INSERT INTO plum_ingestion_runs VALUES ('mooyah','partial','[{"storeKey":"24","reason":"2026-12-09: site 400: unavailable"}]');
       CREATE TEMP TABLE mooyah_sales_reporting_stores(store_id bigint);
       CREATE TEMP TABLE plum_daily_store_sales(store_id bigint,business_date date,brand_key text,
         source text,no_data boolean,net_sales numeric,gross_sales numeric,tax numeric,trans_count integer);
       CREATE TEMP TABLE mooyah_plum_hourly_sales(store_id bigint,business_date date,hour integer,net_sales numeric,trans_count integer);
       INSERT INTO stores VALUES (21,'A','A','mooyah'),(22,'B','Not in rollout','mooyah'),(23,'C','Other operator','mooyah');
+      INSERT INTO stores VALUES (24,'24','No sales','mooyah'),(25,'25','Directory only','mooyah');
       INSERT INTO mooyah_sales_reporting_stores VALUES (21),(23);
       INSERT INTO plum_daily_store_sales VALUES
         (21,'2025-12-09','mooyah','plum_pos',false,22.15,25,2.85,1),
@@ -99,6 +103,46 @@ test(
         query: <T extends QueryResultRow>(sql: string, params: unknown[]) =>
           client.query<T>(sql.replaceAll("public.", "pg_temp."), params),
       } as Pick<Pool, "query">;
+      for (const view of ["daily", "weekly", "hourly"] as const) {
+        const base = execution(view);
+        const platform = {
+          kind: "platform",
+          userId: 1,
+          contextKey: "platform",
+          revision: "1",
+        } as const;
+        await runWithAccessExecution(
+          {
+            ...base,
+            context: { ...platform, kind: "account", contexts: [platform] },
+            loaded: {
+              ...base.loaded,
+              stores: [21, 22, 23, 24, 25].map((storeId) => ({
+                ...base.loaded.stores[0],
+                storeId,
+                storeKey: String(storeId),
+              })),
+            },
+            scopes: {
+              [brand]: {
+                ...base.scopes[brand],
+                windows: [21, 22, 23, 24, 25].map((storeId) => ({
+                  storeId,
+                  startDate: null,
+                  endDateExclusive: null,
+                })),
+              },
+            },
+          },
+          async () => {
+            const result = await readMooyahSales(view, "2026-12-09", null, db);
+            assert.deepEqual(
+              result.stores.map((s) => s.id).sort(),
+              [21, 22, 23, 24],
+            );
+          },
+        );
+      }
       for (const [view, max] of [
         ["daily", 84],
         ["weekly", 12],

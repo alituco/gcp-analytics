@@ -139,7 +139,9 @@ issues reported during discovery or sales collection.
 Each MOOYAH run also requests the native Plum dashboard hourly report for the
 approved reporting stores. Before rollout, apply `0093_mooyah_hourly_sales.sql`
 then `0094_mooyah_sales_access.sql`, and deploy the host scraper, backend and
-frontend together. The reporting roster contains Gala stores 204 (Alliance),
+frontend together. Platform admins can select all MOOYAH stores evidenced by Plum
+sales or dated ingestion results, including stores with missing reports. The
+franchisee rollout and hourly collection cover Gala stores 204 (Alliance),
 351 (Hollyhock), 353 (Dallas Fort Worth) and 356 (Rockwall). Access Management
 controls module approvals and user grants separately. Both remain off for new
 franchisee accounts until an administrator enables them.

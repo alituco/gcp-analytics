@@ -105,10 +105,29 @@ export async function readMooyahSales(
     view === "weekly" ? "date_trunc('week', c.day::timestamp)::date" : "c.day";
 
   // Both reports share their store and calendar scope, but read independent Plum sources.
+  const context = execution.context;
+  const platform =
+    context?.kind === "platform" ||
+    (context?.kind === "account" &&
+      context.contexts.some((grant) => grant.kind === "platform"));
+  // Daily ingestion audits retain the restaurant number even when Plum supplied
+  // no cash report. A directory entry alone does not establish a Plum location.
+  const roster = platform
+    ? `(
+      SELECT store_id FROM public.mooyah_sales_reporting_stores
+      UNION SELECT store_id FROM public.plum_daily_store_sales WHERE brand_key='mooyah' AND source='plum_pos'
+      UNION SELECT s.id FROM public.stores s JOIN (
+        SELECT DISTINCT issue->>'storeKey' AS store_key FROM public.plum_ingestion_runs r
+        CROSS JOIN LATERAL jsonb_array_elements(r.failed_rows) issue
+        WHERE r.brand_key='mooyah' AND r.status IN ('partial','succeeded')
+          AND issue->>'reason' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}:( site [0-9]+:|missing_row$)'
+      ) reported ON reported.store_key=ltrim(s.store_key,'0') WHERE s.brand_key='mooyah'
+    )`
+    : "public.mooyah_sales_reporting_stores";
   const calendar = `
     WITH roster AS MATERIALIZED (
       SELECT s.id, s.store_key, s.display_name
-      FROM public.mooyah_sales_reporting_stores approved
+      FROM ${roster} approved
       JOIN public.stores s ON s.id = approved.store_id
       WHERE s.brand_key = 'mooyah' AND ${storeScope}
     ), selected AS (
