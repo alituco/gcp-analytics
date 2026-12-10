@@ -7,7 +7,14 @@ import {
 } from "../services/accessV2/sqlScope";
 
 export type MooyahSalesView = "daily" | "weekly" | "hourly";
-type Store = { id: number; storeKey: string; name: string };
+type Store = {
+  id: number;
+  storeKey: string;
+  name: string;
+  franchisees?: { id: string; name: string }[];
+  corporate?: boolean;
+  comp?: boolean;
+};
 type StoreDay = { storeId: number; date: string };
 type SalesDay = StoreDay & {
   netCents: number;
@@ -129,10 +136,10 @@ export async function readMooyahSales(
   const calendar = `
     WITH roster AS MATERIALIZED (
       SELECT s.id, s.store_key, s.display_name
-      ${lookback ? ",s.owner_franchisee_id,s.comp,owner.name AS operator,exists(select 1 from public.mooyah_sales_reporting_stores m where m.store_id=s.id) as corporate" : ""}
+      ${lookback ? ",s.comp,plum.groups AS franchisees,exists(select 1 from public.mooyah_sales_reporting_stores m where m.store_id=s.id) as corporate" : ""}
       FROM ${roster} approved
       JOIN public.stores s ON s.id = approved.store_id
-      ${lookback ? "LEFT JOIN public.franchisees owner ON owner.id=s.owner_franchisee_id" : ""}
+      ${lookback ? "LEFT JOIN public.mooyah_plum_franchisees plum ON plum.store_key=ltrim(s.store_key,'0')" : ""}
       WHERE s.brand_key = 'mooyah' AND ${storeScope}
     ), selected AS (
       SELECT id FROM roster WHERE $2::bigint IS NULL OR id = $2
@@ -150,7 +157,7 @@ export async function readMooyahSales(
       WHERE ${expectedScope} AND ($3::int IS NULL OR extract(dow FROM d.day) = $3)
     )`;
   const stores = `coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'storeKey',store_key,'name',display_name
-    ${lookback ? ",'ownerId',owner_franchisee_id,'operator',operator,'corporate',corporate,'comp',comp" : ""})
+    ${lookback ? ",'franchisees',COALESCE(franchisees,'[]'::jsonb),'corporate',corporate,'comp',comp" : ""})
     ORDER BY display_name,id) FROM roster), '[]'::jsonb)`;
   const allowedSelection = `$2::bigint IS NULL OR EXISTS (SELECT 1 FROM selected)`;
   const hourlyReport = `

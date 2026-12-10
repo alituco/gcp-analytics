@@ -55,6 +55,7 @@ export type MooyahDiscoveredStore = {
   storeKey: string;
   storeName: string;
   siteIds: string[];
+  franchisees?: { id: string; name: string }[];
 };
 
 export type PlumSessionPayload = {
@@ -385,7 +386,33 @@ function parseMooyahDiscoveredStores(value: unknown): MooyahDiscoveredStore[] {
         );
       sites.add(site);
     }
-    return { storeKey: key, storeName: name, siteIds };
+    const groupIds = new Set(
+      Array.isArray(entry.franchiseIds) ? entry.franchiseIds.map(String) : [],
+    );
+    const franchisees: NonNullable<MooyahDiscoveredStore["franchisees"]> =
+      Array.isArray(entry.franchisees)
+        ? entry.franchisees.flatMap(
+            (group: { id?: unknown; name?: unknown } | null) => {
+              const id = String(group?.id ?? "");
+              const name =
+                typeof group?.name === "string"
+                  ? group.name.trim().slice(0, 160)
+                  : "";
+              return groupIds.has(id) && /^[1-9][0-9]*$/.test(id) && name
+                ? [{ id, name }]
+                : [];
+            },
+          )
+        : [];
+    return {
+      storeKey: key,
+      storeName: name,
+      siteIds,
+      ...(groupIds.size &&
+      new Set(franchisees.map((group) => group.id)).size === groupIds.size
+        ? { franchisees }
+        : {}),
+    };
   });
 }
 

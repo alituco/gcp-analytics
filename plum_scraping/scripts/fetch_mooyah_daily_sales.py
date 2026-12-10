@@ -431,6 +431,7 @@ def scrape(client, stores, end, lookback, hourly_stores=()):
         for u in identity["eoFranchiseUserArray"]
         if u.get("isActive")
     }
+    group_names = {g["primaryKey"]: g.get("franchiseName") for g in identity.get("eoFranchiseGrpArray", [])}
     if stores is None:
         groups = set(users) | {g["primaryKey"] for g in identity.get("eoFranchiseGrpArray", [])}
     else:
@@ -554,6 +555,11 @@ def scrape(client, stores, end, lookback, hourly_stores=()):
                 "storeName": sites[0]["name"],
                 "siteIds": sorted(by_site),
                 "franchiseIds": sorted({s["franchise_id"] for s in sites}),
+                "franchisees": [
+                    {"id": group, "name": group_names[group]}
+                    for group in sorted({s["franchise_id"] for s in sites})
+                    if group_names.get(group)
+                ],
             }
         )
         if key in hourly_keys:

@@ -181,6 +181,10 @@ function mapWeeklyPoint(w: WeeklyPoint): WeeklyDataPoint {
   };
 }
 
+function storeFranchisees(store: Store): string[] {
+  return store.plumFranchisees ?? (store.franchisee ? [store.franchisee] : []);
+}
+
 function uniqueSorted(values: string[]): string[] {
   return Array.from(new Set(values.filter(Boolean))).sort();
 }
@@ -287,6 +291,7 @@ export default function WeeklySalesDashboard({
             storeName: s.storeName,
             type: s.type ?? "franchise",
             franchisee: s.franchisee_name ?? undefined,
+            plumFranchisees: s.plumFranchisees,
             region,
             salesBand: s.salesBand || "Unknown",
             geography: s.geography || "Unknown",
@@ -337,7 +342,9 @@ export default function WeeklySalesDashboard({
     const storesInRegionAndFranchisee =
       filters.franchisee === ALL_FRANCHISEES
         ? storesInRegion
-        : storesInRegion.filter((s) => s.franchisee === filters.franchisee);
+        : storesInRegion.filter((s) =>
+            storeFranchisees(s).includes(filters.franchisee),
+          );
 
     const availableSalesQuartiles = SALES_QUARTILES.filter((quartile) =>
       storesInRegionAndFranchisee.some((s) => s.salesBand === quartile),
@@ -347,11 +354,7 @@ export default function WeeklySalesDashboard({
       regions: [ALL_REGIONS, ...uniqueSorted(liveStores.map((s) => s.region))],
       franchisees: [
         ALL_FRANCHISEES,
-        ...uniqueSorted(
-          storesInRegion
-            .map((s) => s.franchisee)
-            .filter((f): f is string => !!f),
-        ),
+        ...uniqueSorted(storesInRegion.flatMap(storeFranchisees)),
       ],
       salesBands: [ALL_SALES_QUARTILES, ...availableSalesQuartiles],
     };
@@ -364,7 +367,9 @@ export default function WeeklySalesDashboard({
       stores = stores.filter((s) => s.region === filters.region);
     }
     if (filters.franchisee !== ALL_FRANCHISEES) {
-      stores = stores.filter((s) => s.franchisee === filters.franchisee);
+      stores = stores.filter((s) =>
+        storeFranchisees(s).includes(filters.franchisee),
+      );
     }
     if (filters.salesBand !== ALL_SALES_QUARTILES) {
       stores = stores.filter((s) => s.salesBand === filters.salesBand);
@@ -428,7 +433,9 @@ export default function WeeklySalesDashboard({
       stores = stores.filter((s) => s.region === filters.region);
     }
     if (filters.franchisee !== ALL_FRANCHISEES) {
-      stores = stores.filter((s) => s.franchisee === filters.franchisee);
+      stores = stores.filter((s) =>
+        storeFranchisees(s).includes(filters.franchisee),
+      );
     }
     if (filters.salesBand !== ALL_SALES_QUARTILES) {
       stores = stores.filter((s) => s.salesBand === filters.salesBand);

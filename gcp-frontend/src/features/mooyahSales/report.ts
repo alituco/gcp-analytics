@@ -19,8 +19,7 @@ export type SalesReport = {
     id: number;
     storeKey: string;
     name: string;
-    ownerId?: number;
-    operator?: string;
+    franchisees?: { id: string; name: string }[];
     corporate?: boolean;
     comp?: boolean;
   }[];

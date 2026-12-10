@@ -75,15 +75,18 @@ test(
     const client = await pool.connect();
     try {
       // Isolated per connection; the same SQL runs against small temporary source tables.
-      await client.query(`CREATE TEMP TABLE stores(id bigint,store_key text,display_name text,brand_key text);
+      await client.query(`CREATE TEMP TABLE stores(id bigint,store_key text,display_name text,brand_key text,comp boolean DEFAULT false);
+      CREATE TEMP TABLE mooyah_plum_franchisees(store_key text,groups jsonb);
+      INSERT INTO mooyah_plum_franchisees VALUES
+        ('24','[{"id":"501","name":"East"},{"id":"502","name":"West"}]');
       CREATE TEMP TABLE plum_ingestion_runs(brand_key text,status text,failed_rows jsonb);
       INSERT INTO plum_ingestion_runs VALUES ('mooyah','partial','[{"storeKey":"24","reason":"2026-12-09: site 400: unavailable"}]');
       CREATE TEMP TABLE mooyah_sales_reporting_stores(store_id bigint);
       CREATE TEMP TABLE plum_daily_store_sales(store_id bigint,business_date date,brand_key text,
         source text,no_data boolean,net_sales numeric,gross_sales numeric,tax numeric,trans_count integer);
       CREATE TEMP TABLE mooyah_plum_hourly_sales(store_id bigint,business_date date,hour integer,net_sales numeric,trans_count integer);
-      INSERT INTO stores VALUES (21,'A','A','mooyah'),(22,'B','Not in rollout','mooyah'),(23,'C','Other operator','mooyah');
-      INSERT INTO stores VALUES (24,'24','No sales','mooyah'),(25,'25','Directory only','mooyah');
+      INSERT INTO stores(id,store_key,display_name,brand_key) VALUES (21,'A','A','mooyah'),(22,'B','Not in rollout','mooyah'),(23,'C','Other operator','mooyah');
+      INSERT INTO stores(id,store_key,display_name,brand_key) VALUES (24,'24','No sales','mooyah'),(25,'25','Directory only','mooyah');
       INSERT INTO mooyah_sales_reporting_stores VALUES (21),(23);
       INSERT INTO plum_daily_store_sales VALUES
         (21,'2025-12-09','mooyah','plum_pos',false,22.15,25,2.85,1),
@@ -139,6 +142,22 @@ test(
             assert.deepEqual(
               result.stores.map((s) => s.id).sort(),
               [21, 22, 23, 24],
+            );
+            const filters = await readMooyahSales(
+              view,
+              "2026-12-09",
+              null,
+              db,
+              "DAY",
+              null,
+              7,
+            );
+            assert.deepEqual(
+              filters.stores.find((store) => store.id === 24)?.franchisees,
+              [
+                { id: "501", name: "East" },
+                { id: "502", name: "West" },
+              ],
             );
           },
         );

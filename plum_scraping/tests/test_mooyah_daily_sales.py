@@ -233,12 +233,17 @@ class LiveRosterTests(unittest.TestCase):
         ]
 
     def test_uses_live_roster_deduplicating_memberships_and_consolidating_aliases(self):
+        self.client.identity.return_value["eoFranchiseGrpArray"] = [
+            {"primaryKey": 4, "franchiseName": "North"},
+            {"primaryKey": 5, "franchiseName": "South"},
+        ]
         payload = scrape(self.client, None, DAY, 1)
         self.assertEqual(payload["failedStores"], [])
         self.assertEqual(payload["expectedStoreKeys"], ["99", "386"])
         self.assertEqual(
             payload["discoveredStores"][0],
-            {"storeKey": "99", "storeName": "MOOYAH #99", "siteIds": [500, 502], "franchiseIds": [4, 5]},
+            {"storeKey": "99", "storeName": "MOOYAH #99", "siteIds": [500, 502], "franchiseIds": [4, 5],
+             "franchisees": [{"id": 4, "name": "North"}, {"id": 5, "name": "South"}]},
         )
         self.assertEqual(
             [(r["store_id"], r["net_sales"]) for r in payload["stores"]],

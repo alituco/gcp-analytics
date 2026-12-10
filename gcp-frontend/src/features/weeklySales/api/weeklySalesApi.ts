@@ -18,6 +18,7 @@ export interface WeeklyStore {
   storeName: string;
   type: "corporate" | "franchise";
   franchisee_name?: string | null;
+  plumFranchisees?: string[];
   region: string;
   salesBand: string;
   geography: string;

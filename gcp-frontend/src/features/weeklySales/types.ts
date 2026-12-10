@@ -10,6 +10,7 @@ export interface Store {
   type: StoreType;
   region: string;
   franchisee?: string;
+  plumFranchisees?: string[];
   salesBand: string;
   geography: string;
   state: string;

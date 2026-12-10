@@ -1,3 +1,4 @@
+import { pool } from "../../config/db";
 import {
   type DbPlumIngestionRunFailedRow,
   type DbPlumIngestionRunUpsertedRow,
@@ -296,6 +297,22 @@ export async function ingestPlumSalesWindow(input: {
     counts.rowsAttempted = discovered.length * windowDates.length;
     await updatePlumIngestionRunProgress(runId, counts, true);
     const resolved = await resolveDiscoveredMooyahStores(runId, discovered);
+    const rosterLabels = discovered.flatMap((store) =>
+      store.franchisees?.length
+        ? [{ store_key: store.storeKey, groups: store.franchisees }]
+        : [],
+    );
+    if (rosterLabels.length) {
+      await pool.query(
+        `INSERT INTO public.mooyah_plum_franchisees(store_key,groups,observed_at)
+         SELECT r.store_key,r.groups,$2::timestamptz
+         FROM jsonb_to_recordset($1) r(store_key text,groups jsonb)
+         WHERE EXISTS (SELECT 1 FROM public.plum_ingestion_runs WHERE id=$3 AND brand_key='mooyah' AND status='running' AND finished_at IS NULL FOR SHARE)
+         ON CONFLICT (store_key) DO UPDATE SET groups=EXCLUDED.groups, observed_at=EXCLUDED.observed_at
+         WHERE EXCLUDED.observed_at >= mooyah_plum_franchisees.observed_at`,
+        [JSON.stringify(rosterLabels), payload.generatedAt, runId],
+      );
+    }
     const resolvedByKey = new Map<string, DbPlumIngestionStoreConfig[]>();
     for (const store of resolved) {
       const matches = resolvedByKey.get(store.store_key) ?? [];

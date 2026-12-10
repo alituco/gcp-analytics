@@ -320,6 +320,11 @@ export default function DailySalesDashboard({
   const franchiseeOptions = useMemo(() => {
     const byId = new Map<string, string>();
     stores.forEach((store) => {
+      if (store.plum_franchisees) {
+        for (const group of store.plum_franchisees)
+          byId.set(group.id, group.name);
+        return;
+      }
       const id = String(store.owner_franchisee_id ?? "").trim();
       if (!id) return;
       const name = store.franchisee_name?.trim() || `Franchisee ${id}`;
@@ -339,8 +344,12 @@ export default function DailySalesDashboard({
   const filteredStores = useMemo(() => {
     let result = stores;
     if (!isMobileFilterView && selectedFranchiseeId) {
-      result = result.filter(
-        (store) => String(store.owner_franchisee_id) === selectedFranchiseeId,
+      result = result.filter((store) =>
+        store.plum_franchisees
+          ? store.plum_franchisees.some(
+              (group) => group.id === selectedFranchiseeId,
+            )
+          : String(store.owner_franchisee_id) === selectedFranchiseeId,
       );
     }
     if (selectedTag) {
