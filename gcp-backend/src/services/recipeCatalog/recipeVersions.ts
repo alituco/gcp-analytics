@@ -624,6 +624,11 @@ async function validateTargets(
       if (!confirmedUnits && component.workbookUnitConfirmed) {
         const confirmed = workbookUnitInterpretation(component);
         if (confirmed) confirmedUnits = [confirmed.unit];
+        else if (
+          component.sourceUnit === "oz" &&
+          (component.unit === "oz" || component.unit === "fl oz")
+        )
+          confirmedUnits = [component.unit];
       }
     }
   }

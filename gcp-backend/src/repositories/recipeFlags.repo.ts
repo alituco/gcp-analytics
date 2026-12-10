@@ -82,8 +82,10 @@ export async function listFlagAnswers(
          CASE WHEN c.source_unit='ea' AND c.purchase_unit='oz' THEN 'weight' ELSE 'unit' END, i.name,
          trim_scale(c.quantity)::text || ' ' || c.purchase_unit || ' per workbook ' || c.source_unit,
          c.effective_date,NULL,c.ingredient_id,NULL,ARRAY(SELECT jsonb_object_keys(c.reviewed_members)),
-         (CASE WHEN c.review_kind='workbook_unit' THEN 'workbook_unit:' ELSE 'portion_group:' END) ||
-           c.ingredient_id || ':' || c.source_unit || ':' || c.purchase_unit, c.recorded_at
+         CASE WHEN EXISTS (SELECT 1 FROM jsonb_each(c.reviewed_members) m WHERE m.value->>'rule'='workbook-ounce-basis/v1')
+           THEN 'workbook_oz:' || c.ingredient_id ELSE
+           (CASE WHEN c.review_kind='workbook_unit' THEN 'workbook_unit:' ELSE 'portion_group:' END) ||
+           c.ingredient_id || ':' || c.source_unit || ':' || c.purchase_unit END, c.recorded_at
        FROM recipe_catalog.recipe_unit_conversions c
        JOIN recipe_catalog.ingredients i ON (i.brand_key,i.id)=(c.brand_key,c.ingredient_id)
        WHERE c.brand_key=$1
@@ -134,13 +136,14 @@ export async function saveRecipePortionGroup(
   workbookReview?: "measurement",
 ) {
   const batch = flagId.startsWith("prep_batch:");
-  const label = flagId.startsWith("workbook_unit:");
-  if (workbookReview && !label)
+  const ounce = flagId.startsWith("workbook_oz:");
+  const label = flagId.startsWith("workbook_unit:") || ounce;
+  if (workbookReview && (!label || ounce))
     throw new RecipeVersionError(400, "Reopen the workbook unit review.");
   const confirmLabel = label && !workbookReview;
   if (confirmLabel && quantity !== 1)
     throw new RecipeVersionError(400, "Confirm the workbook unit as shown.");
-  if (batch && !isPrepBatchReviewUnit(prepUnit)) {
+  if ((batch || ounce) && !isPrepBatchReviewUnit(prepUnit)) {
     throw new RecipeVersionError(
       400,
       "Measure one workbook Batch in oz or fl oz.",
@@ -161,7 +164,9 @@ export async function saveRecipePortionGroup(
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
       `recipe_catalog:${brand}:mooyah_workbook`,
     ]);
-    const [, target, sourceUnit, purchaseUnit] = flagId.split(":");
+    const [, target, from, to] = flagId.split(":");
+    const sourceUnit = ounce ? "oz" : from;
+    const purchaseUnit = ounce ? prepUnit : to;
     const values = batch
       ? [brand, target, date, expectedRevision, quantity, prepUnit]
       : [
@@ -196,7 +201,8 @@ export async function saveRecipePortionGroup(
         (flag) => flag.id === flagId && flag.portionGroup,
       );
       const allowed =
-        !batch || (prepUnit != null && group?.allowedUnits.includes(prepUnit));
+        (!batch && !ounce) ||
+        (prepUnit != null && group?.allowedUnits.includes(prepUnit));
       if (group && allowed && group.expectedRevision === expectedRevision) {
         if (
           workbookReview === "measurement" &&

@@ -380,6 +380,7 @@ export function datedCostHistory(
     prepBatchMeasurements?: PrepBatchMeasurement[];
     throughDate?: string;
     skipMonths?: boolean;
+    storeIds?: string[];
   },
 ) {
   // There is a new graph at each distinct effective date. Price each month with

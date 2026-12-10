@@ -343,7 +343,7 @@ test("product history uses positive CS weighted daily prices in separate DC/pack
     assert.doesNotMatch(sql, /avg\(/i);
     assert.match(
       sql,
-      /GROUP BY o.supplier,o.dc,o.pack_key,o.purchase_date,o.store_id/,
+      /GROUP BY o.supplier,o.dc,o.pack_key,o.purchase_date,viewer.store_key/,
     );
     assert.match(sql, /jsonb_agg\(jsonb_build_object/);
     return {

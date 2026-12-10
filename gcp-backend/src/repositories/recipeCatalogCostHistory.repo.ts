@@ -1,3 +1,8 @@
+import {
+  changedReviewedPack,
+  reviewedPurchaseCtes,
+} from "./recipeCatalogReviewedPurchases";
+import { loadViewerStoreRoster } from "./recipeViewerStoreRoster";
 import { pool } from "../config/db";
 import { centralToday } from "../services/dunn/itemSales/validation";
 import { loadScopedPattyPurchases } from "./recipeCatalogScopedPattyPurchases.repo";
@@ -49,7 +54,7 @@ async function loadLinkedPurchases(
   const productJoin = `JOIN recipe_catalog.products product ON product.brand_key=o.brand_key AND product.id=o.product_id`;
   const purchaseLinks = `JOIN recipe_catalog.ingredient_products link ON link.brand_key=o.brand_key AND link.product_id=o.product_id
          ${productJoin}`;
-  const purchaseSource = `FROM recipe_catalog.purchase_observations o
+  const purchaseSource = `FROM cost_observations o
          JOIN recipe_catalog.purchase_imports imported ON imported.brand_key=o.brand_key AND imported.id=o.import_id AND imported.status='active'`;
   const validLinks = `link.ingredient_id=ANY($3::uuid[]) AND link.mapping_status IN ('accepted','source_match')
            AND NOT EXISTS (
@@ -81,7 +86,7 @@ async function loadLinkedPurchases(
   const snapshotSource = `${purchaseSource} JOIN links ON links.product_id=o.product_id`;
   const snapshotWindow = `${importWindow}${cutoff && measurementsOnly ? " AND o.purchase_date <= $4::date" : ""}`;
   const latestRows = snapshot
-    ? `WITH links AS MATERIALIZED (
+    ? `, links AS MATERIALIZED (
              SELECT link.ingredient_id,link.product_id FROM recipe_catalog.ingredient_products link
              WHERE link.brand_key=$1 AND ${validLinks}
            ), observations AS (
@@ -101,11 +106,12 @@ async function loadLinkedPurchases(
     : "";
   const pricedRows = snapshot
     ? `FROM latest_rows latest
-           JOIN recipe_catalog.purchase_observations o ON o.id=latest.observation_id
+           JOIN cost_observations o ON o.id=latest.observation_id
            ${purchaseLinks}`
     : `${purchaseSource} ${purchaseLinks}`;
   const result = await db.query<
     MonthlyPurchase & {
+      changed_pack?: boolean;
       ingredient_source_id?: string;
       supplier?: string;
       sku?: string;
@@ -116,13 +122,13 @@ async function loadLinkedPurchases(
       purchase_description?: string;
     }
   >(
-    `${latestRows}SELECT link.ingredient_id,o.product_id,product.supplier,product.sku,link.mapping_status,
+    `WITH ${reviewedPurchaseCtes} ${latestRows} SELECT link.ingredient_id,o.product_id,product.supplier,product.sku,link.mapping_status,
            concat(product.name,' (',product.supplier,' ',product.sku,')') AS product_name,
            COALESCE(NULLIF(o.raw_data->>'UPC',''),NULLIF(o.raw_data->>'Master UPC',''),o.raw_data->>'DC Product UPC') AS purchase_gtin,
            o.raw_data->>'DC Product Desc' AS purchase_description,
            link.source_data->'links'->0->>'ingredientSourceId' AS ingredient_source_id,
            to_char(o.purchase_date,'YYYY-MM') AS month,to_char(o.purchase_date,'YYYY-MM-DD') AS date,o.store_id,o.pack,
-           sum(o.spend)::text AS spend,sum(o.cases)::text AS cases,
+           bool_or(${changedReviewedPack}) AS changed_pack, sum(o.spend)::text AS spend,sum(o.cases)::text AS cases,
            link.source_data->'links'->0->>'costingPack' AS costing_pack,
            link.source_data->'links'->0->>'conversionReason' AS conversion_reason,
            -- This reviewed import estimates drained yield for a case of four one-gallon jars.
@@ -153,6 +159,13 @@ async function loadLinkedPurchases(
           ? "Ingredient equivalents used; Operations review pending"
           : null,
     };
+    if (row.changed_pack)
+      return {
+        ...reviewedRow,
+        costing_pack: null,
+        conversion_reason: null,
+        drained_pack_gallons: undefined,
+      };
     const conversion = approvedPurchaseConversion({
       brandKey,
       ingredientSourceId: row.ingredient_source_id,
@@ -542,8 +555,8 @@ export async function previewCatalogRecipeCost(
       ),
     ),
   ];
-  const [context, ingredients] = await Promise.all([
-    loadRecipePriceContext(
+  const [{ context }, ingredients] = await Promise.all([
+    loadViewerContext(
       brandKey,
       undefined,
       undefined,
@@ -732,12 +745,24 @@ type PriceContext = NonNullable<
   Awaited<ReturnType<typeof loadRecipePriceContext>>
 >;
 
+export async function loadViewerContext(
+  ...args: Parameters<typeof loadRecipePriceContext>
+) {
+  const context = await loadRecipePriceContext(...args);
+  const roster =
+    context || !args[1] ? await loadViewerStoreRoster(args[0]) : null;
+  if (context && roster)
+    context.purchases = roster.purchases(context.purchases);
+  return { context, roster };
+}
+
 function recipeCostDetails(
   brand: string,
   recipeId: string,
   context: PriceContext,
   priceYear: CatalogPriceYear | undefined,
   skipMonths: boolean,
+  roster: Awaited<ReturnType<typeof loadViewerStoreRoster>>,
 ) {
   return {
     ...datedCostHistory(
@@ -757,10 +782,12 @@ function recipeCostDetails(
         sourceStart: context.priceSource?.start,
         sourceEnd: context.priceSource?.end,
         skipMonths,
+        storeIds: roster?.costLocations.map((s) => s.locationId),
       },
     ),
     priceSource: context.priceSource,
     definitionDate: context.definitionDate,
+    costLocations: roster?.costLocations,
     runtimeComponents: runtimeFountainDrinkComponents(
       context.rows.find((recipe) => recipe.id === recipeId),
       context.rows,
@@ -774,7 +801,7 @@ export async function getCatalogRecipeCostHistory(
   priceYear?: CatalogPriceYear,
   asOf?: string,
 ) {
-  const context = await loadRecipePriceContext(
+  const { context, roster } = await loadViewerContext(
     brand,
     recipeId,
     priceYear,
@@ -784,7 +811,8 @@ export async function getCatalogRecipeCostHistory(
     asOf,
   );
   return (
-    context && recipeCostDetails(brand, recipeId, context, priceYear, false)
+    context &&
+    recipeCostDetails(brand, recipeId, context, priceYear, false, roster)
   );
 }
 
@@ -796,7 +824,7 @@ export async function getCatalogRecipeCurrentCost(
   locationId?: string,
   asOf?: string,
 ) {
-  const context = await loadRecipePriceContext(
+  const { context, roster } = await loadViewerContext(
     brand,
     recipeId,
     priceYear,
@@ -804,7 +832,14 @@ export async function getCatalogRecipeCurrentCost(
     { kind: "current", date: asOf },
   );
   if (!context) return null;
-  const details = recipeCostDetails(brand, recipeId, context, priceYear, true);
+  const details = recipeCostDetails(
+    brand,
+    recipeId,
+    context,
+    priceYear,
+    true,
+    roster,
+  );
   const root = context.rows.find((recipe) => recipe.id === recipeId)!;
   const childIds = new Set(
     root.components.flatMap((line) => (line.childId ? [line.childId] : [])),
@@ -823,6 +858,9 @@ export async function getCatalogRecipeCurrentCost(
     }));
   return {
     ...details,
+    selectedLocationId: roster
+      ? roster.resolve(locationId)
+      : (locationId ?? null),
     childPrepCosts,
     batchYield: {
       batchYieldOz: root.batchYieldOz ?? null,
@@ -861,7 +899,7 @@ export async function getCatalogLatestRecipeCosts(
   priceYear?: CatalogPriceYear,
   asOf?: string,
 ) {
-  const context = await loadRecipePriceContext(
+  const { context, roster } = await loadViewerContext(
     brandKey,
     undefined,
     priceYear,
@@ -873,12 +911,14 @@ export async function getCatalogLatestRecipeCosts(
     NonNullable<ReturnType<typeof latestCatalogCost>>
   >();
   const componentCounts = new Map<string, number>();
-  const selectedLocationId = locationId ?? null;
+  const selectedLocationId = roster
+    ? roster.resolve(locationId)
+    : (locationId ?? null);
   if (!context)
     return {
       costs,
       componentCounts,
-      costLocations: [],
+      costLocations: roster?.costLocations ?? [],
       selectedLocationId,
       priceYear: priceYear ?? null,
       asOf: null,
@@ -911,10 +951,12 @@ export async function getCatalogLatestRecipeCosts(
     asOf: context.throughDate ?? null,
     sourceStart: context.priceSource?.start ?? null,
     sourceEnd: context.priceSource?.end ?? null,
-    costLocations: stores.map((locationId) => ({
-      locationId,
-      name: `Store ${locationId}`,
-    })),
+    costLocations:
+      roster?.costLocations ??
+      stores.map((locationId) => ({
+        locationId,
+        name: `Store ${locationId}`,
+      })),
   };
 }
 
@@ -926,7 +968,7 @@ export async function getCatalogMealRecipePrices(
   purchasingLocationId?: string,
   asOf?: string,
 ) {
-  const context = await loadRecipePriceContext(
+  const { context, roster } = await loadViewerContext(
     brandKey,
     undefined,
     undefined,
@@ -952,7 +994,9 @@ export async function getCatalogMealRecipePrices(
       const history = currentRecipeSummary(
         context,
         recipeId,
-        purchasingLocationId ?? null,
+        roster
+          ? roster.resolve(purchasingLocationId)
+          : (purchasingLocationId ?? null),
       );
       const summary = history.histories[0]?.summary;
       if (summary)

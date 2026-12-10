@@ -168,10 +168,14 @@ export const savePortionGroup = editorHandler(async (req, actorId) => {
     units.includes(parts[3]) &&
     parts[2] !== parts[3] &&
     unit === undefined;
+  const ounce =
+    parts[0] === "workbook_oz" &&
+    parts.length === 2 &&
+    isPrepBatchReviewUnit(unit);
   const batch = parts[0] === "prep_batch" && parts.length === 2;
   if (
     typeof flagId !== "string" ||
-    (!ingredient && !batch) ||
+    (!ingredient && !batch && !ounce) ||
     (workbookReview !== undefined &&
       (parts[0] !== "workbook_unit" || workbookReview !== "measurement")) ||
     !UUID.test(parts[1]) ||

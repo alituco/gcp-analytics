@@ -1,3 +1,7 @@
+import {
+  changedReviewedPack,
+  reviewedPurchaseCtes,
+} from "./recipeCatalogReviewedPurchases";
 import { createHash } from "node:crypto";
 import { pool } from "../config/db";
 import {
@@ -22,6 +26,7 @@ export type CatalogPurchaseHistoryPoint = {
   }[];
 };
 export type CatalogPurchaseHistorySeries = {
+  changedReviewedPack?: boolean;
   purchaseGtin?: string | null;
   purchaseDescription?: string | null;
   costingPack?: string | null;
@@ -166,25 +171,30 @@ export async function getLinkedIngredientPurchaseHistory(
           ingredient.mappingStatus === "needs_review"
             ? ("needs_review" as const)
             : product.mappingStatus;
-        const conversion = approvedPurchaseConversion({
-          brandKey,
-          ingredientSourceId: product.ingredientSourceId,
-          supplier: product.supplier ?? s.supplier,
-          sku: product.sku,
-          purchaseGtin: s.purchaseGtin,
-          purchaseDescription: s.purchaseDescription,
-          mappingStatus,
-          pack: s.pack,
-          costingPack: product.costingPack,
-        });
+        const conversion = s.changedReviewedPack
+          ? null
+          : approvedPurchaseConversion({
+              brandKey,
+              ingredientSourceId: product.ingredientSourceId,
+              supplier: product.supplier ?? s.supplier,
+              sku: product.sku,
+              purchaseGtin: s.purchaseGtin,
+              purchaseDescription: s.purchaseDescription,
+              mappingStatus,
+              pack: s.pack,
+              costingPack: product.costingPack,
+            });
         return {
           ...s,
           id: `${ingredient.ingredientId}:${s.id}`,
           productId: product.productId,
           sku: product.sku,
-          costingPack: conversion?.costingPack ?? product.costingPack,
-          conversionReason:
-            conversion?.conversionReason ?? product.conversionReason,
+          costingPack: s.changedReviewedPack
+            ? null
+            : (conversion?.costingPack ?? product.costingPack),
+          conversionReason: s.changedReviewedPack
+            ? null
+            : (conversion?.conversionReason ?? product.conversionReason),
           ...(conversion
             ? {
                 conversionApproval: conversion.conversionApproval,
@@ -280,12 +290,21 @@ export async function getCatalogPurchaseHistory(
       .sort()
       .at(-1)!,
   };
+  const storeColumn = brandKey === "mooyah" ? "viewer.store_key" : "o.store_id";
+  const storeJoin =
+    brandKey === "mooyah"
+      ? `
+    LEFT JOIN recipe_catalog.purchase_store_aliases alias ON alias.brand_key=o.brand_key AND alias.invoice_store_id=o.store_id
+    JOIN (SELECT s->>'storeKey' AS store_key FROM public.plum_discovered_store_rosters,
+          jsonb_array_elements(stores) s WHERE brand_key=$1) viewer
+      ON viewer.store_key=coalesce(alias.plum_store_key,ltrim(split_part(o.store_id,':',1),'0'))`
+      : "";
   const counts = await pool.query<{
     status: string;
     count: string;
     recovered_count?: string;
   }>(
-    `SELECT o.status,count(*) AS count,count(*) FILTER (WHERE ${approvedPackRecoverySql()}) AS recovered_count FROM recipe_catalog.purchase_observations o
+    `WITH ${reviewedPurchaseCtes} SELECT o.status,count(*) AS count,count(*) FILTER (WHERE ${approvedPackRecoverySql()}) AS recovered_count FROM cost_observations o ${storeJoin}
      JOIN recipe_catalog.purchase_imports imported ON imported.brand_key=o.brand_key AND imported.id=o.import_id AND imported.status='active'
      JOIN recipe_catalog.products product ON product.brand_key=o.brand_key AND product.id=o.product_id
      WHERE o.brand_key = $1 AND o.product_id = $2 AND o.import_id = ANY($3::uuid[])
@@ -316,6 +335,7 @@ export async function getCatalogPurchaseHistory(
     dc: string;
     pack: string;
     pack_key: string;
+    changed_pack?: boolean;
     date: string;
     price: string;
     total_spend: string;
@@ -324,21 +344,21 @@ export async function getCatalogPurchaseHistory(
     observation_count: string;
     stores: CatalogPurchaseHistoryPoint["stores"];
   }>(
-    `WITH store_totals AS (
-       SELECT o.supplier,o.dc,min(o.pack) AS pack,o.pack_key,o.purchase_date,o.store_id,
+    `WITH ${reviewedPurchaseCtes}, store_totals AS (
+       SELECT o.supplier,o.dc,bool_or(${changedReviewedPack}) AS changed_pack,min(o.pack) AS pack,o.pack_key,o.purchase_date,${storeColumn} AS store_id,
               COALESCE(NULLIF(o.raw_data->>'UPC',''),NULLIF(o.raw_data->>'Master UPC',''),o.raw_data->>'DC Product UPC') AS purchase_gtin,
               o.raw_data->>'DC Product Desc' AS purchase_description,
               sum(o.spend) AS spend,sum(o.cases) AS cases,count(*) AS observation_count
-       FROM recipe_catalog.purchase_observations o
+       FROM cost_observations o ${storeJoin}
        JOIN recipe_catalog.purchase_imports imported ON imported.brand_key=o.brand_key AND imported.id=o.import_id AND imported.status='active'
      JOIN recipe_catalog.products product ON product.brand_key=o.brand_key AND product.id=o.product_id
        WHERE o.brand_key = $1 AND o.product_id = $2 AND o.import_id = ANY($3::uuid[]) AND (o.status = 'eligible' OR ${approvedPackRecoverySql()})
          AND o.order_uom = 'CS' AND o.spend > 0 AND o.cases > 0
          AND o.purchase_date >= GREATEST(imported.source_start,make_date(imported.year,1,1))
          AND o.purchase_date <= LEAST(imported.source_end,make_date(imported.year,12,31))
-       GROUP BY o.supplier,o.dc,o.pack_key,o.purchase_date,o.store_id,COALESCE(NULLIF(o.raw_data->>'UPC',''),NULLIF(o.raw_data->>'Master UPC',''),o.raw_data->>'DC Product UPC'),o.raw_data->>'DC Product Desc'
+       GROUP BY o.supplier,o.dc,o.pack_key,o.purchase_date,${storeColumn},COALESCE(NULLIF(o.raw_data->>'UPC',''),NULLIF(o.raw_data->>'Master UPC',''),o.raw_data->>'DC Product UPC'),o.raw_data->>'DC Product Desc'
      )
-     SELECT supplier,dc,min(pack) AS pack,pack_key,purchase_gtin,purchase_description,to_char(purchase_date,'YYYY-MM-DD') AS date,
+     SELECT supplier,dc,bool_or(changed_pack) AS changed_pack,min(pack) AS pack,pack_key,purchase_gtin,purchase_description,to_char(purchase_date,'YYYY-MM-DD') AS date,
             round(sum(spend)/NULLIF(sum(cases),0),6)::text AS price,
             sum(spend)::text AS total_spend,sum(cases)::text AS total_cases,
             count(DISTINCT store_id) AS store_count,sum(observation_count) AS observation_count,
@@ -378,6 +398,7 @@ export async function getCatalogPurchaseHistory(
       };
       series.set(key, entry);
     }
+    if (row.changed_pack) entry.changedReviewedPack = true;
     entry.points.push({
       date: row.date,
       price: row.price,

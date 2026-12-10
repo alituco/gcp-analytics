@@ -230,7 +230,7 @@ export async function listRecipeCatalog(req: Request, res: Response) {
     const dates: [string] | [] = asOf ? [asOf] : [];
     const catalog =
       req.query?.view === "index"
-        ? await listCatalogRecipeIndex(brandKey, priceYear, canEdit, ...dates)
+        ? await listCatalogRecipeIndex(brandKey, priceYear, canEdit, asOf, true)
         : await listCatalogRecipes(
             brandKey,
             locationId,

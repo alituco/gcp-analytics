@@ -406,3 +406,18 @@
   border-top: 1px solid var(--default-border);
   padding-top: 1rem;
 }
+
+.fountainEstimate {
+  margin: 1rem 0;
+}
+.fountainEstimate p {
+  margin: 0.45rem 0;
+}
+.fountainEstimate ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}

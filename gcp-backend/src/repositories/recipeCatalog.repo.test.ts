@@ -442,6 +442,10 @@ test("recipe detail replaces every saved monetary field with 2025 prices and kee
     base_unit: "oz",
   }));
   t.mock.method(pool, "query", async (sql: string, values: unknown[]) => {
+    if (sql.includes("FROM public.plum_discovered_store_rosters"))
+      return { rows: [{ stores: [{ storeKey: "141", storeName: "141" }] }] };
+    if (sql.includes("FROM recipe_catalog.purchase_store_aliases"))
+      return { rows: [] };
     assert.equal(values[0], "mooyah");
     if (sql.includes("WITH RECURSIVE"))
       return {
@@ -663,6 +667,10 @@ test("cup-only drinks expose the same reviewed beverage row, count and price in 
       pool,
       "query",
       async (sql: string, params: unknown[]) => {
+        if (sql.includes("FROM public.plum_discovered_store_rosters"))
+          return { rows: [{ stores: [{ storeKey: "A", storeName: "A" }] }] };
+        if (sql.includes("FROM recipe_catalog.purchase_store_aliases"))
+          return { rows: [] };
         assert.equal(params[0], "mooyah");
         assert.doesNotMatch(sql, /\bINSERT\b|\bUPDATE\b|\bDELETE\b/);
         if (sql.includes("WITH RECURSIVE")) {

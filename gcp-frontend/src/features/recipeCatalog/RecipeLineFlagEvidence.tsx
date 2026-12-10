@@ -84,9 +84,12 @@ function summary(cost?: FlagCostSummary | null) {
 }
 
 function selectedCosts(recipe: CatalogRecipe, locationId?: string | null) {
-  return recipe.currentCosts?.histories.find(
-    (h) => h.storeId === (locationId ?? null),
-  )?.summary;
+  const costs = recipe.currentCosts;
+  const selected =
+    costs?.selectedLocationId === undefined
+      ? (locationId ?? null)
+      : costs.selectedLocationId;
+  return costs?.histories.find((h) => h.storeId === selected)?.summary;
 }
 
 export function BatchRecipeInputs({

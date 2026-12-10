@@ -1,5 +1,9 @@
+import {
+  getInvoiceWarningClassifier,
+  type InvoiceWarning,
+} from "./itradeInvoiceWarnings";
 import path from "node:path";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { catalogId } from "./importCatalog";
 import {
   findItradePurchasePacks,
@@ -30,6 +34,7 @@ export type PurchaseUploadResult = {
   year: number;
   fileName: string;
   sha256: string;
+  invoiceSha?: string;
   rowCount: number;
   eligibleCount: number;
   excludedCount: number;
@@ -41,6 +46,12 @@ export type PurchaseUploadResult = {
   matchedRows: number;
   issues: string[];
   pricingExceptions: PricingException[];
+  invoiceWarnings: {
+    supplier: string;
+    sku: string;
+    name: string;
+    warning: InvoiceWarning;
+  }[];
   canImport: boolean;
 };
 
@@ -81,6 +92,13 @@ function evidence(row: ComparableRow) {
   const raw = row.raw_data;
   return JSON.stringify([
     (raw["DC Product Desc"] ?? raw["DC Prod Desc"] ?? "").trim(),
+    ...[
+      "Pack Quantity",
+      "Pack Size",
+      "Pack UOM",
+      "DC Product MPN",
+      "Total Weight",
+    ].map((key) => raw[key]?.trim() || ""),
     ...[row.cases, row.spend, row.reported_case_price].map((value) =>
       value === null ? null : canonicalNumber(value),
     ),
@@ -219,6 +237,38 @@ function pricingExceptions(
   );
 }
 
+async function reviewedUploadRows(
+  client: PoolClient,
+  rows: PurchaseObservation[],
+) {
+  const candidates = rows.filter(
+    (row) => row.product_id && Number(row.cases) > 0 && Number(row.spend) > 0,
+  );
+  if (!candidates.length) return rows;
+  const overrides = await client.query<{
+    source_row: number;
+    status: PurchaseStatus;
+  }>(
+    `
+    SELECT o.source_row, CASE WHEN f.basis IS NULL THEN 'pack_mismatch'
+      WHEN recipe_catalog.itrade_case_quantity(f.basis,f.units_per_case,o.cases,o.spend,o.reported_case_price,o.raw_data->>'Total Weight',f.weight_per_unit) IS NULL
+        THEN 'price_not_reconciled' ELSE 'eligible' END AS status
+    FROM jsonb_to_recordset($1::jsonb) o(source_row int,product_id uuid,supplier text,dc text,sku text,pack_key text,pack text,order_uom text,cases numeric,spend numeric,reported_case_price numeric,status text,raw_data jsonb)
+    LEFT JOIN recipe_catalog.itrade_formats f ON f.brand_key='mooyah' AND f.product_id=o.product_id AND f.format_key=
+      recipe_catalog.itrade_format_key(coalesce(o.supplier,o.dc),o.sku,coalesce(o.pack_key,o.pack),o.order_uom,o.raw_data)
+    WHERE EXISTS (SELECT 1 FROM recipe_catalog.itrade_formats managed WHERE managed.brand_key='mooyah' AND managed.product_id=o.product_id)
+      AND f.basis IS DISTINCT FROM 'native' AND (f.basis IS NOT NULL OR o.status='eligible')`,
+    [JSON.stringify(candidates)],
+  );
+  const statusByRow = new Map(
+    overrides.rows.map((r) => [r.source_row, r.status]),
+  );
+  return rows.map((row) => {
+    const status = statusByRow.get(row.source_row);
+    return status && status !== row.status ? { ...row, status } : row;
+  });
+}
+
 function uploadError(statusCode: number, message: string) {
   return Object.assign(new Error(message), { statusCode });
 }
@@ -288,6 +338,7 @@ export async function ingestPurchaseUpload(
       matchedRows: 0,
       issues: [],
       pricingExceptions: [],
+      invoiceWarnings: [],
       canImport: false,
     };
     if (options.apply) {
@@ -304,12 +355,15 @@ export async function ingestPurchaseUpload(
     );
     if (exactFile.rowCount) {
       result.status = "already_imported";
+      result.invoiceSha = data.sourceSha256;
       result.matchedRows = result.rowCount;
     } else {
       const stored = await client.query<ComparableRow>(
         `SELECT o.purchase_date::text,o.store_id,o.dc,o.sku,o.pack,o.pack_key,o.order_uom,
            o.spend::text,o.cases::text,o.reported_case_price::text,
            jsonb_strip_nulls(jsonb_build_object(
+             'Pack Quantity',o.raw_data->>'Pack Quantity','Pack Size',o.raw_data->>'Pack Size','Pack UOM',o.raw_data->>'Pack UOM',
+             'Total Weight',o.raw_data->>'Total Weight','DC Product MPN',o.raw_data->>'DC Product MPN',
              'DC Account Number',o.raw_data->>'DC Account Number','DC Product MFC',o.raw_data->>'DC Product MFC',
              'DC Product UPC',o.raw_data->>'DC Product UPC','UPC',o.raw_data->>'UPC','Master UPC',o.raw_data->>'Master UPC',
              'DC Product Desc',COALESCE(o.raw_data->>'DC Product Desc',o.raw_data->>'DC Prod Desc'))) AS raw_data
@@ -348,12 +402,63 @@ export async function ingestPurchaseUpload(
           )
         : { rows: [] };
       const conflicts = classifyCasePrices(additions, history.rows);
+      const pricingRows = await reviewedUploadRows(client, additions);
       result.pricingExceptions = pricingExceptions(
-        additions,
+        pricingRows,
         catalog.rows,
         conflicts,
       );
-      result.eligibleCount = additions.filter(
+      const held = pricingRows.filter(
+        (row) =>
+          row.sku &&
+          (row.supplier || row.dc) &&
+          Number(row.spend) > 0 &&
+          Number(row.cases) > 0 &&
+          [
+            "unmatched_product",
+            "unsupported_billing_unit",
+            "pack_mismatch",
+            "pack_unverified",
+          ].includes(row.status),
+      );
+      const classify = await getInvoiceWarningClassifier(client, [
+        ...new Set(held.map((row) => row.sku)),
+      ]);
+      const productsById = new Map(catalog.rows.map((p) => [p.id, p]));
+      const warned = new Set<string>();
+      for (const row of held) {
+        const supplier = row.supplier || row.dc;
+        const product = productsById.get(row.product_id ?? "");
+        const warning = classify(
+          {
+            supplier,
+            sku: row.sku,
+            pack: row.pack,
+            billing: row.order_uom,
+            masterCount: row.raw_data["Pack Quantity"],
+            masterSize: row.raw_data["Pack Size"],
+            masterUnit: row.raw_data["Pack UOM"],
+          },
+          !!product,
+          product?.pack ?? null,
+          true,
+        );
+        const key = JSON.stringify([supplier, row.sku, warning]);
+        if (warning && !warned.has(key)) {
+          warned.add(key);
+          result.invoiceWarnings.push({
+            supplier,
+            sku: row.sku,
+            name:
+              product?.name ||
+              row.raw_data["DC Product Desc"] ||
+              row.raw_data["DC Prod Desc"] ||
+              row.sku,
+            warning,
+          });
+        }
+      }
+      result.eligibleCount = pricingRows.filter(
         (row) => row.status === "eligible",
       ).length;
       result.excludedCount = additions.length - result.eligibleCount;
@@ -398,6 +503,7 @@ export async function ingestPurchaseUpload(
         );
         await insertPurchaseObservations(client, id, additions);
         result.status = "imported";
+        result.invoiceSha = data.sourceSha256;
         result.canImport = false;
       }
     }

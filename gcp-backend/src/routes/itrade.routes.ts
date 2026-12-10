@@ -4,6 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pool } from "../config/db";
 import { requireAuth } from "../middleware/requireAuth";
+import {
+  getInvoiceReviews,
+  setInvoiceWarningIgnored,
+  approvePurchaseFormat,
+  parseFormatAnswer,
+  PurchaseReviewError,
+} from "../repositories/itradeReviews.repo";
 import { getItradeCoverage } from "../repositories/itradeCoverage.repo";
 import { isRecipePlatformAdmin } from "../repositories/recipeCatalogAccess.repo";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
@@ -39,6 +46,60 @@ itradeRoutes.get("/access", (_req, res) => {
 
 itradeRoutes.get("/coverage", async (_req, res) => {
   res.json(await getItradeCoverage());
+});
+
+itradeRoutes.get("/reviews", async (req, res) => {
+  const sha = req.query.invoice;
+  if (
+    sha !== undefined &&
+    (typeof sha !== "string" || !/^[a-f0-9]{64}$/.test(sha))
+  ) {
+    res.status(400).json({ error: "Invalid invoice file." });
+    return;
+  }
+  res.json(await getInvoiceReviews(sha));
+});
+itradeRoutes.post("/reviews/visibility", async (req, res) => {
+  const { invoice, id, ignored } = req.body ?? {};
+  if (
+    typeof invoice !== "string" ||
+    !/^[a-f0-9]{64}$/.test(invoice) ||
+    typeof id !== "string" ||
+    !/^[a-f0-9]{32}$/.test(id) ||
+    typeof ignored !== "boolean"
+  ) {
+    res.status(400).json({ error: "Choose a warning on an imported invoice." });
+    return;
+  }
+  try {
+    res.json(
+      await setInvoiceWarningIgnored(
+        invoice,
+        id,
+        ignored,
+        Number(res.locals.itradeActorId),
+      ),
+    );
+  } catch (e) {
+    if (!(e instanceof PurchaseReviewError)) throw e;
+    res.status(e.status).json({ error: e.message });
+  }
+});
+itradeRoutes.post("/reviews", async (req, res) => {
+  try {
+    res.json(
+      await approvePurchaseFormat(
+        parseFormatAnswer(req.body),
+        Number(res.locals.itradeActorId),
+      ),
+    );
+  } catch (e) {
+    if (e instanceof PurchaseReviewError) {
+      res.status(e.status).json({ error: e.message });
+      return;
+    }
+    throw e;
+  }
 });
 
 function handleUpload(apply: boolean): RequestHandler {

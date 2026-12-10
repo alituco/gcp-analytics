@@ -430,3 +430,47 @@ test("failed observation insert rolls back the import metadata and frees the tra
     assert.equal(statements.at(-1), "ROLLBACK");
   });
 });
+
+test("invoice preview warns for a new supplier SKU and an unmapped unit change while leaving import available", async () => {
+  const known = {
+    supplier: product.supplier,
+    pack: product.pack,
+    billing: "CS",
+    masterCount: null,
+    masterSize: null,
+    masterUnit: null,
+  };
+  const { pool } = mockPool((sql) =>
+    sql.includes('AS "masterUnit"')
+      ? [
+          { ...known, sku: product.sku },
+          { ...known, sku: "OLD-UNLINKED" },
+        ]
+      : [],
+  );
+  await withFile(
+    [
+      { ...raw, DCPN: "NEW" },
+      { ...raw, DCPN: "NEW", Store: "142:MOOYAH.142" },
+      { ...raw, DCPN: "OLD-UNLINKED" },
+      { ...raw, "DC Product UOM": "EA" },
+      { ...raw, "Total Purchases": "80" },
+    ],
+    async (filePath) => {
+      const result = await ingestPurchaseUpload(pool, {
+        filePath,
+        fileName: "purchases.csv",
+        actorId: "admin",
+        apply: false,
+      });
+      assert.equal(result.canImport, true);
+      assert.deepEqual(
+        result.invoiceWarnings.map((w) => [w.sku, w.warning]),
+        [
+          ["NEW", "New SKU"],
+          [product.sku, "Measurement changed"],
+        ],
+      );
+    },
+  );
+});
