@@ -206,6 +206,11 @@ function applyLastYearSalesQuartiles(stores: Store[]): Store[] {
       index,
       lastYearSales: estimateLastYearWeeklySales(store),
     }))
+    .filter(
+      (row) =>
+        stores[row.index].reported === undefined ||
+        stores[row.index].lastYearWeeklySales !== undefined,
+    )
     .sort((a, b) => b.lastYearSales - a.lastYearSales);
 
   const quartileByIndex = new Map<number, string>();
@@ -277,6 +282,7 @@ export default function WeeklySalesDashboard({
           const state = normalizeStoreState(s.storeName, s.state || "");
 
           return {
+            reported: s.reported,
             storeId: s.storeId,
             storeName: s.storeName,
             type: s.type ?? "franchise",

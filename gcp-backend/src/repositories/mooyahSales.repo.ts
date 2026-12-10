@@ -51,6 +51,7 @@ export async function readMooyahSales(
   db: Pick<Pool, "query"> = pool,
   hourlyPeriod: MooyahHourlyPeriod = "DAY",
   weekday: number | null = null,
+  lookback: number | null = null,
 ): Promise<SalesReport> {
   const execution = getAccessExecution();
   const operation = execution?.operation;
@@ -124,11 +125,14 @@ export async function readMooyahSales(
       ) reported ON reported.store_key=ltrim(s.store_key,'0') WHERE s.brand_key='mooyah'
     )`
     : "public.mooyah_sales_reporting_stores";
+  const rangeStart = lookback ? "day - ($4::integer - 1)" : reportStart;
   const calendar = `
     WITH roster AS MATERIALIZED (
       SELECT s.id, s.store_key, s.display_name
+      ${lookback ? ",s.owner_franchisee_id,s.comp,owner.name AS operator,exists(select 1 from public.mooyah_sales_reporting_stores m where m.store_id=s.id) as corporate" : ""}
       FROM ${roster} approved
       JOIN public.stores s ON s.id = approved.store_id
+      ${lookback ? "LEFT JOIN public.franchisees owner ON owner.id=s.owner_franchisee_id" : ""}
       WHERE s.brand_key = 'mooyah' AND ${storeScope}
     ), selected AS (
       SELECT id FROM roster WHERE $2::bigint IS NULL OR id = $2
@@ -136,8 +140,8 @@ export async function readMooyahSales(
       SELECT coalesce($1::date, (${view === "hourly" ? latestHourly : latestDaily}),
         (now() AT TIME ZONE 'UTC')::date - 1) AS day
     ), bounds AS (
-      SELECT greatest(DATE '0001-01-01',${reportStart}) AS start, day AS finish,
-        greatest(DATE '0001-01-01',${historyStart}) AS history_start FROM target
+      SELECT greatest(DATE '0001-01-01',${rangeStart}) AS start, day AS finish,
+        greatest(DATE '0001-01-01',${lookback ? rangeStart : historyStart}) AS history_start FROM target
     ), dates AS (
       SELECT b.history_start + n AS day FROM bounds b
       CROSS JOIN LATERAL generate_series(0, b.finish - b.history_start) n
@@ -145,7 +149,8 @@ export async function readMooyahSales(
       SELECT s.id, d.day FROM selected s CROSS JOIN dates d
       WHERE ${expectedScope} AND ($3::int IS NULL OR extract(dow FROM d.day) = $3)
     )`;
-  const stores = `coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'storeKey',store_key,'name',display_name)
+  const stores = `coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'storeKey',store_key,'name',display_name
+    ${lookback ? ",'ownerId',owner_franchisee_id,'operator',operator,'corporate',corporate,'comp',comp" : ""})
     ORDER BY display_name,id) FROM roster), '[]'::jsonb)`;
   const allowedSelection = `$2::bigint IS NULL OR EXISTS (SELECT 1 FROM selected)`;
   const hourlyReport = `
@@ -202,7 +207,12 @@ export async function readMooyahSales(
     db,
     "mooyah",
     calendar + (view === "hourly" ? hourlyReport : dailyReport),
-    [date, storeId, view === "hourly" ? weekday : null],
+    [
+      date,
+      storeId,
+      view === "hourly" ? weekday : null,
+      ...(lookback ? [lookback] : []),
+    ],
   );
   if (!result.rows.length) throw new SalesScopeError();
   return result.rows[0];

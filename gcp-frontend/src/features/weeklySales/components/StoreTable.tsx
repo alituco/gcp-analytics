@@ -29,6 +29,7 @@ function formatNumber(value: number): string {
 }
 
 function ChangeIndicator({ value }: { value: number }) {
+  if (!Number.isFinite(value)) return <span>—</span>;
   const isPositive = value >= 0;
   return (
     <span
@@ -106,13 +107,13 @@ function StoreRow({
         </Badge>
       </td>
       <td style={{ width: COL_WIDTHS.sales }} className="text-end fw-medium">
-        {formatCurrency(store.weeklySales)}
+        {store.reported === false ? "—" : formatCurrency(store.weeklySales)}
       </td>
       <td style={{ width: COL_WIDTHS.salesPercent }} className="text-end">
         <ChangeIndicator value={store.salesChangePercent} />
       </td>
       <td style={{ width: COL_WIDTHS.traffic }} className="text-end fw-medium">
-        {formatNumber(store.weeklyTraffic)}
+        {store.reported === false ? "—" : formatNumber(store.weeklyTraffic)}
       </td>
       <td style={{ width: COL_WIDTHS.trafficPercent }} className="text-end">
         <ChangeIndicator value={store.trafficChangePercent} />

@@ -8,7 +8,6 @@ import { AuthenticatedUserContext } from "@/src/lib/auth/AuthenticatedUserContex
 import { setSelectedBrand } from "@/src/lib/auth/brandSelection";
 import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import type { AppPageComponent } from "@/src/lib/pages/createAuthenticatedPage";
-import MooyahSalesReport from "./MooyahSalesReport";
 import type { SalesGrain } from "./report";
 
 export type SalesBrandControls = {
@@ -17,7 +16,7 @@ export type SalesBrandControls = {
 };
 
 export type ExistingSalesProps = SalesBrandControls & {
-  brand: Exclude<AnalyticsBrand, "mooyah">;
+  brand: AnalyticsBrand;
 };
 
 export function createSalesPage(
@@ -56,15 +55,11 @@ export function createSalesPage(
     const controls = { brands: availableBrands, onBrandChange };
     return (
       <AuthenticatedUserContext.Provider value={auth.user}>
-        {activeBrand === "mooyah" ? (
-          <MooyahSalesReport key={auth.user?.id} grain={grain} {...controls} />
-        ) : (
-          <ExistingReport
-            key={auth.user?.id}
-            brand={activeBrand}
-            {...controls}
-          />
-        )}
+        <ExistingReport
+          key={`${auth.user?.id}-${activeBrand}`}
+          brand={activeBrand}
+          {...controls}
+        />
       </AuthenticatedUserContext.Provider>
     );
   };

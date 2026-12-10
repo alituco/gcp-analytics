@@ -73,6 +73,8 @@ function Report(props: ReportProps) {
   if (!dash) return <p role="status">Loading hourly sales…</p>;
   const singleDay = props.period === "DAY";
   const day = props.weekday === "ALL" ? "day" : weekdays[Number(props.weekday)];
+  if (props.brand === "mooyah" && !dash.current.hourly.length)
+    return <p>No Plum hourly report is available for these filters.</p>;
   if (!days)
     return (
       <p>
@@ -113,7 +115,9 @@ function Report(props: ReportProps) {
           </div>
           <div className={styles.num}>{money(curAvg)}</div>
           <div className={styles.say}>
-            {netPct === null || netPct === 0 ? (
+            {props.brand === "mooyah" && !dash.last_year.hourly.length ? (
+              "Last year unavailable"
+            ) : netPct === null || netPct === 0 ? (
               <>
                 {singleDay ? "Same weekday last year" : "Last year averaged"}{" "}
                 {money(lyAvg)}.
@@ -260,7 +264,9 @@ export default function HourlySalesDashboard({
     Partial<Record<AnalyticsBrand, HourlyStore[]>>
   >({});
   const [store, setStore] = useState("ALL");
-  const [period, setPeriod] = useState<HourlyPeriod>("PTD");
+  const [period, setPeriod] = useState<HourlyPeriod>(
+    brand === "mooyah" ? "DAY" : "PTD",
+  );
   const [weekday, setWeekday] = useState("ALL");
   const [through, setThrough] = useState("yesterday");
   const yesterday = daysAgo(1),
@@ -278,12 +284,10 @@ export default function HourlySalesDashboard({
     let active = true;
     async function load() {
       await Promise.all(
-        brands
-          .filter((b) => b !== "mooyah")
-          .map(async (b) => {
-            const list = await fetchStores(b);
-            if (active) setStores((prev) => ({ ...prev, [b]: list }));
-          }),
+        brands.map(async (b) => {
+          const list = await fetchStores(b);
+          if (active) setStores((prev) => ({ ...prev, [b]: list }));
+        }),
       );
     }
     setError("");

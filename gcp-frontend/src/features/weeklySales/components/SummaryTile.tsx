@@ -21,7 +21,8 @@ export default function SummaryTile({
   iconBgColor,
 }: SummaryTileProps) {
   const isPositive = changePercent !== undefined && changePercent >= 0;
-  const showChange = changePercent !== undefined;
+  const showChange =
+    changePercent !== undefined && Number.isFinite(changePercent);
 
   return (
     <Card className="custom-card h-100">

@@ -39,6 +39,11 @@ import type {
   DaypartSalesDatum,
   DaypartCoverage,
 } from "../types";
+import {
+  dailyWidgets,
+  directory,
+  loadFacts,
+} from "../../mooyahSales/sharedSales";
 import { fetchStores, type Store } from "../../../lib/api/stores";
 import {
   analyticsBrandLabel,
@@ -346,6 +351,10 @@ export default function DailySalesDashboard({
     return result;
   }, [isMobileFilterView, selectedFranchiseeId, selectedTag, stores]);
 
+  const isMooyah = selectedBrandFilter === "mooyah";
+  const [mooyahFacts, setMooyahFacts] = useState<Awaited<
+    ReturnType<typeof loadFacts>
+  > | null>(null);
   const isRusty = selectedBrandFilter === "rusty_taco";
   const isDunn = selectedBrandFilter === "dunn_brothers";
   const rustySystemScope = resolveRustyDailySalesSystemScope({
@@ -482,6 +491,7 @@ export default function DailySalesDashboard({
     let cancelled = false;
     const controller = new AbortController();
     const targetBrand = selectedBrandFilter;
+    if (targetBrand === "mooyah") return;
     (async () => {
       try {
         setLoadingStores(true);
@@ -542,10 +552,64 @@ export default function DailySalesDashboard({
     }
   }, [filteredStores, selectedStores]);
 
+  useEffect(() => {
+    if (!isMooyah) return;
+    const controller = new AbortController();
+    setLoadingStores(true);
+    setLoadingKpis(true);
+    setLoadingTrend(true);
+    setMooyahFacts(null);
+    setKpiError(null);
+    loadFacts("daily", 366, asOf, controller.signal)
+      .then((report) => {
+        if (controller.signal.aborted) return;
+        setStores(directory(report));
+        setLoadedStoresBrand("mooyah");
+        setMooyahFacts(report);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setKpiError(error.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingStores(false);
+          setLoadingKpis(false);
+          setLoadingTrend(false);
+        }
+      });
+    return () => controller.abort();
+  }, [isMooyah, asOf]);
+  useEffect(() => {
+    if (!isMooyah || !mooyahFacts) return;
+    const model = dailyWidgets(
+      mooyahFacts,
+      selectedStoreIds,
+      kpiTimeRange,
+      chartTimeRange,
+      leaderboardTimeRange,
+    );
+    setLiveKpis(model.kpis);
+    setLiveTrend(model.trend);
+    setLiveTimeHorizons(model.horizons);
+    setLiveTopPerformers(model.top);
+    setLiveBottomPerformers(model.bottom);
+    setLoadingTimeHorizons(false);
+    setLoadingLeaderboard(false);
+    setLoadingSalesChannels(false);
+    setLoadingSegments(false);
+    setLoadingDaypartSales(false);
+  }, [
+    isMooyah,
+    mooyahFacts,
+    selectedStoreIds,
+    kpiTimeRange,
+    chartTimeRange,
+    leaderboardTimeRange,
+  ]);
   // ── Fetch KPIs from backend ─────────────────────────────────────────────
   useEffect(() => {
     // Wait until we know the user's accessible stores before querying
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -591,6 +655,7 @@ export default function DailySalesDashboard({
     selectedFranchiseeId,
     selectedTag,
     selectedStores.length,
+    isMooyah,
     dataRequestsReady,
     isDunn,
   ]);
@@ -598,7 +663,7 @@ export default function DailySalesDashboard({
   // ── Fetch daily trend from backend ──────────────────────────────────────
   useEffect(() => {
     // Wait until we know the user's accessible stores before querying
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -637,6 +702,7 @@ export default function DailySalesDashboard({
     chartTimeRange,
     selectedStoreIds,
     rustySystemScope,
+    isMooyah,
     dataRequestsReady,
     isDunn,
   ]);
@@ -650,7 +716,7 @@ export default function DailySalesDashboard({
 
   // ── Fetch time horizons (PTD/QTD/YTD) from backend ─────────────────────
   useEffect(() => {
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -683,11 +749,18 @@ export default function DailySalesDashboard({
       cancelled = true;
       controller.abort();
     };
-  }, [asOf, selectedStoreIds, rustySystemScope, dataRequestsReady, isDunn]);
+  }, [
+    asOf,
+    selectedStoreIds,
+    rustySystemScope,
+    dataRequestsReady,
+    isDunn,
+    isMooyah,
+  ]);
 
   // ── Fetch leaderboard from backend ──────────────────────────────────────
   useEffect(() => {
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -724,11 +797,18 @@ export default function DailySalesDashboard({
       cancelled = true;
       controller.abort();
     };
-  }, [asOf, leaderboardTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
+  }, [
+    asOf,
+    leaderboardTimeRange,
+    selectedStoreIds,
+    dataRequestsReady,
+    isDunn,
+    isMooyah,
+  ]);
 
   // ── Fetch sales channels from backend ───────────────────────────────────
   useEffect(() => {
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -766,11 +846,11 @@ export default function DailySalesDashboard({
       cancelled = true;
       controller.abort();
     };
-  }, [asOf, selectedStoreIds, dataRequestsReady, isDunn]);
+  }, [asOf, selectedStoreIds, dataRequestsReady, isDunn, isMooyah]);
 
   // ── Fetch segments from backend ─────────────────────────────────────────
   useEffect(() => {
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -808,11 +888,18 @@ export default function DailySalesDashboard({
       cancelled = true;
       controller.abort();
     };
-  }, [asOf, kpiTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
+  }, [
+    asOf,
+    kpiTimeRange,
+    selectedStoreIds,
+    dataRequestsReady,
+    isDunn,
+    isMooyah,
+  ]);
 
   // ── Fetch daypart sales from backend ────────────────────────────────────
   useEffect(() => {
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -852,7 +939,14 @@ export default function DailySalesDashboard({
       cancelled = true;
       controller.abort();
     };
-  }, [asOf, kpiTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
+  }, [
+    asOf,
+    kpiTimeRange,
+    selectedStoreIds,
+    dataRequestsReady,
+    isDunn,
+    isMooyah,
+  ]);
 
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
 

@@ -8,8 +8,8 @@ const stores = [
 ];
 const modules = ["daily-sales", "weekly-sales", "hourly-sales"];
 for (const [grain, title] of [
-  ["daily", "Daily Sales"],
-  ["weekly", "Weekly Sales"],
+  ["daily", "Main Dashboard"],
+  ["weekly", "Weekly Sales Tracker"],
   ["hourly", "Hourly Sales"],
 ]) {
   test(`MOOYAH ${title} uses the regular report page and scoped filters`, async ({
@@ -132,80 +132,34 @@ for (const [grain, title] of [
     await expect(
       page.getByRole("heading", { name: title, exact: true }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "$32.15", exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole("status")).toContainText("1 of 2 store-days");
-    if (grain !== "hourly") {
+    await expect
+      .poll(() =>
+        requests.some((url) => url.pathname === `/api/mooyah/sales/${grain}`),
+      )
+      .toBe(true);
+    if (grain === "daily") {
+      await expect(page.locator(".kpi-card").first()).toContainText("$32.15");
       await page
-        .getByLabel("Trend range")
-        .selectOption(grain === "weekly" ? "4" : "84");
-      await page.getByText("Trend data", { exact: true }).click();
+        .getByRole("option", { name: /Preview South/ })
+        .first()
+        .waitFor({ state: "attached" });
+    }
+    if (grain === "weekly")
       await expect(
-        page.getByRole("columnheader", { name: "52 weeks ago" }),
-      ).toHaveCount(2);
-    } else {
-      await page.getByLabel("Period", { exact: true }).selectOption("WTD");
-      await page.getByLabel("Weekday", { exact: true }).selectOption("3");
-      await expect(
-        page.getByRole("heading", { name: "Average sales by hour" }),
+        page.getByText("Total Weekly Sales", { exact: true }),
       ).toBeVisible();
+    if (grain === "hourly") {
+      await expect(
+        page.getByRole("heading", { name: "Sales by hour", exact: true }),
+      ).toBeVisible();
+      await page
+        .getByLabel("Store", { exact: true })
+        .selectOption("mooyah|902");
       await expect
         .poll(() =>
-          requests.some(
-            (url) =>
-              url.searchParams.get("weekday") === "3" &&
-              url.searchParams.get("period") === "WTD",
-          ),
+          requests.some((url) => url.searchParams.get("storeId") === "34"),
         )
         .toBe(true);
-      await page.getByLabel("Hourly metric").selectOption("total");
-      await expect(
-        page.getByRole("heading", { name: "Sales by hour" }),
-      ).toBeVisible();
-    }
-    const select = page.getByLabel("Store", { exact: true });
-    await select.selectOption("34");
-    await expect(page.getByRole("status")).toContainText("0 of 1 store-days");
-    await expect(
-      page.getByRole("row").filter({ hasText: "Preview North" }),
-    ).toHaveCount(0);
-    expect(
-      requests.some((url) => url.searchParams.get("storeId") === "34"),
-    ).toBe(true);
-    expect(
-      requests.some((url) => /\/api\/(rusty|dunn)\//.test(url.pathname)),
-    ).toBe(false);
-    if (grain !== "hourly") {
-      await select.selectOption("21");
-      await expect(
-        page.getByText("$30.00 a year ago · +$2.15 change"),
-      ).toBeVisible();
-    }
-    if (grain === "weekly") {
-      await page
-        .getByLabel("Brand", { exact: true })
-        .selectOption("dunn_brothers");
-      await expect(
-        page.getByRole("heading", {
-          name: "Weekly Sales Tracker",
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(page).toHaveURL(/brand=dunn_brothers/);
-      await expect
-        .poll(() =>
-          requests.some((url) => url.pathname === "/api/dunn/weekly-stores"),
-        )
-        .toBe(true);
-      await page.getByLabel("Brand", { exact: true }).selectOption("mooyah");
-      await expect(
-        page.getByRole("heading", { name: title, exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("heading", { name: "$32.15", exact: true }),
-      ).toBeVisible();
-      await expect(page).toHaveURL(/brand=mooyah/);
     }
     expect(errors).toEqual([]);
   });

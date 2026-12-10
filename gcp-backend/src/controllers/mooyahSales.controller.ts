@@ -4,6 +4,7 @@ import {
   SalesScopeError,
   type MooyahSalesView,
 } from "../repositories/mooyahSales.repo";
+import { getDailyFlashFiscalBounds } from "../repositories/fiscalPeriods.repo";
 import { isBusinessDate } from "../services/accessV2/scope";
 
 export function getMooyahSales(view: MooyahSalesView) {
@@ -15,6 +16,7 @@ export function getMooyahSales(view: MooyahSalesView) {
           ![
             "date",
             "storeId",
+            "lookback",
             ...(view === "hourly" ? ["period", "weekday"] : []),
           ].includes(key),
       )
@@ -25,6 +27,16 @@ export function getMooyahSales(view: MooyahSalesView) {
       });
     }
     const { date, storeId, weekday } = request.query;
+    const rawLookback = request.query.lookback;
+    const lookback = rawLookback === undefined ? null : Number(rawLookback);
+    if (
+      lookback !== null &&
+      (typeof rawLookback !== "string" ||
+        !Number.isInteger(lookback) ||
+        lookback < 1 ||
+        lookback > 371)
+    )
+      return response.status(400).json({ error: "invalid_lookback" });
     const period = request.query.period ?? "DAY";
     if (period !== "DAY" && period !== "WTD" && period !== "4W")
       return response.status(400).json({ error: "invalid_period" });
@@ -49,16 +61,34 @@ export function getMooyahSales(view: MooyahSalesView) {
         .status(400)
         .json({ error: "invalid_store", detail: "Use a positive store ID." });
     try {
-      return response.json(
-        await readMooyahSales(
-          view,
-          date ?? null,
-          storeId === undefined ? null : Number(storeId),
-          undefined,
-          period,
-          weekday === undefined ? null : Number(weekday),
-        ),
+      const report = await readMooyahSales(
+        view,
+        date ?? null,
+        storeId === undefined ? null : Number(storeId),
+        undefined,
+        period,
+        weekday === undefined ? null : Number(weekday),
+        lookback,
       );
+      if (!lookback) return response.json(report);
+      let fiscal: Partial<Record<"PTD" | "QTD" | "YTD", string>> = {};
+      try {
+        const bounds = await getDailyFlashFiscalBounds("mooyah", report.date);
+        fiscal = {
+          PTD: bounds.ptd.startDate,
+          QTD: bounds.qtd.startDate,
+          YTD: bounds.ytd.startDate,
+        };
+      } catch (error) {
+        if (
+          !(
+            error instanceof Error &&
+            error.message.startsWith("No fiscal period found")
+          )
+        )
+          throw error;
+      }
+      return response.json({ ...report, fiscal });
     } catch (error) {
       if (error instanceof SalesScopeError)
         return response.status(403).json({ error: "forbidden" });

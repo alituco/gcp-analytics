@@ -4,6 +4,7 @@ export type StoreType = "corporate" | "franchise";
 export type StoreViewFilter = "system" | "comp";
 
 export interface Store {
+  reported?: boolean;
   storeId: string;
   storeName: string;
   type: StoreType;

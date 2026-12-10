@@ -1,3 +1,4 @@
+import { weeklyData } from "../../mooyahSales/sharedSales";
 import { apiGet } from "@/src/lib/api/client";
 import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 
@@ -12,6 +13,7 @@ export interface WeeklyPoint {
 }
 
 export interface WeeklyStore {
+  reported?: boolean;
   storeId: string;
   storeName: string;
   type: "corporate" | "franchise";
@@ -94,6 +96,7 @@ export function fetchWeeklySummary(
   storeIds?: number[],
   signal?: AbortSignal,
 ): Promise<WeeklySummaryResponse> {
+  if (brand === "mooyah") return weeklyData(weeks, asOf, storeIds, signal);
   return apiGet<WeeklySummaryResponse>(
     `/api/${brandPath(brand)}/weekly-summary${queryString({
       weeks,
@@ -110,6 +113,7 @@ export function fetchWeeklyStores(
   storeIds?: number[],
   signal?: AbortSignal,
 ): Promise<WeeklyStoresResponse> {
+  if (brand === "mooyah") return weeklyData(12, asOf, storeIds, signal);
   return apiGet<WeeklyStoresResponse>(
     `/api/${brandPath(brand)}/weekly-stores${queryString({
       asOf,
@@ -126,6 +130,14 @@ export function fetchWeeklyChannelMix(
   storeIds?: number[],
   signal?: AbortSignal,
 ): Promise<WeeklyChannelMixResponse> {
+  if (brand === "mooyah")
+    return Promise.resolve({
+      brand,
+      asOf: asOf ?? "",
+      weeks,
+      start: "",
+      channels: [],
+    });
   return apiGet<WeeklyChannelMixResponse>(
     `/api/${brandPath(brand)}/weekly-channel-mix${queryString({
       weeks,
@@ -142,6 +154,12 @@ export function fetchStoreWeeklyHistory(
   weeks = 12,
   asOf?: string,
 ): Promise<StoreWeeklyHistoryResponse> {
+  if (brand === "mooyah")
+    return weeklyData(weeks, asOf, [Number(storeId)]).then((result) => {
+      const store = result.stores[0];
+      if (!store) throw Error("Store unavailable");
+      return { brand, asOf: result.asOf, weeks, store };
+    });
   return apiGet<StoreWeeklyHistoryResponse>(
     `/api/${brandPath(brand)}/store-weekly-history${queryString({
       storeId,

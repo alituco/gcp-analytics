@@ -73,6 +73,7 @@ function ChangeIndicator({
   value: number;
   size?: "normal" | "large";
 }) {
+  if (!Number.isFinite(value)) return <span>—</span>;
   const isPositive = value >= 0;
   const fontSize = size === "large" ? "fs-16" : "fs-14";
   return (
@@ -436,7 +437,9 @@ export default function StoreDashboard({
         <Col xl={3} lg={6} className="mb-3 mb-xl-0">
           <KPITile
             title="Weekly Sales"
-            value={formatCurrency(store.weeklySales)}
+            value={
+              store.reported === false ? "—" : formatCurrency(store.weeklySales)
+            }
             changePercent={store.salesChangePercent}
             changeLabel="vs last week"
             icon="ri-money-dollar-circle-line"
@@ -446,7 +449,9 @@ export default function StoreDashboard({
         <Col xl={3} lg={6} className="mb-3 mb-xl-0">
           <KPITile
             title="Weekly Traffic"
-            value={formatNumber(store.weeklyTraffic)}
+            value={
+              store.reported === false ? "—" : formatNumber(store.weeklyTraffic)
+            }
             changePercent={store.trafficChangePercent}
             changeLabel="vs last week"
             icon="ri-group-line"
@@ -456,7 +461,11 @@ export default function StoreDashboard({
         <Col xl={3} lg={6} className="mb-3 mb-xl-0">
           <KPITile
             title="Avg Sales Growth"
-            value={`${avgSalesGrowth.toFixed(1)}%`}
+            value={
+              Number.isFinite(avgSalesGrowth)
+                ? `${avgSalesGrowth.toFixed(1)}%`
+                : "—"
+            }
             changePercent={avgSalesGrowth}
             changeLabel="avg over period"
             icon="ri-line-chart-line"
