@@ -40,6 +40,9 @@ export async function fetchDashboard(params: {
   });
 
   if (params.weekday !== "ALL") qs.set("weekday", params.weekday);
+  if (params.brand === "mooyah") {
+    throw new Error("MOOYAH hourly sales use the MOOYAH reporting endpoint.");
+  }
   const path = params.brand === "dunn_brothers" ? "dunn" : "rusty";
   return apiGet<DashboardResponse>(
     `/api/${path}/hourly-sales?${qs.toString()}`,

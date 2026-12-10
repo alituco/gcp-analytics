@@ -61,6 +61,8 @@ export type PlumSessionPayload = {
   busiDate: string;
   stores: PlumStoreNetSales[];
   hourlyLabor?: PlumHourlyStoreLabor[];
+  hourlyReports?: unknown[];
+  hourlyErrors?: { storeKey: string; businessDate?: string }[];
   generatedAt: string;
   reportType?: string;
   altametricsResponse?: {
@@ -102,6 +104,7 @@ export type PlumReportOptions = {
   timeoutMs?: number;
   lookbackDays?: number;
   queuePriority?: PlumHostQueuePriority;
+  hourlyStoreKeys?: string[];
 };
 
 const DEFAULT_QUEUE_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
@@ -408,6 +411,34 @@ function parsePayload(payload: unknown): PlumSessionPayload {
     busiDate: typeof body.busiDate === "string" ? body.busiDate : "",
     stores: ensureStoreRows(body.stores),
     hourlyLabor: ensureHourlyLaborRows(body.hourlyLabor),
+    hourlyReports:
+      body.reportType === "mooyah_daily_sales" &&
+      Array.isArray(body.hourlyReports)
+        ? body.hourlyReports
+        : undefined,
+    // Upstream reasons may contain request URLs. Retain only the affected identity.
+    hourlyErrors:
+      body.reportType === "mooyah_daily_sales" &&
+      Array.isArray(body.hourlyErrors)
+        ? body.hourlyErrors.flatMap((value) => {
+            if (
+              !value ||
+              typeof value.storeKey !== "string" ||
+              !/^[1-9]\d*$/.test(value.storeKey)
+            )
+              return [];
+            if (value.businessDate === undefined)
+              return [{ storeKey: value.storeKey }];
+            if (
+              typeof value.businessDate !== "string" ||
+              !/^\d{4}-\d{2}-\d{2}$/.test(value.businessDate)
+            )
+              return [];
+            return [
+              { storeKey: value.storeKey, businessDate: value.businessDate },
+            ];
+          })
+        : undefined,
     generatedAt:
       typeof body.generatedAt === "string"
         ? body.generatedAt
@@ -505,6 +536,11 @@ async function requestPlumReport(
         const body: Record<string, unknown> = { busi_date: busiDate };
         if (endpointPath === "/mooyah_plum_daily_sales_report" && !storeIds)
           body.all_stores = true;
+        if (
+          endpointPath === "/mooyah_plum_daily_sales_report" &&
+          options.hourlyStoreKeys?.length
+        )
+          body.hourly_store_keys = options.hourlyStoreKeys;
         if (storeIds && storeIds.length > 0) {
           body.store_ids = storeIds;
         }

@@ -136,22 +136,32 @@ export function getModuleAvailableBrands(
     entry.id === "plum-ingestion-settings"
       ? plumIngestionBrands(context.capabilities)
       : context.accessibleBrands;
-  return brands
-    .filter(isAnalyticsBrand)
-    .filter((brand) => {
-      const required = entry.requiredCapabilityByBrand?.[brand];
-      return !required || context.capabilities.includes(required);
-    })
-    .filter(
-      (brand) => !isDbacReportingProfile(context) || brand === "dunn_brothers",
-    )
-    .filter((brand) =>
-      isModuleStageVisible(
-        entry.brandAvailability[brand],
-        releaseChannel,
-        hasPreviewCapability,
-      ),
-    );
+  return (
+    brands
+      .filter(isAnalyticsBrand)
+      // The MOOYAH report routes require a store- and date-scoped V2 account.
+      .filter(
+        (brand) =>
+          brand !== "mooyah" ||
+          context.access?.version === 2 ||
+          !["daily-sales", "weekly-sales", "hourly-sales"].includes(entry.id),
+      )
+      .filter((brand) => {
+        const required = entry.requiredCapabilityByBrand?.[brand];
+        return !required || context.capabilities.includes(required);
+      })
+      .filter(
+        (brand) =>
+          !isDbacReportingProfile(context) || brand === "dunn_brothers",
+      )
+      .filter((brand) =>
+        isModuleStageVisible(
+          entry.brandAvailability[brand],
+          releaseChannel,
+          hasPreviewCapability,
+        ),
+      )
+  );
 }
 
 export function resolveActiveAnalyticsBrand(

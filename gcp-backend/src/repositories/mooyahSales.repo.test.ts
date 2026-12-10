@@ -1,0 +1,258 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Pool, QueryResultRow } from "pg";
+import { adapterExecution } from "../services/accessV2/adapterTestSupport";
+import {
+  accessDatabaseConfigured,
+  createAccessTestPool,
+} from "../services/accessV2/databaseTestSupport";
+import {
+  runWithAccessExecution,
+  type AccessExecution,
+} from "../services/accessV2/runtime";
+import {
+  readMooyahSales,
+  SalesScopeError,
+  type MooyahSalesView,
+} from "./mooyahSales.repo";
+
+const brand = "mooyah";
+function execution(
+  view: MooyahSalesView,
+  includePrior = false,
+): AccessExecution {
+  const moduleId = `${view}-sales` as const;
+  const base = adapterExecution(brand, [
+    ...(includePrior
+      ? [
+          {
+            storeId: 21,
+            startDate: "2025-12-09",
+            endDateExclusive: "2025-12-10",
+          },
+        ]
+      : []),
+    { storeId: 21, startDate: "2026-12-08", endDateExclusive: "2026-12-10" },
+    { storeId: 22, startDate: null, endDateExclusive: null },
+  ]);
+  return {
+    ...base,
+    operation: {
+      kind: "module",
+      operationId: "fixture",
+      brandKey: brand,
+      moduleId,
+      action: "read",
+      scopeAdapter: moduleId,
+    },
+    scopes: { [brand]: { ...base.scopes[brand], moduleId } },
+    loaded: {
+      ...base.loaded,
+      stores: base.loaded.stores.map((s) => ({ ...s, brandKey: brand })),
+    },
+  };
+}
+
+test("MOOYAH sales rejects unscoped callers and grants for a different report", async () => {
+  await assert.rejects(
+    readMooyahSales("daily", "2026-12-09", null),
+    SalesScopeError,
+  );
+  await runWithAccessExecution(execution("weekly"), async () => {
+    await assert.rejects(
+      readMooyahSales("hourly", null, null),
+      SalesScopeError,
+    );
+  });
+});
+
+test(
+  "MOOYAH queries clip roster, date defaults, daily, weekly and hourly to rollout and ownership",
+  { skip: !accessDatabaseConfigured },
+  async () => {
+    const pool = createAccessTestPool();
+    const client = await pool.connect();
+    try {
+      // Isolated per connection; the same SQL runs against small temporary source tables.
+      await client.query(`CREATE TEMP TABLE stores(id bigint,store_key text,display_name text,brand_key text);
+      CREATE TEMP TABLE mooyah_sales_reporting_stores(store_id bigint);
+      CREATE TEMP TABLE plum_daily_store_sales(store_id bigint,business_date date,brand_key text,
+        source text,no_data boolean,net_sales numeric,gross_sales numeric,tax numeric,trans_count integer);
+      CREATE TEMP TABLE mooyah_plum_hourly_sales(store_id bigint,business_date date,hour integer,net_sales numeric,trans_count integer);
+      INSERT INTO stores VALUES (21,'A','A','mooyah'),(22,'B','Not in rollout','mooyah'),(23,'C','Other operator','mooyah');
+      INSERT INTO mooyah_sales_reporting_stores VALUES (21),(23);
+      INSERT INTO plum_daily_store_sales VALUES
+        (21,'2025-12-09','mooyah','plum_pos',false,22.15,25,2.85,1),
+        (21,'2025-12-10','mooyah','plum_pos',false,50,56,6,2),
+        (21,'2026-12-07','mooyah','plum_pos',false,100,110,10,2),
+        (21,'2026-12-08','mooyah','plum_pos',true,0,0,0,0),
+        (21,'2026-12-10','mooyah','plum_pos',false,900,940,40,20),
+        (22,'2026-12-15','mooyah','plum_pos',false,700,740,40,20),
+        (23,'2026-12-15','mooyah','plum_pos',false,800,840,40,20);
+      -- The native hourly report can disagree with Daily and omit idle intervals.
+      INSERT INTO mooyah_plum_hourly_sales VALUES (21,'2026-12-08',0,17.30,1),(21,'2026-12-08',27,3.70,1),
+        (21,'2026-12-09',15,11.15,1),(21,'2026-12-09',16,0,0);
+      INSERT INTO mooyah_plum_hourly_sales SELECT s.id, d.day, h, 0, 0
+        FROM (values (21),(22),(23)) s(id) CROSS JOIN (values ('2026-12-10'::date)) d(day)
+        CROSS JOIN generate_series(0,23) h;`);
+      const db = {
+        query: <T extends QueryResultRow>(sql: string, params: unknown[]) =>
+          client.query<T>(sql.replaceAll("public.", "pg_temp."), params),
+      } as Pick<Pool, "query">;
+      for (const [view, max] of [
+        ["daily", 84],
+        ["weekly", 12],
+      ] as const) {
+        const base = execution(view);
+        const fixture = {
+          ...base,
+          scopes: {
+            [brand]: {
+              ...base.scopes[brand],
+              windows: [
+                { storeId: 21, startDate: null, endDateExclusive: null },
+              ],
+            },
+          },
+        };
+        await runWithAccessExecution(fixture, async () => {
+          const r = await readMooyahSales(view, "2026-12-09", 21, db);
+          assert.equal(r.history.length, max);
+          assert.ok(r.history.every((row) => row.reported <= row.expected));
+          assert.equal(r.history.at(-1)?.end, "2026-12-09");
+          assert.equal(r.history.at(-1)?.priorNetCents, null);
+        });
+      }
+      await runWithAccessExecution(execution("daily"), async () => {
+        const report = await readMooyahSales("daily", null, null, db);
+        assert.equal(report.date, "2026-12-08");
+        assert.deepEqual(
+          report.stores.map((s) => s.id),
+          [21],
+        );
+        assert.deepEqual(report.days, [
+          {
+            storeId: 21,
+            date: "2026-12-08",
+            netCents: 0,
+            grossCents: 0,
+            taxCents: 0,
+            checks: 0,
+          },
+        ]);
+        assert.deepEqual(report.history, [
+          {
+            start: "2026-12-08",
+            end: "2026-12-08",
+            expected: 1,
+            reported: 1,
+            checks: 0,
+            netCents: 0,
+            priorNetCents: null,
+          },
+        ]);
+        assert.deepEqual(report.comparison, {
+          start: "2025-12-09",
+          end: "2025-12-09",
+          expected: [],
+          days: [],
+        });
+        for (const rejected of [22, 23, 99])
+          await assert.rejects(
+            readMooyahSales("daily", null, rejected, db),
+            SalesScopeError,
+          );
+      });
+      await runWithAccessExecution(execution("weekly"), async () => {
+        const report = await readMooyahSales("weekly", "2026-12-10", 21, db);
+        assert.equal(report.start, "2026-12-07");
+        assert.deepEqual(
+          report.expected.map((r) => r.date),
+          ["2026-12-08", "2026-12-09"],
+        );
+        assert.deepEqual(
+          report.days.map((r) => r.date),
+          ["2026-12-08"],
+        );
+      });
+      await runWithAccessExecution(execution("weekly", true), async () => {
+        const report = await readMooyahSales("weekly", "2026-12-10", 21, db);
+        assert.deepEqual(report.history, [
+          {
+            start: "2026-12-07",
+            end: "2026-12-09",
+            expected: 2,
+            reported: 1,
+            checks: 0,
+            netCents: 0,
+            priorNetCents: null,
+          },
+        ]);
+        assert.deepEqual(report.comparison?.expected, [
+          { storeId: 21, date: "2025-12-09" },
+        ]);
+        assert.deepEqual(
+          report.comparison?.days.map((d) => d.netCents),
+          [2215],
+        );
+      });
+      await runWithAccessExecution(execution("hourly"), async () => {
+        const report = await readMooyahSales("hourly", null, 21, db);
+        // Native Dec 9 bins exist with no Daily row that day.
+        assert.equal(report.date, "2026-12-09");
+        assert.deepEqual(report.days, []);
+        assert.deepEqual(
+          report.hourly.map((r) => [r.hour, r.netCents, r.checks]),
+          [
+            [15, 1115, 1],
+            [16, 0, 0],
+          ],
+        );
+        assert.deepEqual(report.history, []);
+        const tuesday = await readMooyahSales(
+          "hourly",
+          "2026-12-09",
+          21,
+          db,
+          "WTD",
+          2,
+        );
+        assert.equal(tuesday.start, "2026-12-07");
+        assert.deepEqual(tuesday.expected, [
+          { storeId: 21, date: "2026-12-08" },
+        ]);
+        // Daily reports zero, but Hourly reports these explicit bins totaling $21 / 2.
+        assert.deepEqual(
+          tuesday.hourly.map((r) => [r.hour, r.netCents, r.checks]),
+          [
+            [0, 1730, 1],
+            [27, 370, 1],
+          ],
+        );
+        assert.deepEqual(tuesday.days, []);
+        const wednesday = await readMooyahSales(
+          "hourly",
+          "2026-12-09",
+          21,
+          db,
+          "4W",
+          3,
+        );
+        assert.equal(wednesday.start, "2026-11-12");
+        assert.deepEqual(wednesday.expected, [
+          { storeId: 21, date: "2026-12-09" },
+        ]);
+        assert.equal(wednesday.hourly.length, 2);
+        assert.equal(report.comparison, null);
+        assert.ok(report.hourly.every((r) => r.storeId === 21));
+        assert.deepEqual(
+          (await readMooyahSales("hourly", "2026-12-10", 21, db)).hourly,
+          [],
+        );
+      });
+    } finally {
+      client.release();
+      await pool.end();
+    }
+  },
+);

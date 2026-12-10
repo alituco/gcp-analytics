@@ -22,6 +22,7 @@ function mockRun(
   stores: Partial<typeof salesRow>[],
   storeKeys: string[],
   failedStores: Array<{ storeKey: string; reason: string }> = [],
+  hourlyErrors: unknown[] = [],
 ) {
   // Terminal failure and partial results normally alert operations. Keep this test offline.
   const previous = process.env.SES_SMTP_USERNAME;
@@ -41,6 +42,8 @@ function mockRun(
     return Response.json({
       reportType: "mooyah_daily_sales",
       stores,
+      hourlyReports: [],
+      hourlyErrors,
       failedStores,
       expectedStoreKeys: storeKeys,
       discoveredStores: storeKeys.map((storeKey, i) => ({
@@ -52,6 +55,12 @@ function mockRun(
     });
   });
   t.mock.method(pool, "query", async (sql: string, values: unknown[]) => {
+    if (
+      sql.includes(
+        "SELECT s.store_key FROM public.mooyah_sales_reporting_stores",
+      )
+    )
+      return { rows: storeKeys.map((store_key) => ({ store_key })) };
     if (sql.includes("INSERT INTO public.stores")) {
       assert.deepEqual(values[0], storeKeys);
       assert.match(sql, /Mooyah \/ Ownership Unconfirmed/);
@@ -113,11 +122,27 @@ function mockRun(
 test("MOOYAH manual-length sales window calls one sales endpoint and stores an audited brand-local restaurant day", async (t) => {
   assert.equal(parsePlumIngestionBrandKey("mooyah"), "mooyah");
   const { inserts, updates, requests } = mockRun(t, [salesRow], ["356"]);
-  await executeMooyahPlumIngestion(1, businessDate, { lookbackDays: 1 });
+  await executeMooyahPlumIngestion(
+    1,
+    businessDate,
+    { lookbackDays: 1 },
+    async (id, payload, dates, keys) => {
+      assert.equal(id, 1);
+      assert.deepEqual(keys, ["356"]);
+      assert.deepEqual(dates, [businessDate]);
+      assert.equal(payload.stores[0].org, "mooyah");
+      return 0;
+    },
+  );
   assert.deepEqual(requests, [
     {
       path: "/mooyah_plum_daily_sales_report",
-      body: { busi_date: businessDate, all_stores: true, lookback_days: 1 },
+      body: {
+        busi_date: businessDate,
+        all_stores: true,
+        lookback_days: 1,
+        hourly_store_keys: ["356"],
+      },
     },
   ]);
   assert.deepEqual(inserts[0].slice(0, 7), [
@@ -133,6 +158,68 @@ test("MOOYAH manual-length sales window calls one sales endpoint and stores an a
   assert.match(updates.at(-1)!.sql, /'succeeded'/);
 });
 
+test("hourly persistence failure stays visible in run history while daily sales are saved", async (t) => {
+  const { inserts, updates } = mockRun(t, [salesRow], ["356"]);
+  await executeMooyahPlumIngestion(
+    11,
+    businessDate,
+    { lookbackDays: 1 },
+    async () => {
+      const error = new Error("unfiltered receipt detail");
+      error.name = "AccessDenied";
+      throw error;
+    },
+  );
+  assert.equal(inserts.length, 1);
+  const terminal = updates.at(-1)!;
+  assert.match(terminal.sql, /'partial'/);
+  assert.match(String(terminal.values[6]), /Could not save the hourly reports/);
+  const hourlyError = updates.find((r) =>
+    r.sql.includes("mooyah_hourly_error"),
+  );
+  assert.deepEqual(hourlyError?.values, [11, "hourly_storage_failed"]);
+});
+
+test("a scoped hourly report error shows its store and date in run history without losing daily sales or leaking source details", async (t) => {
+  const { inserts, updates } = mockRun(
+    t,
+    [salesRow],
+    ["356"],
+    [],
+    [
+      { storeKey: "356", businessDate, reason: "sensitive upstream detail" },
+      { storeKey: "356", businessDate, reason: "duplicate" },
+      { storeKey: "356", businessDate: "2025-01-01", reason: "unrequested" },
+      { storeKey: "999", businessDate, reason: "unrequested" },
+    ],
+  );
+  let captured = false;
+  await executeMooyahPlumIngestion(
+    12,
+    businessDate,
+    { lookbackDays: 1 },
+    async () => {
+      captured = true;
+      return 0;
+    },
+  );
+  assert.equal(captured, true);
+  assert.equal(inserts.length, 1);
+  const terminal = updates.at(-1)!;
+  assert.match(terminal.sql, /'partial'/);
+  assert.deepEqual(terminal.values.slice(2, 5), [1, 1, 0]);
+  assert.deepEqual(JSON.parse(String(terminal.values[6])), [
+    {
+      storeKey: "356",
+      reason: "Plum hourly report could not be read for 2026-10-19.",
+    },
+  ]);
+  assert.deepEqual(
+    updates.find((u) => u.sql.includes("mooyah_hourly_error"))?.values,
+    [12, "hourly_source_failed"],
+  );
+});
+
 test("source errors stay visible without zeroing missing and negative totals or losing valid stores", async (t) => {
   const { inserts, updates } = mockRun(
     t,
@@ -143,7 +230,12 @@ test("source errors stay visible without zeroing missing and negative totals or 
     ],
     ["356", "353", "355", "357"],
   );
-  await executeMooyahPlumIngestion(2, businessDate, { lookbackDays: 1 });
+  await executeMooyahPlumIngestion(
+    2,
+    businessDate,
+    { lookbackDays: 1 },
+    async () => 0,
+  );
   assert.equal(inserts.length, 1);
   const update = updates.at(-1)!;
   assert.match(update.sql, /'partial'/);
@@ -184,7 +276,12 @@ test("all-sites run retains franchise discovery failures and withholds duplicate
     storeKeys,
     [{ storeKey: "franchise:92", reason: "franchise_roster_unavailable" }],
   );
-  await executeMooyahPlumIngestion(5, businessDate, { lookbackDays: 1 });
+  await executeMooyahPlumIngestion(
+    5,
+    businessDate,
+    { lookbackDays: 1 },
+    async () => 0,
+  );
   assert.equal(inserts.length, 1);
   const terminal = updates.at(-1)!;
   assert.match(terminal.sql, /'partial'/);

@@ -1,16 +1,12 @@
+import type { ExistingSalesProps } from "@/src/features/mooyahSales/createSalesPage";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { formatLocalYMD } from "@/src/lib/dates/ymd";
 import {
   analyticsBrandLabel,
-  fetchAccessibleAnalyticsBrands,
   type AnalyticsBrand,
 } from "@/src/lib/api/analyticsBrands";
-import {
-  getSelectedBrand,
-  setSelectedBrand,
-} from "@/src/lib/auth/brandSelection";
 import { fetchStores } from "../api/hourlySalesApi";
 import type { HourlyPeriod, HourlyStore } from "../api/types";
 import { useHourlySales } from "../hooks/useHourlySales";
@@ -255,12 +251,14 @@ function Report(props: ReportProps) {
   );
 }
 
-export default function HourlySalesDashboard() {
-  const [brands, setBrands] = useState<AnalyticsBrand[]>([]);
+export default function HourlySalesDashboard({
+  brand,
+  brands,
+  onBrandChange,
+}: ExistingSalesProps) {
   const [stores, setStores] = useState<
     Partial<Record<AnalyticsBrand, HourlyStore[]>>
   >({});
-  const [brand, setBrand] = useState<AnalyticsBrand | null>(null);
   const [store, setStore] = useState("ALL");
   const [period, setPeriod] = useState<HourlyPeriod>("PTD");
   const [weekday, setWeekday] = useState("ALL");
@@ -279,22 +277,13 @@ export default function HourlySalesDashboard() {
   useEffect(() => {
     let active = true;
     async function load() {
-      const available = await fetchAccessibleAnalyticsBrands("hourly-sales");
-      if (!active) return;
-      if (!available.length)
-        throw new Error("No brands are available for Hourly Sales.");
-      setBrands(available);
-      const saved = getSelectedBrand();
-      setBrand((current) =>
-        current && available.includes(current)
-          ? current
-          : (available.find((b) => b === saved) ?? available[0]),
-      );
       await Promise.all(
-        available.map(async (b) => {
-          const list = await fetchStores(b);
-          if (active) setStores((prev) => ({ ...prev, [b]: list }));
-        }),
+        brands
+          .filter((b) => b !== "mooyah")
+          .map(async (b) => {
+            const list = await fetchStores(b);
+            if (active) setStores((prev) => ({ ...prev, [b]: list }));
+          }),
       );
     }
     setError("");
@@ -309,7 +298,7 @@ export default function HourlySalesDashboard() {
     return () => {
       active = false;
     };
-  }, [refreshKey]);
+  }, [brands, refreshKey]);
   const min = brand === "dunn_brothers" ? "2025-01-01" : undefined;
   const reportDate = min && asOf < min ? min : asOf;
   return (
@@ -331,8 +320,7 @@ export default function HourlySalesDashboard() {
               const [key, id] = e.target.value.split("|");
               const next = brands.find((b) => b === key);
               if (next) {
-                setBrand(next);
-                setSelectedBrand(next);
+                if (next !== brand) onBrandChange(next);
                 setStore(id);
               }
             }}

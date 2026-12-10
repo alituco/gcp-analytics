@@ -136,6 +136,35 @@ from the other brands. On the first local run, you can also sign in through
 the Chrome window the host opens. Run history shows store results and any
 issues reported during discovery or sales collection.
 
+Each MOOYAH run also requests the native Plum dashboard hourly report for the
+approved reporting stores. Before rollout, apply `0093_mooyah_hourly_sales.sql`
+then `0094_mooyah_sales_access.sql`, and deploy the host scraper, backend and
+frontend together. The reporting roster contains Gala stores 204 (Alliance),
+351 (Hollyhock), 353 (Dallas Fort Worth) and 356 (Rockwall). Access Management
+controls module approvals and user grants separately. Both remain off for new
+franchisee accounts until an administrator enables them.
+
+Dashboard360 stores the returned site, business date, hour indices, signed net
+sales and checks independently from the daily cash totals. An explicitly reported zero
+is preserved. Absent bins and days remain unavailable. Each newer result replaces
+that store’s complete histogram. If an hourly request fails, Ingestion Settings shows a partial run and lists
+the affected store and date. Successful reports are retained.
+
+### Backfill historical Daily, Weekly and Hourly Sales
+
+From `gcp-backend`, run `npm run backfill:mooyah-daily-sales -- --from YYYY-MM-DD --to YYYY-MM-DD`
+to list missing daily and hourly store-days for the MOOYAH reporting roster. Add
+`--probe` to read the authenticated Plum reports without database writes or
+`--apply` to save the observations. Both fetch and writes use the approved store
+roster. The host subset mapping must contain those store numbers. An explicitly dated cash rollup with all four measures equal to zero is saved as
+a zero-sales day. A missing rollup leaves the date unavailable. Every explicitly returned native hour, including zero or signed sales, is
+stored as reported. A store-day can have hourly data independently of its daily row.
+
+The command processes date windows sequentially at lower queue priority. The default
+is 28 days per window, with `--window-days 1..35` and optional `--max-windows N`.
+A capped run returns `nextFrom` to continue. Repeating an interval skips complete
+days and retries missing daily or hourly observations.
+
 ## Toast metrics for Rusty Taco #3959
 
 Toast runs through the same host-service queue after the Rusty Plum sales and

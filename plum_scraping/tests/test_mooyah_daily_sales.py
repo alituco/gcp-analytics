@@ -119,6 +119,48 @@ class MooyahSalesTests(unittest.TestCase):
                 self.assertEqual(payload["stores"], [])
                 self.assertIn("2026-10-19", payload["failedStores"][0]["reason"])
 
+    def test_hourly_uses_native_store_clock_preserves_refunds_disagreements_and_extended_hours(self):
+        self.dashboard.update({"busiDate":"10/19/2026", "ssPK":"402", "hrlDetailArray":[
+            {"index":13, "sales":-101, "transCount":0},
+            {"index":2, "sales":200, "transCount":1},
+            {"index":26, "sales":0, "transCount":0},
+        ]})
+        report=scrape(self.client,[STORE],DAY,1,["356"])
+        self.assertEqual(report["hourlyErrors"], [])
+        self.assertEqual(report["stores"][0]["trans_count"],"2")
+        self.assertEqual(report["hourlyReports"],[{
+            "storeKey":"356","businessDate":"2026-10-19","siteId":402,"hours":[
+                {"hour":2,"netCents":200,"checks":1},
+                {"hour":13,"netCents":-101,"checks":0},
+                {"hour":26,"netCents":0,"checks":0},
+            ],
+        }])
+        self.assertNotIn("hourlyReports",scrape(self.client,[STORE],DAY,1))
+        self.assertEqual(scrape(self.client,[STORE],DAY,1,["999"])["hourlyReports"],[])
+
+    def test_native_hourly_does_not_require_a_daily_cash_record(self):
+        self.weekly = []
+        self.dashboard.update({"busiDate":"10/19/2026","hrlDetailArray":[{"index":11,"sales":321,"transCount":1}]})
+        payload=scrape(self.client,[STORE],DAY,1,[356])
+        self.assertEqual(payload["stores"],[])
+        self.assertEqual(payload["hourlyReports"][0]["hours"],[{"hour":11,"netCents":321,"checks":1}])
+
+    def test_unavailable_or_wrong_source_hourly_is_never_invented(self):
+        row={"index":11,"sales":321,"transCount":1}
+        for change in (
+            {"ssPK":77},{"busiDate":"10/18/2026"},{"hrlDetailArray":[dict(row,eoSiteMainPK=88)]},
+            {"hrlDetailArray":[dict(row,busiDate="10/18/2026")]},{"hrlDetailArray":[dict(row,transCount=None)]},
+            {"hrlDetailArray":[dict(row,sales=1.25)]},{"hrlDetailArray":[row,row]},
+            {"hrlDetailArray":[]},
+        ):
+            with self.subTest(change=change):
+                self.dashboard={"busiDate":"10/19/2026","hrlDetailArray":[row],**change}
+                payload=scrape(self.client,[STORE],DAY,1,[356])
+                self.assertEqual(payload["hourlyReports"],[])
+                self.assertEqual(len(payload["stores"]),1)
+                if self.dashboard["hrlDetailArray"]:
+                    self.assertEqual(len(payload["hourlyErrors"]),1)
+
     def test_explicit_zero_sales_remain_valid(self):
         self.weekly[0]["cshMain"] = {k: 0 for k in MONEY}
         payload = scrape(self.client, [STORE], DAY, 1)

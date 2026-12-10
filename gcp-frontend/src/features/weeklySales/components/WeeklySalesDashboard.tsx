@@ -1,4 +1,4 @@
-import { useAuthenticatedUser } from "@/src/lib/auth/AuthenticatedUserContext";
+import type { ExistingSalesProps } from "@/src/features/mooyahSales/createSalesPage";
 import React, { Fragment, useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -43,15 +43,8 @@ import {
 } from "../../cateringDashboard/api/cateringApi";
 import {
   analyticsBrandLabel,
-  fetchAccessibleAnalyticsBrands,
-  accessibleBrandsForModule,
-  isAnalyticsBrand,
   type AnalyticsBrand,
 } from "@/src/lib/api/analyticsBrands";
-import {
-  getSelectedBrand,
-  setSelectedBrand,
-} from "@/src/lib/auth/brandSelection";
 
 // Dynamic imports for chart components to avoid SSR issues
 const SalesCashFlowChart = dynamic(() => import("./SalesCashFlowChart"), {
@@ -230,14 +223,13 @@ function applyLastYearSalesQuartiles(stores: Store[]): Store[] {
   }));
 }
 
-export default function WeeklySalesDashboard() {
-  const authenticatedUser = useAuthenticatedUser();
+export default function WeeklySalesDashboard({
+  brand: selectedBrandKey,
+  brands,
+  onBrandChange,
+}: ExistingSalesProps) {
   const [loadedStoresBrand, setLoadedStoresBrand] =
     useState<AnalyticsBrand | null>(null);
-  const [brands, setBrands] = useState<AnalyticsBrand[]>([]);
-  const [selectedBrandKey, setSelectedBrandKey] =
-    useState<AnalyticsBrand | null>(null);
-  const [brandError, setBrandError] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(initialFilters);
   const [weeks, setWeeks] = useState<WeekOption>(DEFAULT_WEEKS);
 
@@ -254,54 +246,6 @@ export default function WeeklySalesDashboard() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    const controller = new AbortController();
-    (authenticatedUser
-      ? Promise.resolve(
-          accessibleBrandsForModule(authenticatedUser, "weekly-sales").filter(
-            isAnalyticsBrand,
-          ),
-        )
-      : fetchAccessibleAnalyticsBrands("weekly-sales", controller.signal)
-    )
-      .then((accessible) => {
-        if (cancelled) return;
-        setBrands(accessible);
-        const requested = new URLSearchParams(window.location.search).get(
-          "brand",
-        );
-        const saved = getSelectedBrand();
-        const initial =
-          isAnalyticsBrand(requested) && accessible.includes(requested)
-            ? requested
-            : accessible.includes(saved as AnalyticsBrand)
-              ? (saved as AnalyticsBrand)
-              : accessible.includes("rusty_taco")
-                ? "rusty_taco"
-                : (accessible[0] ?? null);
-        setSelectedBrandKey(initial);
-        if (initial) setSelectedBrand(initial);
-        if (!initial) {
-          setBrandError("No supported analytics brand is available.");
-          setLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setBrandError(
-            error instanceof Error ? error.message : "Failed to load brands",
-          );
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [authenticatedUser]);
-
-  useEffect(() => {
-    if (!selectedBrandKey) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -681,8 +625,7 @@ export default function WeeklySalesDashboard() {
             onChange={(event) => {
               const next = event.target.value as AnalyticsBrand;
               if (!brands.includes(next)) return;
-              setSelectedBrandKey(next);
-              setSelectedBrand(next);
+              onBrandChange(next);
             }}
             style={{ width: 200 }}
           >
@@ -695,9 +638,9 @@ export default function WeeklySalesDashboard() {
         ) : null}
       </div>
 
-      {brandError || loadError ? (
+      {loadError ? (
         <div className="alert alert-danger py-2" role="alert">
-          {brandError ?? loadError}
+          {loadError}
         </div>
       ) : null}
 

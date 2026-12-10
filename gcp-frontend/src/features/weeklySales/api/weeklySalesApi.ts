@@ -82,7 +82,9 @@ function queryString(params: Record<string, string | number | undefined>) {
 }
 
 function brandPath(brand: AnalyticsBrand): "rusty" | "dunn" {
-  return brand === "dunn_brothers" ? "dunn" : "rusty";
+  if (brand === "dunn_brothers") return "dunn";
+  if (brand === "rusty_taco") return "rusty";
+  throw new Error("MOOYAH weekly sales use the MOOYAH reporting endpoint.");
 }
 
 export function fetchWeeklySummary(

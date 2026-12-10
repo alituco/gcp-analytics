@@ -1,4 +1,4 @@
-import { useAuthenticatedUser } from "@/src/lib/auth/AuthenticatedUserContext";
+import type { ExistingSalesProps } from "@/src/features/mooyahSales/createSalesPage";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import Flatpickr from "react-flatpickr";
@@ -41,18 +41,11 @@ import type {
 } from "../types";
 import { fetchStores, type Store } from "../../../lib/api/stores";
 import {
-  getSelectedBrand,
-  setSelectedBrand,
-} from "../../../lib/auth/brandSelection";
-import {
-  fetchAccessibleAnalyticsBrands,
-  accessibleBrandsForModule,
-  isAnalyticsBrand,
+  analyticsBrandLabel,
   type AnalyticsBrand,
 } from "../../../lib/api/analyticsBrands";
 import {
   isDailySalesRequestReady,
-  resolveDailySalesBrand,
   resolveRustyDailySalesSystemScope,
 } from "../dailySalesStartup";
 import {
@@ -248,17 +241,17 @@ function aggregateRustySegments(rows: SegmentRow[]): SegmentRow[] {
   return Array.from(grouped.values()).sort((a, b) => b.sales - a.sales);
 }
 
-export default function DailySalesDashboard() {
-  const authenticatedUser = useAuthenticatedUser();
+export default function DailySalesDashboard({
+  brand: selectedBrandFilter,
+  brands: accessibleBrands,
+  onBrandChange,
+}: ExistingSalesProps) {
   const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
   const [kpiTimeRange, setKpiTimeRange] = useState("1D");
   const [chartTimeRange, setChartTimeRange] = useState("1W");
   const [leaderboardTimeRange, setLeaderboardTimeRange] = useState("1W");
 
   // Brand/store filtering state
-  const [selectedBrandFilter, setSelectedBrandFilter] =
-    useState<AnalyticsBrand | null>(null);
-
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
   const [selectedFranchiseeId, setSelectedFranchiseeId] = useState("");
@@ -267,11 +260,6 @@ export default function DailySalesDashboard() {
   const [loadingStores, setLoadingStores] = useState(true);
   const [loadedStoresBrand, setLoadedStoresBrand] =
     useState<AnalyticsBrand | null>(null);
-
-  const [accessibleBrands, setAccessibleBrands] = useState<AnalyticsBrand[]>(
-    [],
-  );
-  const [loadingBrands, setLoadingBrands] = useState(true);
 
   // ── Live data state (KPIs + Purchase Activity) ──────────────────────────
   const [liveKpis, setLiveKpis] = useState<KPIMetric[]>([]);
@@ -489,57 +477,8 @@ export default function DailySalesDashboard() {
     return () => query.removeListener(update);
   }, []);
 
+  // Load stores from the selected report brand.
   useEffect(() => {
-    const controller = new AbortController();
-    (async () => {
-      try {
-        setLoadingBrands(true);
-        const brands = authenticatedUser
-          ? accessibleBrandsForModule(authenticatedUser, "daily-sales").filter(
-              isAnalyticsBrand,
-            )
-          : await fetchAccessibleAnalyticsBrands(
-              "daily-sales",
-              controller.signal,
-            );
-        if (controller.signal.aborted) return;
-        const preferred = resolveDailySalesBrand(brands, getSelectedBrand());
-        setAccessibleBrands(brands);
-        setSelectedBrandFilter(preferred);
-
-        if (preferred) {
-          setSelectedBrand(preferred);
-        }
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        console.error("Failed to load accessible brands:", err);
-        setAccessibleBrands([]);
-      } finally {
-        if (!controller.signal.aborted) setLoadingBrands(false);
-      }
-    })();
-    return () => controller.abort();
-  }, [authenticatedUser]);
-
-  // ── Load stores whenever brand selection changes ────────────────────────
-  useEffect(() => {
-    if (loadingBrands) {
-      setLoadingStores(true);
-      setLoadedStoresBrand(null);
-      return;
-    }
-
-    if (
-      !selectedBrandFilter ||
-      !accessibleBrands.includes(selectedBrandFilter)
-    ) {
-      setStores([]);
-      setSelectedStores([]);
-      setLoadedStoresBrand(null);
-      setLoadingStores(false);
-      return;
-    }
-
     let cancelled = false;
     const controller = new AbortController();
     const targetBrand = selectedBrandFilter;
@@ -572,10 +511,10 @@ export default function DailySalesDashboard() {
       cancelled = true;
       controller.abort();
     };
-  }, [accessibleBrands, loadingBrands, selectedBrandFilter]);
+  }, [selectedBrandFilter]);
 
   const dataRequestsReady = isDailySalesRequestReady({
-    loadingBrands,
+    loadingBrands: false,
     loadingStores,
     selectedBrand: selectedBrandFilter,
     loadedStoresBrand,
@@ -964,29 +903,28 @@ export default function DailySalesDashboard() {
         <div className="daily-sales-header__controls d-flex align-items-center gap-3 flex-wrap">
           <div className="daily-sales-header__selectors">
             {/* Restaurant (Brand) Dropdown - show only if user has >1 accessible brand */}
-            {loadingBrands ? null : accessibleBrands.length > 1 ? (
+            {accessibleBrands.length > 1 ? (
               <Form.Select
                 size="sm"
+                aria-label="Brand"
                 value={selectedBrandFilter ?? ""}
                 onChange={(e) => {
                   const nextBrand = e.target.value as AnalyticsBrand;
                   if (!accessibleBrands.includes(nextBrand)) return;
                   setLoadingStores(true);
                   setLoadedStoresBrand(null);
-                  setSelectedBrandFilter(nextBrand);
-                  setSelectedBrand(nextBrand);
+                  onBrandChange(nextBrand);
                   setSelectedFranchiseeId("");
                   setSelectedStores([]);
                 }}
                 style={{ width: "200px" }}
                 className="daily-sales-header__brand-select"
               >
-                {accessibleBrands.includes("rusty_taco") && (
-                  <option value="rusty_taco">Rusty Taco</option>
-                )}
-                {accessibleBrands.includes("dunn_brothers") && (
-                  <option value="dunn_brothers">Dunn Brothers</option>
-                )}
+                {accessibleBrands.map((brand) => (
+                  <option key={brand} value={brand}>
+                    {analyticsBrandLabel(brand)}
+                  </option>
+                ))}
               </Form.Select>
             ) : null}
 

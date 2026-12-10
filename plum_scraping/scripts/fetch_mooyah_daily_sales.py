@@ -241,6 +241,34 @@ def read_report(client, store, context, action, anchor, wanted):
     return result
 
 
+def read_native_hours(client, store, context, day):
+    """Return Plum's own store-local bucket indices, including any extended-hours bins."""
+    selected = {**context, "ssPK": store["site_id"], "mid": "Menu_ZipPosRpt_Dashboard"}
+    raw = client.request(DASHBOARD, selected, obj={"busiDate": day.strftime("%m/%d/%Y"), "isRefresh": True})
+    if not isinstance(raw, dict) or not raw.get("hrlDetailArray"):
+        return None
+    if report_date(raw.get("busiDate")) != day or not isinstance(raw["hrlDetailArray"], list):
+        raise ValueError("Unexpected hourly report date or shape")
+    rows = []
+    seen = set()
+    for item in [raw, *raw["hrlDetailArray"]]:
+        if not isinstance(item, dict) or any(
+            item.get(k) is not None and str(item[k]) != str(store["site_id"])
+            for k in ("ssPK", "eoSiteMainPK")
+        ) or (item.get("busiDate") is not None and report_date(item["busiDate"]) != day):
+            raise ValueError("Unexpected hourly report site or date")
+    for item in raw["hrlDetailArray"]:
+        hour, net, checks = (item.get(k) for k in ("index", "sales", "transCount"))
+        if any(type(v) is not int or abs(v) > 2**53 - 1 for v in (hour, net, checks)) or hour < 0 or checks < 0 or hour in seen:
+            raise ValueError("Invalid or duplicate Plum hourly bucket")
+        seen.add(hour)
+        rows.append({"hour": hour, "netCents": net, "checks": checks})
+    return {
+        "storeKey": store["store_key"], "businessDate": day.isoformat(),
+        "siteId": store["site_id"], "hours": sorted(rows, key=lambda r: r["hour"]),
+    }
+
+
 REPORT_ERRORS = (requests.RequestException, ValueError, KeyError, TypeError)
 SESSION_PROBE_ERRORS = (SessionExpired,) + REPORT_ERRORS
 
@@ -391,7 +419,7 @@ def read_cross_listed_sites(client, users, listings, sales_by_site, days, confli
             source_errors.update(missing)
 
 
-def scrape(client, stores, end, lookback):
+def scrape(client, stores, end, lookback, hourly_stores=()):
     start = end - timedelta(days=lookback - 1)
     days = {start + timedelta(days=n) for n in range(lookback)}
     requested = defaultdict(list)
@@ -413,6 +441,9 @@ def scrape(client, stores, end, lookback):
     cross_listed = defaultdict(dict)
     sales_by_site = {}
     results, failures = [], []
+    hourly_keys = {str(key) for key in hourly_stores}
+    hourly_by_site = {}
+    hourly_errors = []
     for group in sorted(groups):
         try:
             if group not in users:
@@ -489,6 +520,17 @@ def scrape(client, stores, end, lookback):
                 rows, missing = fetch_store(client, site, context, remaining)
                 source_rows.update(rows)
                 source_errors.update(missing)
+            # A weekly cash report and the POS hourly dashboard are independent reports.
+            # Fetch from the site's owning, authenticated franchise context, even when the cash report is absent.
+            if key in hourly_keys and site_id not in hourly_by_site:
+                hours = hourly_by_site[site_id] = []
+                for day in sorted(days):
+                    try:
+                        report = read_native_hours(client, site, context, day)
+                        if report is not None:
+                            hours.append(report)
+                    except REPORT_ERRORS as exc:
+                        hourly_errors.append({"storeKey": key, "businessDate": day.isoformat(), "reason": str(exc)})
         for site_id in scoped.keys() - found:
             failures.append(
                 {
@@ -500,6 +542,7 @@ def scrape(client, stores, end, lookback):
     read_cross_listed_sites(client, users, cross_listed, sales_by_site, days, conflicted_keys)
 
     discovered = []
+    hourly_reports = []
     for key, by_site in sorted(sites_by_key.items(), key=lambda item: int(item[0])):
         if key in conflicted_keys:
             failures.append({"storeKey": key, "reason": "Ambiguous Plum restaurant number"})
@@ -513,6 +556,12 @@ def scrape(client, stores, end, lookback):
                 "franchiseIds": sorted({s["franchise_id"] for s in sites}),
             }
         )
+        if key in hourly_keys:
+            # Distinct site histories for a single location cannot be added without alias reconciliation.
+            if len(sites) == 1:
+                hourly_reports.extend(hourly_by_site.get(sites[0]["site_id"], []))
+            else:
+                hourly_errors.append({"storeKey": key, "reason": "Multiple Plum hourly source sites"})
         rows, missing = reconcile_site_days(sites, sales_by_site, days)
         results.extend(rows)
         failures.extend(missing)
@@ -531,6 +580,7 @@ def scrape(client, stores, end, lookback):
         "discoveredStores": discovered,
         "stores": results,
         "failedStores": failures,
+        **({"hourlyReports": hourly_reports, "hourlyErrors": hourly_errors} if hourly_keys else {}),
     }
 
 
@@ -541,6 +591,7 @@ def main():
     parser.add_argument("--end", type=date.fromisoformat, required=True)
     parser.add_argument("--lookback", type=int, choices=range(1, 36), required=True)
     parser.add_argument("--mapping", type=Path)
+    parser.add_argument("--hourly-stores", nargs="+", type=int, default=[])
     scope = parser.add_mutually_exclusive_group(required=True)
     scope.add_argument("--stores", nargs="+", type=int)
     scope.add_argument("--all-stores", action="store_true")
@@ -556,7 +607,7 @@ def main():
     try:
         client = MooyahClient(json.loads(args.headers.read_text()), json.loads(args.cookies.read_text()))
         try:
-            payload = scrape(client, stores, args.end, args.lookback)
+            payload = scrape(client, stores, args.end, args.lookback, args.hourly_stores)
         finally:
             client.http.close()
     except SessionExpired:

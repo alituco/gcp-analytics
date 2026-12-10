@@ -3,6 +3,7 @@ import { blockImpersonatedSecurityActions } from "../services/auth/impersonation
 import { accessManagementRoutes } from "./access.routes";
 import { enrollmentRoutes } from "./enrollment.routes";
 import { healthRoutes } from "./health.routes";
+import { mooyahSalesRoutes } from "./mooyahSales.routes";
 import { recipeCatalogRoutes } from "./recipeCatalog.routes";
 import { itradeRoutes } from "./itrade.routes";
 import { dunnRoutes } from "./dunn.routes";
@@ -29,6 +30,7 @@ routes.use(enrollmentRoutes);
 routes.use(accessManagementRoutes);
 
 routes.use(healthRoutes);
+routes.use(mooyahSalesRoutes);
 routes.use("/admin/itrade", itradeRoutes);
 routes.use(recipeCatalogRoutes);
 routes.use(dunnRoutes);

@@ -20,6 +20,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import signal
 import shlex
 import subprocess
@@ -693,7 +694,7 @@ def _run_daily_flash_fetch(
 
 def _run_mooyah_daily_sales_fetch(
     busi_date: str, store_ids: list[int] | None, lookback_days: int, force_refresh: bool = False,
-    *, all_stores: bool = False,
+    *, all_stores: bool = False, hourly_store_keys: list[int] | None = None,
 ) -> Dict[str, Any]:
     end = datetime.strptime(busi_date, "%m/%d/%Y").date()
     cookies = MOOYAH_SESSION_DIR / "cookies.json"
@@ -710,6 +711,8 @@ def _run_mooyah_daily_sales_fetch(
             cmd.extend(["--mapping", str(MOOYAH_MAPPING_FILE), "--stores", *(str(k) for k in store_ids)])
         else:
             raise ValueError("Select all_stores or a nonempty list of Mooyah store IDs")
+        if hourly_store_keys:
+            cmd.extend(["--hourly-stores", *(str(k) for k in hourly_store_keys)])
         while True:
             if refresh:
                 _run_session_helper(org="mooyah", cookies_file=cookies, headers_file=headers)
@@ -1203,6 +1206,12 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("The Dunn product mix uses its own location and date scope")
                     store_ids = None
                 elif self.path == "/mooyah_plum_daily_sales_report":
+                    raw_hourly = body.get("hourly_store_keys", [])
+                    if not isinstance(raw_hourly, list) or any(
+                        not re.fullmatch(r"[1-9][0-9]{0,8}", str(key)) for key in raw_hourly
+                    ):
+                        raise ValueError("hourly_store_keys must be an array of positive restaurant numbers")
+                    hourly_store_keys = sorted({int(key) for key in raw_hourly})
                     datetime.strptime(busi_date, "%m/%d/%Y")
                     all_stores = body.get("all_stores", False)
                     if not isinstance(all_stores, bool) or (all_stores and "store_ids" in body):
@@ -1291,7 +1300,7 @@ class Handler(BaseHTTPRequestHandler):
                 payload = _run_mooyah_daily_sales_fetch(
                     busi_date, store_ids, lookback_days,
                     force_refresh=RUN_SESSION_HELPER or body.get("force_session_refresh") is True,
-                    all_stores=all_stores,
+                    all_stores=all_stores, hourly_store_keys=hourly_store_keys,
                 )
             elif self.path == "/dunn_plum_item_mix_report":
                 payload = _run_dunn_item_mix_fetch(busi_date)

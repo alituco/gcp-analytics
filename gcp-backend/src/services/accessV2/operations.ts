@@ -134,6 +134,11 @@ function moduleRead(
   });
 }
 
+for (const view of ["daily", "weekly", "hourly"] as const) {
+  const moduleId = `${view}-sales` as const;
+  moduleRead(`/mooyah/sales/${view}`, moduleId, moduleId, "mooyah");
+}
+
 for (const [prefix, brandKey] of [
   ["rusty", "rusty_taco"],
   ["dunn", "dunn_brothers"],

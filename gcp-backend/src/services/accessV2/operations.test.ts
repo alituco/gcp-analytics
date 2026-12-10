@@ -13,6 +13,21 @@ import {
 const classify = (method: string, path: string) =>
   classifyAccessOperation({ method, path });
 
+test("MOOYAH sales routes require their matching MOOYAH report operation", () => {
+  for (const view of ["daily", "weekly", "hourly"]) {
+    const path = `/mooyah/sales/${view}`;
+    const operation = classify("GET", path);
+    assert.equal(operation?.kind, "module");
+    if (operation?.kind === "module") {
+      assert.equal(operation.moduleId, `${view}-sales`);
+      assert.equal(operation.brandKey, "mooyah");
+      assert.equal(operation.action, "read");
+      assert.equal(operation.scopeAdapter, `${view}-sales`);
+    }
+    assert.equal(classify("POST", path), null);
+  }
+});
+
 test("direct membership assignment requires platform while team editing and invitations retain delegation", () => {
   const org = "/access/organizations/approved-business";
   assert.equal(classify("POST", `${org}/members`)?.kind, "platform-admin");

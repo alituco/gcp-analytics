@@ -30,6 +30,7 @@ export type ModuleDefinition = Readonly<{
   dataScopeByBrand?: Readonly<Record<string, DataScopeType>>;
   franchiseeEligible: boolean;
   corporateEligible: boolean;
+  corporateEligibleByBrand?: Readonly<Record<string, boolean>>;
   readiness: Readonly<Record<string, ModuleStage>>;
 }>;
 const BOTH = { rusty_taco: "ready", dunn_brothers: "ready" } as const;
@@ -59,10 +60,16 @@ const administrative = (
   readiness,
 });
 
+// Existing all-brand staff grants do not enroll users in the MOOYAH franchisee rollout.
+const storeSales = {
+  ...reading({ ...BOTH, mooyah: "ready" }, true),
+  corporateEligibleByBrand: { mooyah: false },
+} as const;
+
 export const ACCESS_MANIFEST = {
-  "daily-sales": reading(BOTH, true),
-  "weekly-sales": reading(BOTH, true),
-  "hourly-sales": reading(BOTH, true),
+  "daily-sales": storeSales,
+  "weekly-sales": storeSales,
+  "hourly-sales": storeSales,
   "dunn-hot-cold-analysis": reading(DUNN, true, "store_dates", ["refresh"]),
   "store-profiles": reading(BOTH, false, "stores", [
     "tags.update",
@@ -175,9 +182,18 @@ export function getModuleDefinition(
 ): ModuleDefinition | null {
   if (!Object.hasOwn(manifest, moduleId)) return null;
   const definition = manifest[moduleId]!;
+  if (!brandKey) return definition;
   const scopes = definition.dataScopeByBrand;
-  if (brandKey && scopes && Object.hasOwn(scopes, brandKey)) {
-    return { ...definition, dataScope: scopes[brandKey]! };
-  }
-  return definition;
+  const eligibility = definition.corporateEligibleByBrand;
+  return {
+    ...definition,
+    dataScope:
+      scopes && Object.hasOwn(scopes, brandKey)
+        ? scopes[brandKey]!
+        : definition.dataScope,
+    corporateEligible:
+      eligibility && Object.hasOwn(eligibility, brandKey)
+        ? eligibility[brandKey]!
+        : definition.corporateEligible,
+  };
 }
