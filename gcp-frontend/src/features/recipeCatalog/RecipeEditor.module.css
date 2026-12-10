@@ -577,3 +577,128 @@
   padding-left: 14px;
   margin: 6px 0;
 }
+
+.alternativeCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 40%);
+  align-items: start;
+  gap: 12px 24px;
+  margin: 0 0 18px;
+  padding: 18px clamp(16px, 2vw, 24px);
+  background: var(--custom-white);
+  border: 1px solid var(--default-border);
+  border-radius: 12px;
+}
+.alternativeIntro {
+  align-self: start;
+}
+.alternativeHeading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.alternativeHeading span,
+.alternativeIntro p {
+  color: var(--text-muted);
+}
+.alternativeHeading span {
+  font-size: 0.73rem;
+}
+.alternativeIntro p {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.alternativeField {
+  min-width: 0;
+}
+.ingredientControl {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--input-border, var(--default-border));
+  border-radius: 8px;
+  background: var(--form-control-bg);
+}
+.ingredientControl:focus-within,
+.ingredientControl:hover {
+  border-color: var(--primary-color);
+}
+.ingredientTrigger,
+.clearAlternative {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  background: transparent;
+  color: var(--default-text-color);
+  border: 0;
+  border-radius: 7px;
+}
+.ingredientTrigger {
+  flex: 1;
+  min-width: 0;
+  gap: 9px;
+  padding: 8px 12px;
+  text-align: start;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.ingredientTrigger span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.ingredientTrigger i,
+.clearAlternative,
+.ingredientSearch label > i {
+  color: var(--text-muted);
+}
+.ingredientTrigger i:global(.ri-leaf-line),
+.ingredientSearch [aria-pressed="true"] {
+  color: var(--primary-color);
+}
+.clearAlternative {
+  min-width: 36px;
+  position: relative;
+}
+.clearAlternative::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  height: 16px;
+  border-inline-start: 1px solid var(--default-border);
+}
+.clearAlternative:hover {
+  color: var(--danger, #d24e4e);
+}
+.ingredientSearch label {
+  position: relative;
+}
+.ingredientSearch label > i {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.editor .ingredientSearch input[type="search"] {
+  width: 100%;
+  padding-inline-start: 34px;
+  min-height: 40px;
+}
+.ingredientSearch .optionList {
+  margin: 6px 0;
+  background: var(--form-control-bg);
+}
+.ingredientSearch .optionList button {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.ingredientSearch > button {
+  min-height: 32px;
+  font-size: 0.76rem;
+}
+@container (max-width: 980px) {
+  .alternativeCard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
