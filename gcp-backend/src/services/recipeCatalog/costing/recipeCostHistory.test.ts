@@ -1131,3 +1131,77 @@ test("a measured volume uses the supplier's verified physical volume for an ambi
   );
   assert.equal(result.histories[0].summary.total, 0.5);
 });
+
+test("a store buys a whole ranch prep only when its house recipe lacks a price", () => {
+  const ranch: HistoryRecipe = {
+    id: "ranch",
+    sourceId: "2045",
+    name: "Ranch",
+    kind: "prep",
+    brandKey: "mooyah",
+    purchasedAlternative: "bottled_ranch",
+    batchYieldFlOz: 128,
+    components: [line("milk", "64", "fl oz"), line("mayo", "64", "fl oz")],
+  };
+  const sandwich: HistoryRecipe = {
+    ...root,
+    components: [
+      { ...line("dip", "2", "fl oz"), childId: ranch.id, ingredientId: null },
+      {
+        ...line("spread", "1", "fl oz"),
+        childId: ranch.id,
+        ingredientId: null,
+      },
+      line("bun", "1", "ea"),
+    ],
+  };
+  const rows = [
+    ...["A", "B", "C"].flatMap((store) => [
+      buy("bun", store, "10", "1", "1 x 10 CT"),
+      buy("mayo", store, "32", "1", "1 x 1 GAL"),
+    ]),
+    buy("milk", "A", "32", "1", "1 x 1 GAL"),
+    ...["A", "B"].map((store) => ({
+      ...buy("bottled_ranch", store, "64", "1", "4 x 1 GAL", "2025-02"),
+      product_id: "Sysco 3714912",
+    })),
+  ];
+  function cost(
+    recipe: HistoryRecipe,
+    storeId: string,
+    throughDate = "2025-02-28",
+    prep = ranch,
+  ) {
+    return calculateRecipeCostHistory(recipe.id, [prep, sandwich], rows, true, {
+      summaryOnly: true,
+      storeId,
+      throughDate,
+    }).histories[0].summary;
+  }
+  const house = cost(ranch, "A");
+  assert.equal(house.ranchSource, "House-made");
+  assert.equal(house.total, 32);
+  const purchased = cost(ranch, "B");
+  assert.equal(purchased.total, 16);
+  assert.equal(purchased.ranchSource, "Bottled");
+  assert.equal(purchased.requiredInputs, 1);
+  assert.deepEqual(purchased.ranchInvoices, ["Sysco 3714912"]);
+  assert.deepEqual(
+    purchased.lines.map((line) => line.ingredientId),
+    ["bottled_ranch"],
+  );
+  const nested = cost(sandwich, "B");
+  assert.equal(nested.total, 1.375);
+  assert.deepEqual(
+    nested.componentCosts.map((c) => c.cost),
+    [0.25, 0.125, 1],
+  );
+  assert.equal(cost(sandwich, "A").total, 1.75);
+  assert.equal(cost(sandwich, "C").total, null);
+  assert.equal(cost(ranch, "C").ranchSource, "Missing price");
+  assert.equal(cost(ranch, "B", "2025-01-31").total, null);
+  assert.equal(
+    cost(ranch, "B", undefined, { ...ranch, purchasedAlternative: null }).total,
+    null,
+  );
+});

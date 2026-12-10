@@ -36,6 +36,8 @@ export function isBatchYieldOnlyChange(
     after.kind === "prep" &&
     (before.batchYieldOz !== after.batchYieldOz ||
       (before.batchYieldFlOz ?? null) !== (after.batchYieldFlOz ?? null)) &&
+    (before.purchasedAlternative ?? null) ===
+      (after.purchasedAlternative ?? null) &&
     before.name === after.name &&
     before.lines.length === after.lines.length &&
     before.lines.every((line, index) =>
@@ -53,6 +55,8 @@ export function mergeReviewedLines(
   if (
     before.name !== after.name ||
     before.kind !== after.kind ||
+    (before.purchasedAlternative ?? null) !==
+      (after.purchasedAlternative ?? null) ||
     before.batchYieldOz !== after.batchYieldOz ||
     (before.batchYieldFlOz ?? null) !== (after.batchYieldFlOz ?? null) ||
     before.lines.length !== after.lines.length
@@ -152,6 +156,15 @@ export function describeChange(
     after = change.definition;
   if (!before) return ["Created recipe"];
   const changes: string[] = [];
+  if (
+    (before.purchasedAlternative ?? null) !==
+    (after.purchasedAlternative ?? null)
+  )
+    changes.push(
+      after.purchasedAlternative
+        ? "Added bottled ranch dressing as a purchased alternative"
+        : "Removed bottled ranch dressing as a purchased alternative",
+    );
   if (before.name !== after.name)
     changes.push(before.name + " → " + after.name);
   if ((before.batchYieldFlOz ?? null) !== (after.batchYieldFlOz ?? null))

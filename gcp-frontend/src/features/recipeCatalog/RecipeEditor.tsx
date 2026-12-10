@@ -681,6 +681,8 @@ export function RecipeEditor({
           const source = record?.definition ?? blank;
           setDraft({
             ...source,
+            purchasedAlternative:
+              mode === "edit" ? source.purchasedAlternative : null,
             name: mode === "duplicate" ? source.name + " (copy)" : source.name,
           });
           setLines(
@@ -780,6 +782,7 @@ export function RecipeEditor({
     () => ({
       name: draft.name.trim(),
       kind: draft.kind,
+      purchasedAlternative: draft.purchasedAlternative ?? null,
       batchYieldOz: draft.kind === "prep" ? draft.batchYieldOz : null,
       batchYieldFlOz:
         draft.kind === "prep" ? (draft.batchYieldFlOz ?? null) : null,
@@ -1774,6 +1777,35 @@ export function RecipeEditor({
                     </button>
                   )}
                 </section>
+                {mode === "edit" && state?.canUseBottledRanch && (
+                  <section className={styles.card}>
+                    <label className={styles.label}>
+                      Purchased alternative (optional)
+                      <select
+                        value={draft.purchasedAlternative ?? ""}
+                        onChange={(event) => {
+                          edit();
+                          setDraft({
+                            ...draft,
+                            purchasedAlternative:
+                              event.target.value === "bottled_ranch"
+                                ? "bottled_ranch"
+                                : null,
+                          });
+                        }}
+                      >
+                        <option value="">None</option>
+                        <option value="bottled_ranch">
+                          Bottled ranch dressing
+                        </option>
+                      </select>
+                    </label>
+                    <p>
+                      Use the store’s bottled ranch price when the house-made
+                      recipe is missing a price.
+                    </p>
+                  </section>
+                )}
                 {mode === "edit" && state && (
                   <RecipeHistory history={state.history} names={names} />
                 )}

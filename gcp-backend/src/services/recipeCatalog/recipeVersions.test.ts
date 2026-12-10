@@ -338,6 +338,7 @@ test(
         "0078_prep_batch_measurements.sql",
         "0079_prep_batch_review_members.sql",
         "0080_recipe_conversion_review_members.sql",
+        "0087_recipe_purchased_alternative.sql",
       ]) {
         await db.query(
           readFileSync(

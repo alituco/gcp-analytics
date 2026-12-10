@@ -113,7 +113,7 @@ export async function recipePortionChoices(
                   WHERE v.id IS NULL AND c.brand_key=r.brand_key AND c.recipe_id=r.id AND c.retired_at IS NULL),'[]') AS "workbookInputs",
                 COALESCE((SELECT jsonb_agg(jsonb_build_object(
                     'sequence',rev.sequence,'effectiveDate',rev.effective_date::text,'kind',rev.kind,
-                    'batchYieldOz',rev.batch_yield_oz,'batchYieldFlOz',rev.batch_yield_fl_oz,
+                    'batchYieldOz',rev.batch_yield_oz,'batchYieldFlOz',rev.batch_yield_fl_oz,'purchasedAlternative',rev.purchased_alternative,
                     'inputs',COALESCE((SELECT jsonb_agg(jsonb_build_object('ingredientId',vl.ingredient_id,
                           'subRecipeId',vl.sub_recipe_id,'ingredientSourceId',im.external_id,
                           'quantity',COALESCE(vl.quantity::text,vl.quantity_raw),'unit',vl.unit,

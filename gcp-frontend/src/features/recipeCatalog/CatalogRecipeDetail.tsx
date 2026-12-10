@@ -208,6 +208,10 @@ export function CatalogRecipeDetail({
   const missing = summary
     ? summary.requiredInputs - summary.pricedInputs
     : null;
+  const purchasedRanch = summary?.lines?.find(
+    (line) => line.componentId === "bottled_ranch",
+  );
+  const ingredientRows = purchasedRanch ? [] : recipe.components;
   const isPrep = recipe.recipeType === "prep";
   const per = isPrep ? (history?.servingEstimate ? "drink" : "batch") : "item";
   const basisDate = asOf || history?.definitionDate || businessDate();
@@ -420,6 +424,14 @@ export function CatalogRecipeDetail({
         ) : (
           <span role="status">Current purchase costs are unavailable.</span>
         )}
+        {summary?.ranchSource && (
+          <span>
+            Ranch · {summary.ranchSource}
+            {summary.ranchInvoices?.length
+              ? " · " + summary.ranchInvoices.join(", ")
+              : ""}
+          </span>
+        )}
         {cutoff && <span>Latest purchase prices through {cutoff}</span>}
         {recipe.cost?.baseMixOnly && <span>Base mix only</span>}
         {history?.servingEstimate && (
@@ -464,7 +476,17 @@ export function CatalogRecipeDetail({
                 </tr>
               </thead>
               <tbody>
-                {recipe.components.map((line) => {
+                {purchasedRanch && (
+                  <tr>
+                    <td>{purchasedRanch.quantity} fl oz</td>
+                    <td>
+                      Bottled ranch dressing{" "}
+                      <small>{money(purchasedRanch.unitPrice)} per fl oz</small>
+                    </td>
+                    <td>{money(purchasedRanch.cost)}</td>
+                  </tr>
+                )}
+                {ingredientRows.map((line) => {
                   const cost = summary?.componentCosts.find(
                     (c) => c.componentId === line.componentId,
                   );
