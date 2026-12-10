@@ -1,0 +1,145 @@
+.detail {
+  border: 1px solid var(--default-border);
+  border-radius: 0.85rem;
+  background: var(--custom-white);
+  padding: clamp(1rem, 2vw, 1.6rem);
+}
+.detail header small {
+  color: var(--primary-color);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+.detail header p,
+.decision p,
+.detail > p {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+.detail h2 {
+  font-size: 1.5rem;
+  margin: 0.25rem 0;
+  letter-spacing: -0.025em;
+}
+.detail h3,
+.decision label {
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 0;
+}
+.detail header p {
+  margin: 0.25rem 0;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2.5rem;
+  margin: 1.1rem 0 1.4rem;
+  padding: 0.9rem 0;
+  border-block: 1px solid var(--default-border);
+}
+.meta dt {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.meta dd {
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.tableWrap {
+  overflow-x: auto;
+  margin-top: 0.55rem;
+}
+.tableWrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+.tableWrap td,
+.tableWrap th {
+  padding: 0.55rem 0.4rem;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--default-border);
+}
+.tableWrap th {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.tableWrap :is(td, th):nth-child(-n + 2) {
+  text-align: left;
+}
+.decision {
+  margin-top: 1.3rem;
+  padding: 1rem;
+  border-radius: 0.65rem;
+  background: var(--default-body-bg-color);
+}
+.decision p {
+  margin: 0.4rem 0 0;
+  line-height: 1.45;
+}
+.equivalent {
+  display: block;
+  font-size: 1rem;
+  margin-top: 0.7rem;
+}
+.decision label,
+.decision select {
+  display: block;
+}
+.decision select {
+  width: 100%;
+  border: 1px solid var(--default-border);
+  border-radius: 0.45rem;
+  background: var(--custom-white);
+  color: inherit;
+  padding: 0.6rem;
+  margin: 0.6rem 0;
+}
+.detail footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+.approve {
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.55rem 0.95rem;
+  font-weight: 600;
+  background: var(--primary-color);
+  color: var(--primary-contrast, #08160c);
+}
+.approve:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+@media (max-width: 720px) {
+  .detail footer button {
+    width: 100%;
+  }
+}
+.packFields input {
+  border: 1px solid var(--default-border);
+  background: var(--custom-white);
+  color: inherit;
+  border-radius: 0.45rem;
+  padding: 0.55rem;
+}
+.packFields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+.packFields :is(input, select) {
+  display: block;
+  width: 100%;
+  margin: 0.3rem 0 0;
+}
+.decision label {
+  font-size: 0.86rem;
+}

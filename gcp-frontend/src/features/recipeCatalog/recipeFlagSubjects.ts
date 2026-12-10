@@ -344,6 +344,7 @@ export function isRecordedRecipeMeasurement(answer: FlagAnswer) {
   return (
     answer.category === "yield" ||
     answer.questionId.startsWith("prep_batch:") ||
+    answer.questionId.startsWith("workbook_oz:") ||
     answer.questionId.startsWith("workbook_unit:") ||
     answer.questionId.startsWith("portion_group:") ||
     (answer.questionId.startsWith("portion:") && answer.componentId !== null)

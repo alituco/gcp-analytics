@@ -4,10 +4,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 
 import Seo from "@/shared/layouts-components/seo/seo";
 import { ApiError } from "@/src/lib/api/client";
-import {
-  getMooyahReportStores,
-  type MooyahReportStore,
-} from "../dailyReports/mooyahStoreSettingsApi";
 
 import shared from "../reciprofityRecipes/components/ReciprofityRecipeViewer.module.css";
 import {
@@ -19,10 +15,6 @@ import { recipeCatalogTarget } from "./brandViewerState";
 import { useCatalogDrawers } from "./CatalogDrawers";
 import listStyles from "./CatalogList.module.css";
 import RecipeSkeleton from "./RecipeSkeleton";
-import {
-  mooyahRecipeStores,
-  purchasingStoreNumber,
-} from "./mooyahRecipeStores";
 import { RecipeEditor } from "./RecipeEditor";
 import { businessDate, dateLabel } from "./recipeEditorDisplay";
 import {
@@ -136,29 +128,7 @@ export default function RecipeCatalogViewer({
   } | null>(null);
   const asOf =
     typeof router.query.asOf === "string" ? router.query.asOf : undefined;
-  const [stores, setStores] = useState<MooyahReportStore[] | null>(null);
-  useEffect(() => {
-    const request = new AbortController();
-    getMooyahReportStores(request.signal).then(
-      ({ stores }) => {
-        if (!request.signal.aborted) setStores(stores);
-      },
-      () => {
-        if (!request.signal.aborted) setStores([]);
-      },
-    );
-    return () => request.abort();
-  }, []);
-  const requestedLocationId = parseCostLocation(router.query.costStore);
-  const locationId =
-    requestedLocationId &&
-    stores?.some(
-      (store) =>
-        store.included &&
-        store.storeIdNum === purchasingStoreNumber(requestedLocationId),
-    )
-      ? requestedLocationId
-      : null;
+  const locationId = parseCostLocation(router.query.costStore);
   const loadIndex = useCallback(
     (signal: AbortSignal) => listCatalogRecipeIndex(signal, asOf),
     [asOf],
@@ -427,7 +397,6 @@ export default function RecipeCatalogViewer({
       <CatalogRecipeDetail
         key={`${detail.recipeId}:latest`}
         recipe={detail}
-        storeRoster={stores ?? []}
         recipeSummaries={recipeSummaries}
         onMeasurementSaved={(message) => {
           setSavedMessage(message);
@@ -511,15 +480,15 @@ export default function RecipeCatalogViewer({
             </label>
             <select
               aria-label="Prices from"
-              value={locationId ?? ""}
+              value={
+                priced?.value
+                  ? (priced.value.selectedLocationId ?? "")
+                  : (locationId ?? "")
+              }
               onChange={(e) => changePriceFilter("costStore", e.target.value)}
             >
-              <option value="">Prices: brand-wide</option>
-              {mooyahRecipeStores(
-                stores ?? [],
-                list?.costLocations?.map((store) => store.locationId) ?? [],
-                locationId,
-              ).map((store) => (
+              <option value="">Prices: all stores</option>
+              {list?.costLocations?.map((store) => (
                 <option key={store.locationId} value={store.locationId}>
                   Prices: {store.name}
                 </option>

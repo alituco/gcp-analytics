@@ -76,6 +76,13 @@ test("only an active platform administrator can view iTrade coverage, preview an
   };
   t.mock.method(pool, "query", async (query: unknown, values?: unknown[]) => {
     const sql = String(query);
+    if (
+      sql.includes("source_sha256 AS sha") &&
+      sql.includes("FROM recipe_catalog.purchase_imports")
+    ) {
+      assert.ok(admin);
+      return { rows: [] };
+    }
     if (sql.includes("FROM recipe_catalog.purchase_observations")) {
       assert.ok(admin);
       return { rows: [{ ...purchaseWeek, asOf: "2026-12-04" }] };
@@ -153,6 +160,21 @@ test("only an active platform administrator can view iTrade coverage, preview an
   const preview = "preview?filename=Product%20Analysis.csv";
   const sha = "0".repeat(64);
   const apply = "import?filename=Product%20Analysis.csv&sha256=" + sha;
+  const reviewUrl = base + "/admin/itrade/reviews";
+  const postReview = (path = "") =>
+    fetch(reviewUrl + path, {
+      method: "POST",
+      headers: {
+        cookie,
+        origin,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+  assert.equal((await postReview()).status, 403);
+  assert.equal((await postReview("/visibility")).status, 403);
+  assert.equal((await fetch(reviewUrl)).status, 401);
+  assert.equal((await fetch(reviewUrl, { headers: { cookie } })).status, 403);
   const coverageUrl = base + "/admin/itrade/coverage";
   assert.equal((await fetch(coverageUrl)).status, 401);
   assert.equal((await fetch(coverageUrl, { headers: { cookie } })).status, 403);
@@ -162,6 +184,20 @@ test("only an active platform administrator can view iTrade coverage, preview an
   assert.equal((await upload(apply)).status, 403);
   assert.equal(calls.length, 0);
   admin = true;
+  const emptyReviews = await fetch(reviewUrl, { headers: { cookie } });
+  assert.equal(emptyReviews.status, 200);
+  assert.deepEqual(await emptyReviews.json(), {
+    invoices: [],
+    invoice: null,
+    items: [],
+    ignored: [],
+  });
+  assert.equal(
+    (await fetch(reviewUrl + "?invoice=bad", { headers: { cookie } })).status,
+    400,
+  );
+  assert.equal((await postReview()).status, 400);
+  assert.equal((await postReview("/visibility")).status, 400);
   const coverage = await fetch(coverageUrl, { headers: { cookie } });
   assert.equal(coverage.status, 200);
   assert.equal(coverage.headers.get("Cache-Control"), "private, no-store");

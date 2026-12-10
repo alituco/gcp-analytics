@@ -442,6 +442,7 @@ const platformRoutes: Record<string, readonly string[]> = {
   GET: [
     "/admin/itrade/access",
     "/admin/itrade/coverage",
+    "/admin/itrade/reviews",
     "/recipe-catalog/mooyah/flags",
     "/recipe-catalog/mooyah/editor/options",
     "/recipe-catalog/mooyah/recipes/:recipeId/editor",
@@ -515,6 +516,8 @@ const platformRoutes: Record<string, readonly string[]> = {
   POST: [
     "/admin/itrade/preview",
     "/admin/itrade/import",
+    "/admin/itrade/reviews",
+    "/admin/itrade/reviews/visibility",
     "/recipe-catalog/mooyah/editor/flag-cost-preview",
     "/recipe-catalog/mooyah/editor/preview",
     "/recipe-catalog/mooyah/editor/portion-groups",

@@ -33,22 +33,6 @@ function renderRecipe(
   return renderToStaticMarkup(
     React.createElement(CatalogRecipeDetail, {
       recipe,
-      storeRoster: [
-        {
-          storeIdNum: 123,
-          storeKey: "123",
-          displayName: "Preview North",
-          included: true,
-          comp: true,
-        },
-        {
-          storeIdNum: 124,
-          storeKey: "124",
-          displayName: "Preview South",
-          included: false,
-          comp: false,
-        },
-      ],
       recipeSummaries: new Map(),
       canEdit,
       onBack() {},
@@ -66,8 +50,9 @@ test("a recipe opens with current pricing and purchasing stores before any month
     scope: "listed_recipe_inputs",
     sourceLoaded: true,
     assumptions: [],
-    stores: ["123:MOOYAH.123", "124:MOOYAH 124"],
-    histories: [null, "123:MOOYAH.123", "124:MOOYAH 124"].map((storeId) => ({
+    stores: ["123"],
+    costLocations: [{ locationId: "123", name: "Preview North (123)" }],
+    histories: [null, "123"].map((storeId) => ({
       storeId,
       months: [],
       summary: {
@@ -86,8 +71,7 @@ test("a recipe opens with current pricing and purchasing stores before any month
     })),
   });
   assert.match(html, /\$2\.50/);
-  assert.match(html, /value="store:123:MOOYAH\.123">Preview North \(123\)/);
-  assert.doesNotMatch(html, /Preview South|124:MOOYAH/);
+  assert.match(html, /value="store:123">Preview North \(123\)/);
   assert.match(html, /aria-controls="recipe-cost-history"/);
   assert.match(html, /Cost over time/);
   assert.doesNotMatch(

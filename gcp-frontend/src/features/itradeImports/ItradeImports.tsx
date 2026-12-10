@@ -4,6 +4,7 @@ import { useState } from "react";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
 import { ImportPreview, type ImportResult } from "./ImportPreview";
+import ItradeReviews from "./ItradeReviews";
 import { WeeklyCoverage } from "./WeeklyCoverage";
 import styles from "./ItradeImports.module.css";
 
@@ -155,6 +156,7 @@ export function ItradeImports() {
           />
         )}
       </div>
+      <ItradeReviews key={coverageVersion} importedSha={result?.invoiceSha} />
     </main>
   );
 }

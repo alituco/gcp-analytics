@@ -71,6 +71,22 @@ export function sharedConversionSource(line: HistoryComponent) {
   };
 }
 
+export const workbookOunceRule = "workbook-ounce-basis/v1";
+
+export function workbookOunceQuantity(line: HistoryComponent) {
+  if (
+    line.sourceUnit !== "oz" ||
+    line.unit !== "oz" ||
+    line.evidence?.acceptedQuantity ||
+    line.calculatedForCosting
+  )
+    return null;
+  const source = sharedConversionSource(line);
+  return source?.unit === "oz" && Number(line.quantity) === source.quantity
+    ? source.quantity
+    : null;
+}
+
 /** A source-specific interpretation changes the unit label, independently of any serving allowance. */
 export function workbookUnitInterpretation(line: HistoryComponent): {
   sourceUnit: RecipeUnit;
@@ -149,6 +165,23 @@ export function applyRecipeUnitConversions(
         )
           continue;
         const member = entry.reviewedMembers?.[key];
+        if (member?.rule === workbookOunceRule) {
+          if (
+            entry.reviewKind === "workbook_unit" &&
+            entry.sourceUnit === "oz" &&
+            entry.quantity === 1 &&
+            (entry.purchaseUnit === "oz" || entry.purchaseUnit === "fl oz") &&
+            workbookOunceQuantity(line) === member.sourceQuantity
+          ) {
+            changed = true;
+            return {
+              ...line,
+              unit: entry.purchaseUnit,
+              workbookUnitConfirmed: true,
+            };
+          }
+          continue;
+        }
         if (entry.reviewKind === "workbook_unit" || member?.rule) {
           if (
             !interpretation ||
