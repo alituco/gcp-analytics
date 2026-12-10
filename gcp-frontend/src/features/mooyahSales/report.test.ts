@@ -43,3 +43,25 @@ test("shared Daily Sales uses Plum cents and the selected stores", () => {
   assert.equal(empty.trend.length, 0);
   assert.equal(empty.top.length, 0);
 });
+
+test("partial history compares the same stores while preserving the current sales total", () => {
+  const priorDate = "2025-12-04";
+  const north = report.days[0];
+  const prior = { ...north, date: priorDate, netCents: 1000 };
+  const south = { ...north, storeId: 67, netCents: 10000 };
+  const expanded = {
+    ...report,
+    days: [north, south],
+    comparison: {
+      start: priorDate,
+      end: priorDate,
+      expected: [prior],
+      days: [prior],
+    },
+  };
+  const sales = dailyWidgets(expanded, undefined, "1D", "1D", "1D").kpis[0];
+  assert.equal(sales.value, 112.95);
+  assert.equal(sales.previousValue, 10);
+  assert.equal(sales.changePercent?.toFixed(1), "29.5");
+  assert.equal(sales.comparisonLabel, "vs LY · 1 matched store");
+});

@@ -12,6 +12,7 @@ export interface KPIMetric {
   budgetPercent?: number;
   format: "currency" | "number" | "percent" | "rating";
   supportingText?: string;
+  comparisonLabel?: string;
   hideComparison?: boolean;
 }
 

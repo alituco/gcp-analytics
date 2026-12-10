@@ -103,20 +103,63 @@ export function dailyWidgets(
   rankRange: string,
 ) {
   const asOf = r.date;
-  const k = span(r, first(asOf, kpiRange), asOf, keys);
+  const start = first(asOf, kpiRange);
+  const k = span(r, start, asOf, keys);
+  const reportingStores = new Set(k.rows.map((row) => row.storeId));
+  const matchedStores = k.prior
+    ? []
+    : r.stores
+        .filter((store) => reportingStores.has(store.id))
+        .flatMap((store) => {
+          const result = span(r, start, asOf, [Number(store.storeKey)]);
+          return result.prior ? [result] : [];
+        });
+  const comparison = k.prior
+    ? {
+        currentSales: k.sales,
+        currentTraffic: k.traffic,
+        priorSales: k.prior.sales,
+        priorTraffic: k.prior.traffic,
+      }
+    : matchedStores.length
+      ? {
+          currentSales: matchedStores.reduce(
+            (sum, store) => sum + store.sales,
+            0,
+          ),
+          currentTraffic: matchedStores.reduce(
+            (sum, store) => sum + store.traffic,
+            0,
+          ),
+          priorSales: matchedStores.reduce(
+            (sum, store) => sum + store.prior!.sales,
+            0,
+          ),
+          priorTraffic: matchedStores.reduce(
+            (sum, store) => sum + store.prior!.traffic,
+            0,
+          ),
+        }
+      : null;
+  const comparisonLabel = matchedStores.length
+    ? `vs LY · ${matchedStores.length} matched ${matchedStores.length === 1 ? "store" : "stores"}`
+    : undefined;
   const kpis: KPIMetric[] = [];
   const add = (
     label: string,
     value: number,
     previous: number | undefined,
     format: KPIMetric["format"],
+    comparableValue = value,
+    labelForComparison?: string,
   ) =>
     kpis.push({
       label,
       value,
       previousValue: previous ?? 0,
       format,
-      changePercent: change(value, previous),
+      changePercent: change(comparableValue, previous),
+      comparisonLabel: labelForComparison,
       hideComparison: previous === undefined,
       supportingText:
         previous === undefined ? "Last year unavailable" : undefined,
@@ -125,15 +168,30 @@ export function dailyWidgets(
     add(
       "Total System Sales",
       k.sales / 100,
-      k.prior ? k.prior.sales / 100 : undefined,
+      comparison ? comparison.priorSales / 100 : undefined,
       "currency",
+      comparison ? comparison.currentSales / 100 : undefined,
+      comparisonLabel,
     );
-    add("Total Checks", k.traffic, k.prior?.traffic, "number");
+    add(
+      "Total Checks",
+      k.traffic,
+      comparison?.priorTraffic,
+      "number",
+      comparison?.currentTraffic,
+      comparisonLabel,
+    );
     add(
       "Average Check",
       k.traffic ? k.sales / 100 / k.traffic : 0,
-      k.prior?.traffic ? k.prior.sales / 100 / k.prior.traffic : undefined,
+      comparison?.priorTraffic
+        ? comparison.priorSales / 100 / comparison.priorTraffic
+        : undefined,
       "currency",
+      comparison?.currentTraffic
+        ? comparison.currentSales / 100 / comparison.currentTraffic
+        : 0,
+      comparisonLabel,
     );
     const compKeys = r.stores
       .filter((s) => s.comp && (!keys || keys.includes(Number(s.storeKey))))
