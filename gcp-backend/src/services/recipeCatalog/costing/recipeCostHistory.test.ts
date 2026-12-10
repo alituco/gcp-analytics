@@ -1131,3 +1131,259 @@ test("a measured volume uses the supplier's verified physical volume for an ambi
   );
   assert.equal(result.histories[0].summary.total, 0.5);
 });
+
+test("a store buys a whole ranch prep only when its house recipe lacks a price", () => {
+  const ranch: HistoryRecipe = {
+    id: "ranch",
+    sourceId: "2045",
+    name: "Ranch",
+    kind: "prep",
+    brandKey: "mooyah",
+    alternativeIngredientId: "purchased-dressing",
+    alternativeIngredientName: "Purchased dressing",
+    batchYieldFlOz: 128,
+    components: [line("milk", "64", "fl oz"), line("mayo", "64", "fl oz")],
+  };
+  const sandwich: HistoryRecipe = {
+    ...root,
+    components: [
+      { ...line("dip", "2", "fl oz"), childId: ranch.id, ingredientId: null },
+      {
+        ...line("spread", "1", "fl oz"),
+        childId: ranch.id,
+        ingredientId: null,
+      },
+      line("bun", "1", "ea"),
+    ],
+  };
+  const rows = [
+    ...["A", "B", "C"].flatMap((store) => [
+      buy("bun", store, "10", "1", "1 x 10 CT"),
+      buy("mayo", store, "32", "1", "1 x 1 GAL"),
+    ]),
+    buy("milk", "A", "32", "1", "1 x 1 GAL"),
+    ...["A", "B"].map((store) => ({
+      ...buy("purchased-dressing", store, "64", "1", "4 x 1 GAL", "2025-02"),
+      product_id: "Sysco 3714912",
+    })),
+  ];
+  function cost(
+    recipe: HistoryRecipe,
+    storeId: string,
+    throughDate = "2025-02-28",
+    prep = ranch,
+  ) {
+    return calculateRecipeCostHistory(recipe.id, [prep, sandwich], rows, true, {
+      summaryOnly: true,
+      storeId,
+      throughDate,
+    }).histories[0].summary;
+  }
+  const house = cost(ranch, "A");
+  assert.equal(house.prepCostSource, "House-made");
+  assert.equal(house.total, 32);
+  const purchased = cost(ranch, "B");
+  assert.equal(purchased.total, 16);
+  assert.equal(purchased.prepCostSource, "Purchased");
+  assert.equal(purchased.requiredInputs, 1);
+  assert.equal(purchased.lines[0].purchasedForRecipeId, ranch.id);
+  assert.deepEqual(
+    purchased.lines.map((line) => line.ingredientId),
+    ["purchased-dressing"],
+  );
+  const nested = cost(sandwich, "B");
+  assert.equal(nested.total, 1.375);
+  assert.deepEqual(
+    nested.componentCosts.map((c) => c.cost),
+    [0.25, 0.125, 1],
+  );
+  assert.equal(cost(sandwich, "A").total, 1.75);
+  assert.equal(cost(sandwich, "C").total, null);
+  assert.equal(cost(ranch, "C").prepCostSource, "Incomplete");
+  assert.equal(cost(ranch, "B", "2025-01-31").total, null);
+  assert.equal(
+    cost(ranch, "B", undefined, { ...ranch, alternativeIngredientId: null })
+      .total,
+    null,
+  );
+});
+
+test("nested alternatives use the child's purchased ingredient before replacing the entire parent batch", () => {
+  const child: HistoryRecipe = {
+    id: "filling",
+    sourceId: "f",
+    name: "Filling",
+    kind: "prep",
+    batchYieldOz: 16,
+    alternativeIngredientId: "prepared-filling",
+    alternativeIngredientName: "Prepared filling",
+    components: [line("unpriced", "1", "lb")],
+  };
+  const parent: HistoryRecipe = {
+    id: "pasta",
+    sourceId: "p",
+    name: "Pasta",
+    kind: "prep",
+    batchYieldOz: 32,
+    alternativeIngredientId: "prepared-pasta",
+    alternativeIngredientName: "Prepared pasta",
+    components: [
+      { ...line("filled", "8", "oz"), ingredientId: null, childId: child.id },
+      line("dough", "1", "lb"),
+    ],
+  };
+  const purchased = [
+    buy("prepared-filling", "A", "6", "1", "1 x 1 LB"),
+    buy("dough", "A", "2", "1", "1 x 1 LB"),
+    ...["A", "B"].map((store) =>
+      buy("prepared-pasta", store, "12", "1", "1 x 2 LB"),
+    ),
+    buy("prepared-pasta", "C", "12", "1", "1 x 1 GAL"),
+  ];
+  const scope = (storeId: string) =>
+    calculateRecipeCostHistory(parent.id, [parent, child], purchased, true, {
+      summaryOnly: true,
+      storeId,
+    }).histories[0].summary;
+  const house = scope("A");
+  assert.equal(house.total, 5);
+  assert.equal(house.prepCostSource, "House-made");
+  assert.deepEqual(
+    house.lines.map((i) => i.ingredientId),
+    ["prepared-filling", "dough"],
+  );
+  const ready = scope("B");
+  assert.equal(ready.total, 12);
+  assert.deepEqual(
+    ready.lines.map((i) => [i.name, i.quantity, i.unit]),
+    [["Prepared pasta", 2, "lb"]],
+  );
+  assert.equal(scope("C").total, null);
+});
+
+test("generic fountain drinks reweight only this store's priced flavors at the cutoff", () => {
+  const mix: HistoryRecipe = {
+    ...root,
+    id: "mix",
+    name: "Fountain drink",
+    kind: "prep",
+    brandKey: "mooyah",
+    sourceId: "2030",
+    components: [line("Sprite", "1", "fl oz"), line("Cola", "3", "fl oz")].map(
+      (c) => ({
+        ...c,
+        evidence: {
+          estimatedServingAllocation: {
+            ruleId: "composite-fountain-2030-refill-restored-v3",
+          },
+        },
+      }),
+    ),
+  };
+  const syrup = [
+    buy("Sprite", "A", "16", "1", "1 x 16 FL OZ"),
+    buy("Cola", "B", "32", "1", "1 x 16 FL OZ"),
+    buy("Cola", "A", "32", "1", "1 x 16 FL OZ", "2025-03"),
+  ];
+  const at = (storeId: string, throughDate: string, recipe = mix) =>
+    calculateRecipeCostHistory(recipe.id, [recipe], syrup, true, {
+      storeId,
+      summaryOnly: true,
+      throughDate,
+    }).histories[0].summary;
+  const one = at("A", "2025-01-31");
+  assert.equal(one.total, 4);
+  assert.deepEqual(one.fountainEstimates?.[0].flavors, [
+    { name: "Sprite", share: 1 },
+    { name: "Cola", share: 0 },
+  ]);
+  assert.equal(one.lines.length, 1);
+  assert.equal(one.lines[0].quantity, 4);
+  assert.equal(at("A", "2025-03-31").total, 7);
+  assert.equal(at("B", "2025-01-31").total, 8);
+  const empty = at("C", "2025-01-31");
+  assert.equal(empty.total, null);
+  assert.equal(empty.knownSubtotal, null);
+  assert.ok(empty.fountainEstimates?.[0].flavors.every((f) => f.share === 0));
+  assert.equal(
+    at("A", "2025-01-31", { ...mix, components: [line("Cola", "4", "fl oz")] })
+      .total,
+    null,
+  );
+});
+
+test("an unmeasured flavor prep is excluded without hiding a combo's missing cup", () => {
+  const marker = { ruleId: "composite-fountain-2030-refill-restored-v3" };
+  const flavorPrep: HistoryRecipe = {
+    ...root,
+    kind: "prep",
+    id: "lemonade",
+    name: "Lemonade",
+    components: [line("concentrate", "1", "unknown unit")],
+  };
+  const mix: HistoryRecipe = {
+    ...root,
+    id: "mix",
+    batchYieldFlOz: 24,
+    kind: "prep",
+    sourceId: "2030",
+    brandKey: "mooyah",
+    components: [
+      {
+        ...line("Sprite", "1", "fl oz"),
+        evidence: { estimatedServingAllocation: marker },
+      },
+      {
+        ...line("Lemonade", "1", "batch"),
+        childId: flavorPrep.id,
+        ingredientId: null,
+        calculatedForCosting: true,
+        evidence: {
+          allocationFraction: "1",
+          estimatedServingAllocation: {
+            ...marker,
+            weightedConcentrateFlOz: "2",
+          },
+        },
+      },
+    ],
+  };
+  const combo: HistoryRecipe = {
+    ...root,
+    brandKey: "mooyah",
+    components: [
+      {
+        ...line("drink", "24", "fl oz"),
+        ingredientId: null,
+        childId: mix.id,
+        portionConfirmed: true,
+        evidence: { allocationFraction: "1" },
+      },
+      line("cup", "1", "ea"),
+    ],
+  };
+  const hist = calculateRecipeCostHistory(
+    combo.id,
+    [combo, mix, flavorPrep],
+    [buy("Sprite", "A", "16", "1", "1 x 16 FL OZ")],
+    true,
+  );
+  assert.ok(
+    hist.stores.includes("A"),
+    JSON.stringify(hist.histories[0].summary.missing),
+  );
+  const store = hist.histories.find((h) => h.storeId === "A")!.summary;
+  assert.equal(store.total, null);
+  assert.equal(store.knownSubtotal, 3);
+  assert.deepEqual(store.fountainEstimates?.[0].flavors, [
+    { name: "Sprite", share: 1 },
+    { name: "Lemonade", share: 0 },
+  ]);
+  assert.equal(store.missing.length, 1);
+  assert.match(store.missing[0], /cup/);
+  assert.ok(
+    hist.histories[0].summary.missing.some((reason) =>
+      reason.includes("concentrate"),
+    ),
+  );
+});

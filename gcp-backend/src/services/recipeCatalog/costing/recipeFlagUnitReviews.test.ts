@@ -282,7 +282,7 @@ test("independent dated measurements apply to exactly the selected workbook line
   assert.equal(cost.total, 3);
 });
 
-test("a reviewed workbook line uses its first measurement before review, only within the same run of the line", () => {
+test("a reviewed workbook line uses its latest measurement throughout its history, only within the same run of the line", () => {
   const menu = row("menu", "menu", "Item", "2");
   const snapshot = (effectiveDate: string, components: HistoryComponent[]) => ({
     effectiveDate,
@@ -311,9 +311,24 @@ test("a reviewed workbook line uses its first measurement before review, only wi
   }
   assert.equal(portion("2026-01-15"), undefined);
   assert.equal(portion("2026-02-15"), undefined);
-  assert.equal(portion("2026-03-15"), 1);
-  assert.equal(portion("2026-04-15"), 1);
+  assert.equal(portion("2026-03-15"), 1.5);
+  assert.equal(portion("2026-04-15"), 1.5);
   assert.equal(portion("2026-05-15"), 1.5);
+  const backdated = { ...first, quantity: 0.25, recordedAt: 3 };
+  const reviews = [
+    { ...second, recordedAt: 2 },
+    backdated,
+    { ...first, recordedAt: 1 },
+  ];
+  assert.equal(portion("2026-01-15", reviews), undefined);
+  assert.equal(portion("2026-03-15", reviews), 0.5);
+  assert.equal(portion("2026-05-15", reviews), 0.5);
+  const earlierReview = {
+    ...first,
+    recordedAt: 4,
+    effectiveDate: "2026-01-10",
+  };
+  assert.equal(portion("2026-04-15", [earlierReview, ...reviews]), 0.5);
   assert.equal(
     portion("2026-03-15", [{ ...first, reviewedMembers: null }]),
     undefined,
@@ -373,5 +388,83 @@ test("brewed sweet and unsweet tea accept finished volume even when all workbook
         f.componentId === parent.components[0].id,
     );
     assert.deepEqual(flag?.allowedUnits, ["fl oz"]);
+  }
+});
+
+test("a store with a usable weight price cannot mask another store's workbook ounce question", () => {
+  const recipes = ["A", "B"].map((id) => row(id, "prep", "Mix " + id, "8"));
+  const weight = {
+    ...purchase,
+    store_id: "B",
+    product_id: "bag",
+    pack: "1 x 32 OZ",
+  };
+  const purchases = [purchase, weight];
+  const getFlags = (graph: CostRecipeRow[], invoices = purchases) =>
+    collectRecipeFlags("mooyah", date, recipes, graph, choices, invoices, [], {
+      start: "2026-11-01",
+      end: date,
+    });
+  const initial = costGraphAt("mooyah", recipes, date);
+  assert.equal(
+    getFlags(initial, [purchase, { ...weight, store_id: "A" }]).length,
+    0,
+  );
+  const [flag] = getFlags(initial);
+  assert.equal(flag.id, "workbook_oz:concentrate");
+  assert.equal(flag.portionGroup?.members.length, 2);
+  for (const unit of ["oz", "fl oz"] as const) {
+    const entry: RecipeUnitConversion = {
+      ingredientId: "concentrate",
+      sourceUnit: "oz",
+      purchaseUnit: unit,
+      quantity: 1,
+      effectiveDate: date,
+      reviewKind: "workbook_unit",
+      reviewedMembers: Object.fromEntries(
+        flag.portionGroup!.members.map((m) => [
+          m.flagId,
+          { sourceQuantity: m.sourceQuantity, rule: m.unitRule },
+        ]),
+      ),
+    };
+    const reviewed = costGraphAt("mooyah", recipes, date, [entry]);
+    const [followup] = getFlags(reviewed);
+    assert.equal(followup.productId, unit === "oz" ? "carton" : "bag");
+    assert.equal(followup.purchaseUnit, "fl_oz");
+    const measurement = {
+      ingredientId: "concentrate",
+      productId: followup.productId!,
+      purchaseUnit: "fl_oz" as const,
+      weightOz: 2,
+      effectiveDate: date,
+    };
+    const cost = (storeId: string) =>
+      calculateRecipeCostHistory("A", reviewed, purchases, true, {
+        throughDate: date,
+        storeId,
+        summaryOnly: true,
+        measurements: [measurement],
+      }).histories[0].summary.total;
+    assert.equal(cost("A"), unit === "oz" ? 4 : 8);
+    assert.equal(cost("B"), unit === "oz" ? 8 : 16);
+    assert.deepEqual(
+      collectRecipeFlags(
+        "mooyah",
+        date,
+        recipes,
+        reviewed,
+        choices,
+        purchases,
+        [measurement],
+        { start: "2026-11-01", end: date },
+      ),
+      [],
+    );
+    assert.equal(
+      costGraphAt("mooyah", [row("A", "prep", "Mix A", "9")], date, [entry])[0]
+        .components[0].workbookUnitConfirmed,
+      undefined,
+    );
   }
 });

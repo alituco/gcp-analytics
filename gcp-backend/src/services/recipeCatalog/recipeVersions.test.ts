@@ -1,18 +1,29 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { Pool } from "pg";
 
 import {
+  listPurchaseReviews,
+  getInvoiceReviews,
+  setInvoiceWarningIgnored,
+  approvePurchaseFormat,
+} from "../../repositories/itradeReviews.repo";
+import { ingestPurchaseUpload } from "./imports/ingestPurchaseUpload";
+import { reviewedPurchaseCtes } from "../../repositories/recipeCatalogReviewedPurchases";
+import { getCatalogPurchaseHistory } from "../../repositories/recipeCatalogPurchaseHistory.repo";
+import { listCatalogRecipeIndex } from "../../repositories/recipeCatalog.repo";
+import {
   loadRecipePriceContext,
   previewCatalogRecipeCost,
 } from "../../repositories/recipeCatalogCostHistory.repo";
 import {
   listRecipeFlags,
+  listFlagAnswers,
   saveRecipeServingGroup,
   saveRecipePortionGroup,
 } from "../../repositories/recipeFlags.repo";
@@ -322,6 +333,18 @@ test(
       await db.query(
         "CREATE TABLE public.brands (brand_key text PRIMARY KEY); INSERT INTO public.brands VALUES ('mooyah'); CREATE TABLE public.users (id integer PRIMARY KEY,email text); INSERT INTO users VALUES (1,'ops@example.test')",
       );
+      // The roster migration reads Plum's existing sales audit and store directory.
+      await db.query(`
+        CREATE TABLE public.stores (brand_key text,store_key text,display_name text);
+        CREATE TABLE public.plum_ingestion_runs (
+          id bigint PRIMARY KEY,brand_key text,finished_at timestamptz,rows_attempted integer,
+          upserted_rows jsonb,failed_rows jsonb);
+        INSERT INTO public.stores VALUES ('mooyah','0101','Fixture West'),('mooyah','102','Fixture East');
+        INSERT INTO public.plum_ingestion_runs VALUES
+          (1,'mooyah',now(),2,'[{"storeKey":"101","businessDate":"2026-01-01","source":"plum_pos"}]',
+            '[{"storeKey":"102","reason":"2026-01-01:missing_row"}]'),
+          (2,'mooyah',now(),2,'[{"storeKey":"101","businessDate":"2026-01-02","source":"plum_pos"}]','[]');
+      `);
       for (const migration of [
         "0057_recipe_catalog.sql",
         "0059_recipe_catalog_products.sql",
@@ -337,6 +360,12 @@ test(
         "0078_prep_batch_measurements.sql",
         "0079_prep_batch_review_members.sql",
         "0080_recipe_conversion_review_members.sql",
+        "0082_recipe_purchase_uploads.sql",
+        "0088_recipe_alternative_ingredient.sql",
+        "0089_recipe_workbook_ounce_review.sql",
+        "0090_itrade_format_reviews.sql",
+        "0091_plum_recipe_store_roster.sql",
+        "0092_itrade_ignored_invoice_warnings.sql",
       ]) {
         await db.query(
           readFileSync(
@@ -345,6 +374,30 @@ test(
           ),
         );
       }
+      const roster = await db.query(
+        "SELECT run_id::int,stores FROM public.plum_discovered_store_rosters WHERE brand_key='mooyah'",
+      );
+      assert.deepEqual(roster.rows, [
+        {
+          run_id: 1,
+          stores: [
+            { storeKey: "101", storeName: "Fixture West" },
+            { storeKey: "102", storeName: "Fixture East" },
+          ],
+        },
+      ]);
+      // A completed audit refreshes the roster; an incomplete later run preserves it.
+      await db.query(`INSERT INTO public.plum_ingestion_runs
+        SELECT 3, brand_key,now(),rows_attempted,upserted_rows,failed_rows FROM public.plum_ingestion_runs WHERE id=1;
+        UPDATE public.plum_ingestion_runs SET id=4 WHERE id=2;`);
+      assert.equal(
+        (
+          await db.query(
+            "SELECT run_id::int FROM public.plum_discovered_store_rosters WHERE brand_key='mooyah'",
+          )
+        ).rows[0].run_id,
+        3,
+      );
       const imp = randomUUID(),
         ingredient = randomUUID(),
         prep = randomUUID(),
@@ -399,6 +452,17 @@ test(
         );
       }
       const date = "2026-11-24";
+      const nextEdit = async (recipeId: string, asOf: string) => {
+        const { recipes } = await listCatalogRecipeIndex(
+          "mooyah",
+          undefined,
+          true,
+          asOf,
+        );
+        const recipe = recipes.find((entry) => entry.recipeId === recipeId);
+        assert.ok(recipe);
+        return recipe.nextEffectiveDate;
+      };
       await t.test(
         "new and changed UNSWEET TEA yields use fl oz, including copies",
         async () => {
@@ -562,7 +626,7 @@ test(
           await db.query(
             `INSERT INTO recipe_catalog.purchase_observations
           (id,brand_key,import_id,source_row,purchase_date,product_id,dc,sku,store_id,pack,pack_key,order_uom,spend,cases,status,raw_data)
-          VALUES($1,'mooyah',$2,1,'2026-01-01',$3,'DC','001','1','2 x 2.5 GAL','pack','CS',64,1,'eligible','{}')`,
+          VALUES($1,'mooyah',$2,1,'2026-01-01',$3,'DC','001','101','2 x 2.5 GAL','pack','CS',64,1,'eligible','{}')`,
             [randomUUID(), purchases, product],
           );
           await measurementTests.test(
@@ -1224,7 +1288,8 @@ test(
               ["2", "fl oz"],
             ],
           );
-          // Model a whole-batch interpretation recorded by the previous review form.
+          // An older unscoped whole-batch interpretation cannot displace the
+          // measured volumes for those workbook entries in earlier reports.
           const before = "2026-11-23";
           await db.query(
             `INSERT INTO recipe_catalog.prep_batch_measurements
@@ -1232,11 +1297,11 @@ test(
               VALUES ('mooyah',$1,$2,$3,1,'batch',1)`,
             [batchPrep, before, first.expectedRevision],
           );
-          assert.equal(
-            (await listRecipeFlags("mooyah", before)).filter(
-              (f) => f.subRecipeId === batchPrep,
-            ).length,
-            0,
+          assert.deepEqual(
+            (await listRecipeFlags("mooyah", before))
+              .filter((f) => f.subRecipeId === batchPrep)
+              .map((f) => [f.kind, f.allowedUnits]),
+            [["prep_yield", ["fl oz"]]],
           );
           assert.deepEqual(
             (await getRecipeEditor(sauceItem, date))!.definition.lines.map(
@@ -1530,6 +1595,7 @@ test(
           );
           // A measured yield also applies when the same recipe is picked before the measurement.
           assert.equal((await effectiveBottle(date)).batchVolumeFlOz, 14);
+          assert.equal(await nextEdit(bottle, date), undefined);
           await saveRecipeVersion({
             ...bottleUpdate,
             expectedRevision: measured.revision,
@@ -1547,6 +1613,7 @@ test(
             16,
           );
           assert.equal((await effectiveBottle("2026-12-10")).batchWeightOz, 18);
+          assert.equal(await nextEdit(bottle, date), "2026-12-10");
         },
       );
       await t.test(
@@ -1863,6 +1930,158 @@ test(
             assert.equal(after?.definition.lines[0].unit, "oz");
             assert.ok(after?.definition.lines[0].portionConfirmationRevision);
           }
+          const recipeId = selected[0];
+          assert.equal(await nextEdit(recipeId, "2026-11-23"), undefined);
+          const confirmed = (await getRecipeEditor(recipeId, date))!;
+          await saveRecipeVersion({
+            recipeId,
+            actorId: 1,
+            effectiveDate: "2026-12-15",
+            expectedRevision: confirmed.revision,
+            acknowledgedImpactIds: [],
+            definition: {
+              ...confirmed.definition,
+              name: "Renamed onion menu item",
+            },
+          });
+          assert.equal(await nextEdit(recipeId, "2026-11-23"), "2026-12-15");
+        },
+      );
+      await t.test(
+        "saving the workbook ounce choice once opens the remaining supplier question",
+        async () => {
+          const item = randomUUID(),
+            recipe = randomUUID();
+          await db.query(
+            "INSERT INTO recipe_catalog.ingredients(id,brand_key,name,source_import_id,source_data) VALUES ($1,'mooyah','Mixed-unit syrup',$2,'{}')",
+            [item, imp],
+          );
+          await db.query(
+            "INSERT INTO recipe_catalog.recipes(id,brand_key,name,kind,source_import_id,source_data) VALUES ($1,'mooyah','Syrup portion','prep',$2,'{}')",
+            [recipe, imp],
+          );
+          await db.query(
+            "INSERT INTO recipe_catalog.recipe_components(id,brand_key,recipe_id,position,source_ordinal,ingredient_id,quantity,quantity_raw,unit_raw,source_import_id,source_data) VALUES ($1,'mooyah',$2,1,1,$3,8,'8','oz',$4,'{}')",
+            [randomUUID(), recipe, item, imp],
+          );
+          await db.query(
+            `INSERT INTO recipe_catalog.source_mappings(id,brand_key,entity_kind,source_system,external_id,recipe_id,ingredient_id,last_import_id,source_data)
+            VALUES ($1,'mooyah','recipe','mooyah_workbook','review-syrup-portion',$2,NULL,$3,'{}'),
+                   ($4,'mooyah','ingredient','mooyah_workbook','review-syrup',NULL,$5,$3,'{}')`,
+            [randomUUID(), recipe, imp, randomUUID(), item],
+          );
+          for (const [store, pack, row] of [
+            ["scope-a", "1 x 32 FL OZ", 401],
+            ["scope-b", "1 x 32 OZ", 402],
+          ] as const) {
+            const product = randomUUID();
+            await db.query(
+              "INSERT INTO recipe_catalog.products(id,brand_key,supplier,sku,name,pack,source_data) VALUES ($1,'mooyah','supplier',$2,'Syrup',$3,'{}')",
+              [product, store, pack],
+            );
+            await db.query(
+              "INSERT INTO recipe_catalog.ingredient_products(brand_key,ingredient_id,product_id,mapping_status,source_data) VALUES ('mooyah',$1,$2,'accepted','{}')",
+              [item, product],
+            );
+            await db.query(
+              `INSERT INTO recipe_catalog.purchase_observations(id,brand_key,import_id,source_row,purchase_date,product_id,dc,sku,store_id,pack,pack_key,order_uom,spend,cases,status,raw_data)
+            SELECT $1,'mooyah',id,$2,'2026-01-01',$3,'DC',$4,$4,$5,$5,'CS',32,1,'eligible','{}' FROM recipe_catalog.purchase_imports WHERE brand_key='mooyah' AND status='active' LIMIT 1`,
+              [randomUUID(), row, product, store, pack],
+            );
+          }
+          const id = `workbook_oz:${item}`;
+          const flag = (await listRecipeFlags("mooyah", date)).find(
+            (f) => f.id === id,
+          )!;
+          const save = (unit: "oz" | "fl oz") =>
+            saveRecipePortionGroup(id, date, flag.expectedRevision, 1, 1, unit);
+          await save("oz");
+          await save("oz");
+          await assert.rejects(save("fl oz"), /affected recipes/);
+          const next = (await listRecipeFlags("mooyah", date)).filter(
+            (f) => f.ingredientId === item,
+          );
+          assert.deepEqual(
+            next.map((f) => [f.kind, f.purchaseUnit]),
+            [["product_measurement", "fl_oz"]],
+          );
+          assert.ok(
+            (await listFlagAnswers("mooyah", date)).some(
+              (answer) => answer.questionId === id,
+            ),
+          );
+        },
+      );
+      await t.test(
+        "an approved each price replaces its source only for costing and requires the same evidence",
+        async () => {
+          const client = await db.connect();
+          try {
+            await client.query("BEGIN");
+            const {
+              rows: [product],
+            } = await client.query(
+              "SELECT id FROM recipe_catalog.products WHERE brand_key='mooyah' LIMIT 1",
+            );
+            const id = randomUUID();
+            const {
+              rows: [source],
+            } = await client.query(
+              `INSERT INTO recipe_catalog.purchase_observations
+            (id,brand_key,import_id,source_row,purchase_date,product_id,dc,sku,store_id,pack,pack_key,order_uom,spend,cases,status,raw_data)
+            SELECT $1,'mooyah',id,45798,'2026-01-01',$2,'DC','review','A','1 x .5 GAL','1x0.5 GAL','EA',16,0.22,'unsupported_billing_unit','{"DC Product UOM":"EA"}'
+            FROM recipe_catalog.purchase_imports WHERE brand_key='mooyah' LIMIT 1 RETURNING md5(raw_data::text) AS hash`,
+              [id, product.id],
+            );
+            const review = {
+              id,
+              source_status: "unsupported_billing_unit",
+              source_hash: source.hash,
+              pack: "9 x .5 GAL",
+              pack_key: "9x0.5 GAL",
+              units: 2,
+              units_per_case: 9,
+            };
+            await client.query(
+              "UPDATE recipe_catalog.products SET source_data=jsonb_set(source_data,'{reviewedCasePurchases}',$1::jsonb) WHERE id=$2",
+              [JSON.stringify([review]), product.id],
+            );
+            const read = async () =>
+              (
+                await client.query(
+                  `WITH ${reviewedPurchaseCtes} SELECT order_uom,pack,status,round(spend/cases,2)::float8 AS price FROM cost_observations WHERE brand_key=$1 AND id=$2`,
+                  ["mooyah", id],
+                )
+              ).rows;
+            assert.deepEqual(await read(), [
+              {
+                order_uom: "CS",
+                pack: "9 x .5 GAL",
+                status: "eligible",
+                price: 72,
+              },
+            ]);
+            assert.equal(
+              (
+                await client.query(
+                  "SELECT order_uom FROM recipe_catalog.purchase_observations WHERE id=$1",
+                  [id],
+                )
+              ).rows[0].order_uom,
+              "EA",
+            );
+            await client.query(
+              "UPDATE recipe_catalog.purchase_observations SET raw_data=jsonb_set(raw_data,'{corrected}','true'::jsonb) WHERE id=$1",
+              [id],
+            );
+            assert.deepEqual(
+              (await read()).map((row) => row.status),
+              ["unsupported_billing_unit"],
+            );
+          } finally {
+            await client.query("ROLLBACK");
+            client.release();
+          }
         },
       );
       await t.test(
@@ -2136,6 +2355,229 @@ test(
       } finally {
         writer.release();
       }
+      await t.test(
+        "reviewing an imported SKU prices repeat purchases and holds different packs and inconsistent charges",
+        async () => {
+          const sku = "001-reviews";
+          const headers = [
+            "CONCEPT",
+            "Transaction Day",
+            "DC Name",
+            "DC Product Desc",
+            "Store",
+            "DCPN",
+            "DC Product Pck Qty",
+            "DC Product Pck Sz",
+            "DC Product UOM",
+            "Total Purchases",
+            "Total Cases",
+            "Avg Price Per Case",
+            "DC Product UPC",
+            "UPC",
+            "DC Account Number",
+            "DC Product MFC",
+          ];
+          const upload = async (
+            day: string,
+            packCount: number,
+            qty: number,
+            spend: number,
+            price: number,
+            stores: string[],
+            apply: boolean,
+          ) => {
+            const filePath = path.join(dir, "review.csv");
+            const lines = stores.map((store) =>
+              [
+                "MOOYAH",
+                day,
+                "Test Distributor",
+                "Test dressing",
+                store,
+                sku,
+                packCount,
+                "1 GAL",
+                "EA",
+                spend,
+                qty,
+                price,
+                "01234",
+                "01234",
+                "001",
+                "Test manufacturer",
+              ].join(","),
+            );
+            writeFileSync(
+              filePath,
+              [headers.join(","), ...lines].join("\n") + "\n",
+            );
+            return ingestPurchaseUpload(db, {
+              filePath,
+              fileName: "review.csv",
+              apply,
+              actorId: "1",
+            });
+          };
+          const pending = async () =>
+            (await listPurchaseReviews()).filter((r) => r.sku === sku);
+          const cost = async () =>
+            (
+              await db.query(
+                `WITH ${reviewedPurchaseCtes} SELECT store_id, purchase_date::text AS date, pack, round(spend/cases,2)::float8 AS price,status FROM cost_observations WHERE brand_key=$1 AND sku=$2 ORDER BY purchase_date,store_id`,
+                ["mooyah", sku],
+              )
+            ).rows;
+          const invoice = await upload(
+            "2030-01-01",
+            4,
+            2,
+            24,
+            12,
+            ["101", "102"],
+            true,
+          );
+          assert.equal(invoice.newRows, 2);
+          const [first] = await pending();
+          assert.equal(
+            (await getInvoiceReviews(invoice.sha256)).items[0]?.id,
+            first.id,
+          );
+          await setInvoiceWarningIgnored(invoice.sha256, first.id, true, 1);
+          const afterIgnore = await getInvoiceReviews(invoice.sha256);
+          assert.equal(afterIgnore.items.length, 0);
+          assert.equal(afterIgnore.ignored[0]?.id, first.id);
+          await setInvoiceWarningIgnored(invoice.sha256, first.id, false, 1);
+          assert.equal(
+            (await getInvoiceReviews(invoice.sha256)).items[0]?.id,
+            first.id,
+          );
+          assert.deepEqual(
+            [first.count, first.stores, first.ingredientIds.length],
+            [2, 2, 0],
+          );
+          const answer = {
+            invoice: invoice.sha256,
+            id: first.id,
+            supplier: first.supplier,
+            sku,
+            ingredientId: ingredient,
+            unitsPerCase: 4,
+            size: 1,
+            unit: "GAL",
+            basis: "items" as const,
+          };
+          await assert.rejects(
+            approvePurchaseFormat({ ...answer, ingredientId: undefined }, 1),
+          );
+          await approvePurchaseFormat(answer, 1);
+          await approvePurchaseFormat(answer, 1);
+          assert.equal((await pending()).length, 0);
+          assert.deepEqual(
+            (await cost()).map((r) => r.price),
+            [48, 48],
+          );
+          assert.equal(
+            (await upload("2030-01-02", 4, 1, 14, 14, ["101"], false))
+              .eligibleCount,
+            1,
+          );
+          assert.equal(
+            (await upload("2030-01-02", 4, 1, 14, 14, ["101"], true))
+              .eligibleCount,
+            1,
+          );
+          assert.equal(
+            (await upload("2030-01-02", 4, 1, 14, 14, ["101"], true)).status,
+            "already_imported",
+          );
+          assert.equal((await cost()).at(-1).price, 56);
+          assert.equal((await pending()).length, 0);
+          const changedInvoice = await upload(
+            "2030-01-03",
+            8,
+            1,
+            15,
+            15,
+            ["102"],
+            true,
+          );
+          assert.equal(changedInvoice.eligibleCount, 0);
+          const [changed] = await pending();
+          assert.notEqual(changed.id, first.id);
+          assert.deepEqual(changed.ingredientIds, [ingredient]);
+          await assert.rejects(
+            approvePurchaseFormat(
+              { ...answer, id: changed.id, unitsPerCase: 8 },
+              1,
+            ),
+          );
+          await approvePurchaseFormat(
+            {
+              ...answer,
+              invoice: changedInvoice.sha256,
+              id: changed.id,
+              unitsPerCase: 8,
+              ingredientId: undefined,
+            },
+            1,
+          );
+          assert.equal((await cost()).at(-1).price, 120);
+          const productId = changed.productId!;
+          const history = await getCatalogPurchaseHistory("mooyah", productId);
+          const changedSeries = history.priceHistory.find(
+            (s) => s.pack === "8 x 1 GAL",
+          );
+          assert.equal(Number(changedSeries?.points[0]?.price), 120);
+          assert.equal(changedSeries?.changedReviewedPack, true);
+          await db.query(
+            "UPDATE recipe_catalog.ingredient_products SET source_data=jsonb_set(source_data,'{links}',$1::jsonb) WHERE ingredient_id=$2 AND product_id=$3",
+            [
+              JSON.stringify([
+                { costingPack: "1 x 3 LB", conversionReason: "Old case yield" },
+              ]),
+              ingredient,
+              productId,
+            ],
+          );
+          const ctx = await loadRecipePriceContext(
+            "mooyah",
+            undefined,
+            undefined,
+            { childIds: [], ingredientIds: [ingredient] },
+          );
+          assert.ok(ctx);
+          const recipePurchases = ctx.purchases.filter(
+            (row) => row.product_id === productId,
+          );
+          assert.equal(
+            recipePurchases.find((row) => row.pack === "4 x 1 GAL")
+              ?.costing_pack,
+            "1 x 3 LB",
+          );
+          const changedPurchase = recipePurchases.find(
+            (row) => row.pack === "8 x 1 GAL",
+          );
+          assert.ok(changedPurchase);
+          assert.equal(changedPurchase.costing_pack, null);
+          assert.equal(
+            Number(changedPurchase.spend) / Number(changedPurchase.cases),
+            120,
+          );
+          assert.equal(
+            (await upload("2030-01-04", 8, 2, 20, 15, ["102"], true))
+              .eligibleCount,
+            0,
+          );
+          assert.equal((await cost()).at(-1).status, "price_not_reconciled");
+          assert.equal((await pending())[0].basis, "items");
+          assert.equal(
+            (await upload("2030-01-05", 8, -1, -15, 15, ["102"], true))
+              .eligibleCount,
+            0,
+          );
+          assert.equal((await pending())[0].count, 1);
+        },
+      );
       // Saved definitions still resolve even when a workbook import supersedes the source.
       await db.query(
         "UPDATE recipe_catalog.imports SET status='superseded' WHERE id=$1",

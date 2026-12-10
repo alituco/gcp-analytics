@@ -350,9 +350,13 @@ export default function RecipeCatalogViewer({
             ? openRecipe(recipeId)
             : backToList()
         }
-        onSaved={(id, date) => {
+        onSaved={(id, date, yieldOnly) => {
           setReload((value) => value + 1);
-          setSavedMessage("Recipe saved · Effective " + dateLabel(date));
+          setSavedMessage(
+            yieldOnly
+              ? "Batch yield updated for every date that uses the same batch recipe."
+              : "Recipe saved · Effective " + dateLabel(date),
+          );
           navigate(
             date > businessDate()
               ? {}
@@ -476,16 +480,14 @@ export default function RecipeCatalogViewer({
             </label>
             <select
               aria-label="Prices from"
-              value={locationId ?? ""}
+              value={
+                priced?.value
+                  ? (priced.value.selectedLocationId ?? "")
+                  : (locationId ?? "")
+              }
               onChange={(e) => changePriceFilter("costStore", e.target.value)}
             >
               <option value="">Prices: all stores</option>
-              {locationId &&
-                !list?.costLocations?.some(
-                  (store) => store.locationId === locationId,
-                ) && (
-                  <option value={locationId}>Prices: Store {locationId}</option>
-                )}
               {list?.costLocations?.map((store) => (
                 <option key={store.locationId} value={store.locationId}>
                   Prices: {store.name}

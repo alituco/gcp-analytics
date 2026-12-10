@@ -27,6 +27,25 @@ function sameEditorLine(a: RecipeLine, b: RecipeLine) {
   );
 }
 
+export function isBatchYieldOnlyChange(
+  before: RecipeDefinition | null | undefined,
+  after: RecipeDefinition,
+) {
+  return (
+    before?.kind === "prep" &&
+    after.kind === "prep" &&
+    (before.batchYieldOz !== after.batchYieldOz ||
+      (before.batchYieldFlOz ?? null) !== (after.batchYieldFlOz ?? null)) &&
+    (before.alternativeIngredientId ?? null) ===
+      (after.alternativeIngredientId ?? null) &&
+    before.name === after.name &&
+    before.lines.length === after.lines.length &&
+    before.lines.every((line, index) =>
+      sameEditorLine(line, after.lines[index]),
+    )
+  );
+}
+
 // Preserve independent draft edits when a measurement updates the published recipe.
 export function mergeReviewedLines(
   before: RecipeDefinition,
@@ -36,6 +55,8 @@ export function mergeReviewedLines(
   if (
     before.name !== after.name ||
     before.kind !== after.kind ||
+    (before.alternativeIngredientId ?? null) !==
+      (after.alternativeIngredientId ?? null) ||
     before.batchYieldOz !== after.batchYieldOz ||
     (before.batchYieldFlOz ?? null) !== (after.batchYieldFlOz ?? null) ||
     before.lines.length !== after.lines.length
@@ -135,6 +156,17 @@ export function describeChange(
     after = change.definition;
   if (!before) return ["Created recipe"];
   const changes: string[] = [];
+  if (
+    (before.alternativeIngredientId ?? null) !==
+    (after.alternativeIngredientId ?? null)
+  )
+    changes.push(
+      after.alternativeIngredientId
+        ? "Purchased alternative: " +
+            (names.get(after.alternativeIngredientId) ??
+              "Unavailable ingredient")
+        : "Removed purchased alternative",
+    );
   if (before.name !== after.name)
     changes.push(before.name + " → " + after.name);
   if ((before.batchYieldFlOz ?? null) !== (after.batchYieldFlOz ?? null))

@@ -67,7 +67,8 @@ export type HistoryComponent = {
   portionConfirmed?: boolean;
   portionRecordedHere?: boolean;
   sharedSourceIneligible?: boolean;
-  /** First change to this workbook line after the pricing date. */
+  /** Date range of this uninterrupted workbook entry. */
+  workbookEntryStartsOn?: string;
   workbookEntryEndsOn?: string;
   workbookUnitConfirmed?: boolean;
   // Computed on the effective graph only when a complete costing rule matches.
@@ -87,6 +88,8 @@ export type HistoryRecipe = {
   name: string;
   kind: string;
   batchYieldOz?: number | null;
+  alternativeIngredientId?: string | null;
+  alternativeIngredientName?: string | null;
   batchYieldFlOz?: number | null;
   workbookVolumeYield?: PrepVolumeYield | null;
   workbookWeightYield?: { oz: number; assumption: string } | null;
@@ -212,7 +215,7 @@ function supplierCostPack(
     : physical;
 }
 
-type MeasurementOption = Pick<
+export type MeasurementOption = Pick<
   IngredientMeasurement,
   "ingredientId" | "productId" | "purchaseUnit"
 > & {
@@ -586,6 +589,7 @@ export function calculateRecipeCostHistory(
   options: {
     summaryOnly?: boolean;
     skipMonths?: boolean;
+    storeIds?: string[];
     storeId?: string | null;
     year?: CatalogPriceYear;
     sourceStart?: string | null;
@@ -625,6 +629,7 @@ export function calculateRecipeCostHistory(
     unit: string;
     quantity: number;
     rawPack?: boolean;
+    confirmedVolume?: boolean;
     sharedRateKey?: string;
     source: PortionReview;
   }[] = [];
@@ -633,9 +638,12 @@ export function calculateRecipeCostHistory(
     string,
     Map<string, { source: Physical; target: Physical }>
   >();
-  const blockers = new Set<string>();
-  const componentBlockers = new Map<string, Set<string>>();
-  const componentReviews = new Map<string, PortionReview[]>();
+  const issues: {
+    message: string;
+    componentId: string | null;
+    review?: PortionReview;
+    fountainFlavor?: boolean;
+  }[] = [];
   function addReview(reviews: PortionReview[], review: PortionReview) {
     if (
       !reviews.some(
@@ -653,17 +661,7 @@ export function calculateRecipeCostHistory(
     componentId: string | null,
     review?: PortionReview,
   ) {
-    blockers.add(message);
-    if (componentId) {
-      const existing = componentBlockers.get(componentId) ?? new Set<string>();
-      existing.add(message);
-      componentBlockers.set(componentId, existing);
-      if (review) {
-        const reviews = componentReviews.get(componentId) ?? [];
-        addReview(reviews, review);
-        componentReviews.set(componentId, reviews);
-      }
-    }
+    issues.push({ message, componentId, review });
   }
   const assumptions = new Set<string>();
   const componentAssumptions = new Map<string, Set<string>>();
@@ -681,6 +679,25 @@ export function calculateRecipeCostHistory(
     notes.add(note);
     componentAssumptions.set(componentId, notes);
   }
+  const alternativeBatches: {
+    start: number;
+    end: number;
+    input: (typeof inputs)[number];
+  }[] = [];
+  type FountainFlavor = {
+    componentId: string;
+    name: string;
+    weight: number;
+    issueStart: number;
+    blocked: boolean;
+    start: number;
+  };
+  const fountainMixes: {
+    recipeId: string;
+    name: string;
+    flavors: FountainFlavor[];
+    end: number;
+  }[] = [];
   function expand(
     id: string,
     factor: number,
@@ -701,13 +718,39 @@ export function calculateRecipeCostHistory(
       block(`${recipe.name}: no ingredient definition`, rootComponentId);
       return;
     }
+    const firstInput = inputs.length;
+    const initialBlocks = issues.length;
     const path = new Set([...visiting, id]);
     if (recipe.evidence?.baseMixOnly)
       assumptions.add(
         `${recipe.name}: base mix only; flavour additions are separate`,
       );
+    // The workbook policy identifies generic fountain mixes, including Tractor
+    // preps whose workbook batch amounts are weighted concentrate volumes.
+    const fountain =
+      reviewedCosts &&
+      recipe.kind === "prep" &&
+      recipe.components.every((line) =>
+        line.evidence?.estimatedServingAllocation?.ruleId?.startsWith(
+          `composite-fountain-${recipe.sourceId}-`,
+        ),
+      );
+    const flavors: FountainFlavor[] = [];
     for (const line of recipe.components) {
       const componentId = rootComponentId ?? line.id;
+      if (fountain) {
+        const allocation = line.evidence?.estimatedServingAllocation;
+        flavors.push({
+          componentId,
+          name: line.name,
+          start: inputs.length,
+          issueStart: issues.length,
+          blocked: false,
+          weight: Number(
+            line.childId ? allocation?.weightedConcentrateFlOz : line.quantity,
+          ),
+        });
+      }
       const source = { recipeId: id, componentId: line.id };
       if (!line.purchasePortion && validFraction(line.quantity) === 0) continue;
       if (line.purchasePortion) {
@@ -788,6 +831,8 @@ export function calculateRecipeCostHistory(
           name: line.name,
           unit: amount.unit,
           quantity: amount.quantity * factor,
+          confirmedVolume:
+            line.workbookUnitConfirmed && amount.unit === "fl oz",
         });
         if (line.workbookUnitConfirmed)
           componentConfirmation(
@@ -871,9 +916,57 @@ export function calculateRecipeCostHistory(
         expand(line.childId, factor * allocation.fraction, path, componentId);
       } else block(`${line.name}: ingredient link missing`, componentId);
     }
+    if (
+      flavors.length &&
+      flavors.every(
+        (flavor) => Number.isFinite(flavor.weight) && flavor.weight > 0,
+      )
+    ) {
+      for (const [index, flavor] of flavors.entries()) {
+        flavor.blocked =
+          flavor.issueStart < (flavors[index + 1]?.issueStart ?? issues.length);
+      }
+      for (const issue of issues.slice(initialBlocks))
+        issue.fountainFlavor = true;
+      fountainMixes.push({
+        recipeId: id,
+        name: recipe.name,
+        flavors,
+        end: inputs.length,
+      });
+    }
+    const volume = recipe.batchYieldFlOz ?? recipe.workbookVolumeYield?.flOz;
+    const weight = recipe.batchYieldOz ?? recipe.workbookWeightYield?.oz;
+    const useWeight =
+      recipe.batchYieldOz != null || (!volume && weight != null);
+    const output = useWeight ? (weight ?? 0) / 16 : volume;
+    if (
+      recipe.kind === "prep" &&
+      recipe.alternativeIngredientId &&
+      output &&
+      output > 0 &&
+      issues.length === initialBlocks &&
+      inputs.length > firstInput
+    ) {
+      const componentId = rootComponentId ?? recipe.id;
+      alternativeBatches.push({
+        start: firstInput,
+        end: inputs.length,
+        input: {
+          ingredientId: recipe.alternativeIngredientId,
+          componentId,
+          name: recipe.alternativeIngredientName ?? "Purchased ingredient",
+          unit: useWeight ? "lb" : "fl oz",
+          quantity: output * factor,
+          source: { recipeId: id, componentId },
+        },
+      });
+    }
   }
   expand(rootId, 1, new Set());
   const relevant = new Set(inputs.map((i) => i.ingredientId));
+  for (const batch of alternativeBatches)
+    relevant.add(batch.input.ingredientId);
   const rawIngredients = new Set(
     inputs.filter((i) => i.rawPack).map((i) => i.ingredientId),
   );
@@ -882,9 +975,18 @@ export function calculateRecipeCostHistory(
       .filter((i) => i.unit === "lb" && !i.rawPack)
       .map((i) => i.ingredientId),
   );
+  for (const batch of alternativeBatches)
+    if (batch.input.unit === "lb") weighted.add(batch.input.ingredientId);
+  const confirmedVolumes = new Set(
+    inputs.filter((i) => i.confirmedVolume).map((i) => i.ingredientId),
+  );
   const measuredProducts = new Map<string, IngredientMeasurement[]>();
   for (const measurement of options.measurements ?? []) {
-    if (!weighted.has(measurement.ingredientId)) continue;
+    if (
+      !weighted.has(measurement.ingredientId) &&
+      !confirmedVolumes.has(measurement.ingredientId)
+    )
+      continue;
     const key = `${measurement.ingredientId}:${measurement.productId}:${measurement.purchaseUnit}`;
     const versions = measuredProducts.get(key) ?? [];
     versions.push(measurement);
@@ -915,10 +1017,24 @@ export function calculateRecipeCostHistory(
       (sourceStart === null || p.date >= sourceStart) &&
       (sourceEnd === null || p.date <= sourceEnd),
   );
-  const stores = [...new Set(rows.map((p) => p.store_id))].sort(
-    storeIdOrder.compare,
-  );
+  const stores =
+    options.storeIds ??
+    [...new Set(rows.map((p) => p.store_id))].sort(storeIdOrder.compare);
   function scope(storeId: string | null) {
+    const blockers = new Set<string>();
+    const componentBlockers = new Set<string>();
+    const componentReviews = new Map<string, PortionReview[]>();
+    for (const issue of issues) {
+      if (storeId !== null && issue.fountainFlavor) continue;
+      blockers.add(issue.message);
+      if (!issue.componentId) continue;
+      componentBlockers.add(issue.componentId);
+      if (issue.review) {
+        const reviews = componentReviews.get(issue.componentId) ?? [];
+        addReview(reviews, issue.review);
+        componentReviews.set(issue.componentId, reviews);
+      }
+    }
     const scopeRows = rows.filter(
       (row) => storeId === null || row.store_id === storeId,
     );
@@ -1052,7 +1168,12 @@ export function calculateRecipeCostHistory(
               ? `Measured drained yield for ${row.product_name ?? row.product_id} (effective ${drainedMeasurement.effectiveDate})`
               : undefined,
           );
-          if (!weighted.has(row.ingredient_id)) continue;
+          const weightToVolume =
+            pack.unit === "lb" &&
+            confirmedVolumes.has(row.ingredient_id) &&
+            physicalPurchasePack(row)?.unit === "lb" &&
+            !row.drained_pack_gallons;
+          if (!weightToVolume && !weighted.has(row.ingredient_id)) continue;
           // A count conversion on individually weighed pieces preserves the case's
           // explicit weight. Other overrides can correct ambiguous raw OZ labels.
           const raw =
@@ -1069,7 +1190,9 @@ export function calculateRecipeCostHistory(
             );
             continue;
           }
-          const purchaseUnit = measurementUnit(pack.unit);
+          const purchaseUnit = weightToVolume
+            ? "fl_oz"
+            : measurementUnit(pack.unit);
           if (
             !row.product_id ||
             !purchaseUnit ||
@@ -1082,10 +1205,11 @@ export function calculateRecipeCostHistory(
             ?.find((m) => asOf !== null && m.effectiveDate <= asOf);
           const weightOz = measurement?.weightOz ?? null;
           const productName = row.product_name ?? row.product_id;
+          const targetKey =
+            row.ingredient_id + (weightToVolume ? ":fl oz" : ":lb");
           if (options.includeMeasurementOptions) {
             const byProduct =
-              candidates.get(row.ingredient_id) ??
-              new Map<string, MeasurementOption>();
+              candidates.get(targetKey) ?? new Map<string, MeasurementOption>();
             byProduct.set(key, {
               ingredientId: row.ingredient_id,
               productId: row.product_id,
@@ -1093,7 +1217,7 @@ export function calculateRecipeCostHistory(
               purchaseUnit,
               weightOz,
             });
-            candidates.set(row.ingredient_id, byProduct);
+            candidates.set(targetKey, byProduct);
           }
           if (
             measurement &&
@@ -1103,10 +1227,12 @@ export function calculateRecipeCostHistory(
             const basis = purchaseUnit === "fl_oz" ? "1 US fl oz" : "1 each";
             addPurchaseRate(
               measuredRates,
-              row.ingredient_id,
+              targetKey,
               row,
               spend,
-              (quantity * measurement.weightOz) / 16,
+              weightToVolume
+                ? (quantity * 16) / measurement.weightOz
+                : (quantity * measurement.weightOz) / 16,
               `Measured ${productName}: ${basis} weighs ${measurement.weightOz} oz (effective ${measurement.effectiveDate})`,
             );
           }
@@ -1117,16 +1243,113 @@ export function calculateRecipeCostHistory(
       const periodStores = new Set<string>();
       const periodDates = new Set<string>();
       const periodAssumptions = new Set(assumptions);
-      const lines = inputs.map((input) => {
+      function inputRate(input: (typeof inputs)[number]) {
         const native = rates.get(`${input.ingredientId}:${input.unit}`);
-        const rate = input.sharedRateKey
+        return input.sharedRateKey
           ? sharedRates.get(input.sharedRateKey)
           : input.rawPack
             ? rawRates.get(`${input.ingredientId}:${input.unit}`)
             : (native ??
-              (input.unit === "lb"
-                ? measuredRates.get(input.ingredientId)
+              (input.unit === "lb" || input.confirmedVolume
+                ? measuredRates.get(`${input.ingredientId}:${input.unit}`)
                 : undefined));
+      }
+      let chosenInputs = inputs;
+      let rootPurchased: (typeof inputs)[number] | undefined;
+      const purchasedInputs = new Set<(typeof inputs)[number]>();
+      if (storeId !== null && alternativeBatches.length) {
+        // Children are recorded before their parent. Keep original offsets so
+        // a parent sees any priced child substitution in its house-made cost.
+        const parts = inputs.map((input, index) => ({ input, index }));
+        for (const batch of alternativeBatches) {
+          const start = parts.findIndex((part) => part.index >= batch.start);
+          const next = parts.findIndex((part) => part.index >= batch.end);
+          const count = (next < 0 ? parts.length : next) - start;
+          if (
+            start < 0 ||
+            count <= 0 ||
+            parts
+              .slice(start, start + count)
+              .every((part) => inputRate(part.input))
+          )
+            continue;
+          if (!inputRate(batch.input)) continue;
+          parts.splice(start, count, {
+            index: batch.start,
+            input: batch.input,
+          });
+          purchasedInputs.add(batch.input);
+          if (batch.input.source.recipeId === rootId)
+            rootPurchased = batch.input;
+        }
+        chosenInputs = parts.map((part) => part.input);
+      }
+      const fountainEstimates: {
+        name: string;
+        flavors: { name: string; share: number }[];
+      }[] = [];
+      const rootFlavorScale = new Map<string, number>();
+      const unpricedFountainComponents = new Set<string>();
+      let unpricedMixes = 0;
+      if (storeId !== null && fountainMixes.length) {
+        const chosen = new Set(chosenInputs);
+        const scale = new Map<(typeof inputs)[number], number>();
+        for (const mix of fountainMixes) {
+          const flavors = mix.flavors.map((flavor, index) => {
+            const parts = inputs.slice(
+              flavor.start,
+              mix.flavors[index + 1]?.start ?? mix.end,
+            );
+            return {
+              ...flavor,
+              parts,
+              usable:
+                !flavor.blocked &&
+                parts.length > 0 &&
+                parts.every((part) => inputRate(part)),
+            };
+          });
+          // A purchased prep replacement already has an independent cost.
+          if (flavors.some((f) => f.parts.some((p) => !chosen.has(p))))
+            continue;
+          const total = flavors.reduce((sum, f) => sum + f.weight, 0);
+          const available = flavors.reduce(
+            (sum, f) => sum + (f.usable ? f.weight : 0),
+            0,
+          );
+          fountainEstimates.push({
+            name: mix.name,
+            flavors: flavors.map((f) => ({
+              name: f.name,
+              share: f.usable ? f.weight / available : 0,
+            })),
+          });
+          if (!available) {
+            missing.add(`${mix.name}: No flavors with a usable store price`);
+            unpricedMixes++;
+          }
+          for (const f of flavors) {
+            const factor = f.usable ? total / available : 0;
+            for (const p of f.parts) scale.set(p, factor);
+            if (!available) unpricedFountainComponents.add(f.componentId);
+            else if (mix.recipeId === rootId)
+              rootFlavorScale.set(f.componentId, factor);
+          }
+          if (available > 0 && available < total)
+            periodAssumptions.add(
+              "Fountain drink estimate uses the relative workbook amounts of flavors with a store price.",
+            );
+        }
+        chosenInputs = chosenInputs.flatMap((input) => {
+          const factor = scale.get(input) ?? 1;
+          if (factor === 0) return [];
+          return factor === 1
+            ? [input]
+            : [{ ...input, quantity: input.quantity * factor }];
+        });
+      }
+      const lines = chosenInputs.map((input) => {
+        const rate = inputRate(input);
         const cost = rate
           ? (input.quantity * rate.spend) / rate.quantity
           : null;
@@ -1171,6 +1394,9 @@ export function calculateRecipeCostHistory(
           name: input.name,
           quantity: input.quantity,
           unit: input.unit,
+          ...(purchasedInputs.has(input) && {
+            purchasedForRecipeId: input.source.recipeId,
+          }),
           unitPrice: rate ? rate.spend / rate.quantity : null,
           cost,
           assumptions: lineAssumptions,
@@ -1189,7 +1415,20 @@ export function calculateRecipeCostHistory(
           ),
         };
       });
-      const componentCosts = root.components.map((component) => {
+      const components = rootPurchased
+        ? [
+            {
+              id: rootPurchased.componentId,
+              ingredientId: rootPurchased.ingredientId,
+              childId: null,
+              name: rootPurchased.name,
+              quantity: String(rootPurchased.quantity),
+              unit: rootPurchased.unit,
+              portionConfirmed: true,
+            } as HistoryComponent,
+          ]
+        : root.components;
+      const componentCosts = components.map((component) => {
         const componentLines = lines.filter(
           (line) => line.componentId === component.id,
         );
@@ -1199,10 +1438,10 @@ export function calculateRecipeCostHistory(
                 componentLines
                   .filter(
                     (line) =>
-                      line.unit === "lb" &&
-                      !rates.has(`${line.ingredientId}:lb`),
+                      (line.unit === "lb" || line.unit === "fl oz") &&
+                      !rates.has(`${line.ingredientId}:${line.unit}`),
                   )
-                  .map((line) => line.ingredientId),
+                  .map((line) => `${line.ingredientId}:${line.unit}`),
               ),
             ]
               .flatMap((id) => [...(candidates.get(id)?.values() ?? [])])
@@ -1217,7 +1456,9 @@ export function calculateRecipeCostHistory(
           !component.purchasePortion && validFraction(component.quantity) === 0;
         const complete =
           !componentBlockers.has(component.id) &&
+          !unpricedFountainComponents.has(component.id) &&
           (zeroQuantity ||
+            rootFlavorScale.get(component.id) === 0 ||
             (componentLines.length > 0 &&
               componentLines.every((line) => line.cost !== null)));
         const pricedLines = componentLines.filter((line) => line.cost !== null);
@@ -1242,6 +1483,9 @@ export function calculateRecipeCostHistory(
           !portionReview.flagId?.startsWith("prep_yield:");
         return {
           componentId: component.id,
+          ...(rootFlavorScale.has(component.id) && {
+            fountainScale: rootFlavorScale.get(component.id)!,
+          }),
           ...(measurementOptions && { measurementOptions }),
           recipeQuantity: unmeasuredPortion
             ? null
@@ -1269,16 +1513,18 @@ export function calculateRecipeCostHistory(
                 : null)),
           missingReason: complete
             ? null
-            : componentReviews.has(component.id)
-              ? portionReview?.flagId?.startsWith("prep_yield:")
-                ? "Batch yield needed"
-                : "Portion measurement needed"
-              : workbookIssues.has(component.id)
-                ? "Workbook links to the wrong prep"
-                : componentBlockers.has(component.id)
-                  ? "Portion conversion needed"
-                  : (componentLines.find((line) => line.missingReason)
-                      ?.missingReason ?? "Recipe inputs missing"),
+            : unpricedFountainComponents.has(component.id)
+              ? "No priced fountain flavors"
+              : componentReviews.has(component.id)
+                ? portionReview?.flagId?.startsWith("prep_yield:")
+                  ? "Batch yield needed"
+                  : "Portion measurement needed"
+                : workbookIssues.has(component.id)
+                  ? "Workbook links to the wrong prep"
+                  : componentBlockers.has(component.id)
+                    ? "Portion conversion needed"
+                    : (componentLines.find((line) => line.missingReason)
+                        ?.missingReason ?? "Recipe inputs missing"),
           ...(portionReview && { portionReview }),
           ...(portionReviews.length > 1 && { portionReviews }),
           complete,
@@ -1301,7 +1547,7 @@ export function calculateRecipeCostHistory(
           ],
         };
       });
-      const complete = missing.size === 0 && inputs.length > 0;
+      const complete = missing.size === 0 && chosenInputs.length > 0;
       const dates = [...periodDates].sort();
       return {
         month,
@@ -1310,7 +1556,16 @@ export function calculateRecipeCostHistory(
         knownSubtotal: priced ? subtotal : null,
         complete,
         pricedInputs: priced,
-        requiredInputs: inputs.length + blockers.size,
+        requiredInputs: chosenInputs.length + blockers.size + unpricedMixes,
+        ...(fountainEstimates.length > 0 && { fountainEstimates }),
+        ...(storeId &&
+          root.alternativeIngredientId && {
+            prepCostSource: rootPurchased
+              ? ("Purchased" as const)
+              : complete
+                ? ("House-made" as const)
+                : ("Incomplete" as const),
+          }),
         storeCount: periodStores.size,
         missing: [...missing],
         lines,

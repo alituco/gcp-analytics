@@ -1,6 +1,7 @@
 import {
   currentRecipeSummary,
-  loadRecipePriceContext,
+  type loadRecipePriceContext,
+  loadViewerContext,
 } from "./recipeCatalogCostHistory.repo";
 import { listRecipeFlags } from "./recipeFlags.repo";
 import { RecipeVersionError } from "../services/recipeCatalog/recipeVersions";
@@ -45,7 +46,15 @@ function proposedVersion(
     (v) => v.baseline || v.effectiveDate <= effectiveDate,
   );
   const version: CostVersion = prior
-    ? { ...prior, baseline: false, effectiveDate }
+    ? {
+        ...prior,
+        baseline: false,
+        effectiveDate,
+        components: prior.components.map((line) => ({
+          ...line,
+          portionRecordedHere: false,
+        })),
+      }
     : {
         effectiveDate,
         baseline: false,
@@ -59,6 +68,7 @@ function proposedVersion(
           unit: c.sourceUnit ?? c.unit,
         })),
       };
+  version.sequence = Infinity;
   if (flag.kind === "prep_yield") {
     if (version.kind !== "prep" || unit === "ea") stale();
     version.batchYieldOz =
@@ -74,7 +84,6 @@ function proposedVersion(
       line.ingredientId !== flag.ingredientId
     )
       stale();
-    version.components = version.components.slice();
     if (flag.purchasePortion) {
       if (flag.purchasePortion.unit !== unit) stale();
       version.components[index] = {
@@ -95,10 +104,16 @@ function proposedVersion(
         evidence: {},
         purchasePortion: null,
         portionConfirmed: true,
+        portionRecordedHere: true,
       };
     }
   }
-  return { ...row, versions: [version, ...(row.versions ?? [])] };
+  const versions = [version, ...(row.versions ?? [])].sort(
+    (a, b) =>
+      Number(a.baseline) - Number(b.baseline) ||
+      b.effectiveDate.localeCompare(a.effectiveDate),
+  );
+  return { ...row, versions };
 }
 
 /** Apply the proposed change only to this in-memory cost graph, with the same dated review scope as the writer. */
@@ -150,12 +165,24 @@ export function contextAfterFlagAnswer(
           ]),
         );
         prepBatchMeasurements = [
-          { prepId, quantity, unit, effectiveDate, reviewedMembers },
+          {
+            prepId,
+            quantity,
+            unit,
+            effectiveDate,
+            reviewedMembers,
+            recordedAt: Infinity,
+          },
           ...prepBatchMeasurements,
         ];
       } else {
         const ingredientId = flag.id.split(":")[1];
-        if (unit === "lb" || unit !== flag.id.split(":")[3]) stale();
+        const ounce = flag.id.startsWith("workbook_oz:");
+        if (
+          unit === "lb" ||
+          (ounce ? quantity !== 1 : unit !== flag.id.split(":")[3])
+        )
+          stale();
         const reviewedMembers = Object.fromEntries(
           direct.map((m) => [
             m.flagId,
@@ -172,7 +199,8 @@ export function contextAfterFlagAnswer(
             purchaseUnit: unit,
             quantity,
             effectiveDate,
-            reviewKind: "measurement",
+            reviewKind: ounce ? "workbook_unit" : "measurement",
+            recordedAt: Infinity,
             reviewedMembers,
           },
           ...conversions,
@@ -242,7 +270,7 @@ export async function previewFlagCosts(input: FlagCostInput) {
   const roots = [
     ...new Set([...input.recipeIds, ...selected.map((f) => f.recipeId)]),
   ];
-  const context = await loadRecipePriceContext(
+  const { context, roster } = await loadViewerContext(
     "mooyah",
     undefined,
     undefined,
@@ -256,7 +284,9 @@ export async function previewFlagCosts(input: FlagCostInput) {
     input,
     perWorkbookUnit,
   );
-  const location = input.locationId ?? null;
+  const location = roster
+    ? roster.resolve(input.locationId)
+    : (input.locationId ?? null);
   function summarize(ctx: Context, id: string) {
     const value = currentRecipeSummary(ctx, id, location).histories.find(
       (h) => h.storeId === location,

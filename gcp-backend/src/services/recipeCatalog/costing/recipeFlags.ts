@@ -6,6 +6,8 @@ import {
 } from "../prepBatchMeasurements";
 import {
   sharedConversionSource,
+  workbookOunceQuantity,
+  workbookOunceRule,
   workbookUnitInterpretation,
   type RecipeUnit,
 } from "../recipeUnitConversions";
@@ -21,6 +23,7 @@ import {
   type HistoryComponent,
   type HistoryRecipe,
   type MonthlyPurchase,
+  type MeasurementOption,
 } from "./recipeCostHistory";
 import type { IngredientMeasurement } from "../ingredientMeasurements";
 import {
@@ -656,30 +659,48 @@ export function collectRecipeFlags(
     const sourceRecipe = importedGraph.get(workbook?.id ?? "");
     // When suppliers use different units, retain the product-specific weight
     // review for ingredients whose prices actually require a conversion.
-    const weightedIngredients = new Set(
+    const mixedIngredients = new Set(
       recipe.components.flatMap((line) =>
         line.ingredientId &&
         !buying.has(line.ingredientId) &&
-        physicalQuantity(line.quantity, line.unit)?.unit === "lb"
+        (physicalQuantity(line.quantity, line.unit)?.unit === "lb" ||
+          (line.workbookUnitConfirmed && line.unit === "fl oz"))
           ? [line.ingredientId]
           : [],
       ),
     );
-    const directPurchases = [...weightedIngredients].flatMap(
+    const directPurchases = [...mixedIngredients].flatMap(
       (id) => purchasesByIngredient.get(id) ?? [],
     );
-    const priced =
-      directPurchases.length && source
-        ? calculateRecipeCostHistory(recipe.id, graph, directPurchases, true, {
-            throughDate: date,
-            sourceStart: source.start,
-            sourceEnd: source.end,
-            summaryOnly: true,
-            measurements,
-            includeMeasurementOptions: true,
-          }).histories[0].summary.componentCosts
-        : [];
-    const costs = new Map(priced.map((c) => [c.componentId, c]));
+    const byStore = new Map<string, MonthlyPurchase[]>();
+    for (const row of directPurchases) {
+      const rows = byStore.get(row.store_id) ?? [];
+      rows.push(row);
+      byStore.set(row.store_id, rows);
+    }
+    const unresolved = new Map<string, MeasurementOption[]>();
+    if (source)
+      for (const [storeId, rows] of byStore) {
+        const costs = calculateRecipeCostHistory(recipe.id, graph, rows, true, {
+          throughDate: date,
+          sourceStart: source.start,
+          sourceEnd: source.end,
+          storeId,
+          summaryOnly: true,
+          measurements,
+          includeMeasurementOptions: true,
+        }).histories[0].summary.componentCosts;
+        for (const cost of costs) {
+          if (
+            cost.missingReason !== "Portion conversion needed" ||
+            !cost.measurementOptions?.length
+          )
+            continue;
+          const options = unresolved.get(cost.componentId) ?? [];
+          options.push(...cost.measurementOptions);
+          unresolved.set(cost.componentId, options);
+        }
+      }
     for (const [index, line] of recipe.components.entries()) {
       // Calculated fountain content is a generated graph edge, not an editable workbook row.
       if (line.evidence?.runtimeDrinkContentLink) continue;
@@ -1186,15 +1207,39 @@ export function collectRecipeFlags(
         }
         continue;
       }
-      const price = costs.get(line.id);
+      const options = unresolved.get(line.id);
+      if (purchase || fixed || !options?.length) continue;
+      const ounceQuantity = workbookOunceQuantity(line);
       if (
-        purchase ||
-        fixed ||
-        !price ||
-        price.missingReason !== "Portion conversion needed"
-      )
+        !line.workbookUnitConfirmed &&
+        ounceQuantity &&
+        line.ingredientId &&
+        sourceLine &&
+        sameWorkbookAmount(line, sourceLine) &&
+        options.some((p) => p.purchaseUnit === "fl_oz") &&
+        !drainedByIngredient.has(line.ingredientId) &&
+        (purchasesByIngredient.get(line.ingredientId) ?? []).some(
+          (p) => physicalPurchasePack(p)?.unit === "lb",
+        )
+      ) {
+        const id = `workbook_oz:${line.ingredientId}`;
+        const group = groups.get(id) ?? { sourceUnit: "oz", members: [] };
+        group.members.push({
+          flag: {
+            ...base,
+            id: `portion:${recipe.id}:${line.id}`,
+            kind: "portion",
+            status: "missing",
+            allowedUnits: ["oz", "fl oz"],
+            question: `When the workbook says “oz” for ${line.name}, do you weigh it or measure its volume?`,
+          },
+          quantity: ounceQuantity,
+          unitRule: workbookOunceRule,
+        });
+        groups.set(id, group);
         continue;
-      for (const product of price.measurementOptions ?? []) {
+      }
+      for (const product of options) {
         if (
           product.ingredientId !== line.ingredientId ||
           product.weightOz !== null ||
@@ -1237,7 +1282,8 @@ export function collectRecipeFlags(
   }
   for (const [id, group] of groups) {
     const batch = group.sourceUnit === "Batch";
-    const workbookUnit = id.startsWith("workbook_unit:");
+    const workbookUnit =
+      id.startsWith("workbook_unit:") || id.startsWith("workbook_oz:");
     if (!batch && !workbookUnit) {
       const parents = group.members.flatMap(
         ({ flag }) => parentsByInput.get(flag.id) ?? [],

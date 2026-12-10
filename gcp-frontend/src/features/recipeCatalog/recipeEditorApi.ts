@@ -20,6 +20,7 @@ export type RecipeDefinition = {
   name: string;
   kind: CatalogRecipeType;
   batchYieldOz: number | null;
+  alternativeIngredientId?: string | null;
   batchYieldFlOz?: number | null;
   lines: RecipeLine[];
 };

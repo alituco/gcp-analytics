@@ -14,6 +14,7 @@ export type RecipeUnitConversion = {
   /** Purchase units in one source unit. */
   quantity: number;
   effectiveDate: string;
+  recordedAt?: number;
   reviewKind?: "measurement" | "workbook_unit";
   /** Older measurements applied ingredient-wide. New reviews identify each workbook line. */
   reviewedMembers?: Record<
@@ -31,7 +32,7 @@ export async function listRecipeUnitConversions(
   const result = await db.query<RecipeUnitConversion>(
     `SELECT ingredient_id AS "ingredientId", source_unit AS "sourceUnit",
        purchase_unit AS "purchaseUnit", quantity::float8 AS quantity, effective_date::text AS "effectiveDate",
-       review_kind AS "reviewKind", reviewed_members AS "reviewedMembers"
+       review_kind AS "reviewKind", reviewed_members AS "reviewedMembers", EXTRACT(EPOCH FROM recorded_at)::float8 AS "recordedAt"
      FROM recipe_catalog.recipe_unit_conversions WHERE brand_key=$1${ingredientIds ? " AND ingredient_id=ANY($2::uuid[])" : ""}
      ORDER BY effective_date DESC, recorded_at DESC, review_revision DESC`,
     ingredientIds ? [brand, ingredientIds] : [brand],
@@ -68,6 +69,22 @@ export function sharedConversionSource(line: HistoryComponent) {
     unit: units[source.unit],
     quantity: source.quantity * (source.unit === "lb" ? 16 : 1),
   };
+}
+
+export const workbookOunceRule = "workbook-ounce-basis/v1";
+
+export function workbookOunceQuantity(line: HistoryComponent) {
+  if (
+    line.sourceUnit !== "oz" ||
+    line.unit !== "oz" ||
+    line.evidence?.acceptedQuantity ||
+    line.calculatedForCosting
+  )
+    return null;
+  const source = sharedConversionSource(line);
+  return source?.unit === "oz" && Number(line.quantity) === source.quantity
+    ? source.quantity
+    : null;
 }
 
 /** A source-specific interpretation changes the unit label, independently of any serving allowance. */
@@ -140,11 +157,31 @@ export function applyRecipeUnitConversions(
       const interpretation = workbookUnitInterpretation(line);
       for (const entry of entries) {
         if (
-          line.workbookEntryEndsOn &&
-          entry.effectiveDate >= line.workbookEntryEndsOn
+          (line.workbookEntryEndsOn &&
+            entry.effectiveDate >= line.workbookEntryEndsOn) ||
+          (entry.reviewedMembers &&
+            line.workbookEntryStartsOn &&
+            entry.effectiveDate < line.workbookEntryStartsOn)
         )
           continue;
         const member = entry.reviewedMembers?.[key];
+        if (member?.rule === workbookOunceRule) {
+          if (
+            entry.reviewKind === "workbook_unit" &&
+            entry.sourceUnit === "oz" &&
+            entry.quantity === 1 &&
+            (entry.purchaseUnit === "oz" || entry.purchaseUnit === "fl oz") &&
+            workbookOunceQuantity(line) === member.sourceQuantity
+          ) {
+            changed = true;
+            return {
+              ...line,
+              unit: entry.purchaseUnit,
+              workbookUnitConfirmed: true,
+            };
+          }
+          continue;
+        }
         if (entry.reviewKind === "workbook_unit" || member?.rule) {
           if (
             !interpretation ||
