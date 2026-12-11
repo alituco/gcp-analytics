@@ -416,7 +416,7 @@ export function prepFraction(
   }
   // Keep an explicitly measured serving pending until there is a compatible
   // batch yield. An inherited pan/serving estimate cannot price a new measurement.
-  if (line.portionConfirmed) return null;
+  if (line.portionConfirmed && child.kind !== "menu") return null;
   // Source allocations depend on the original batch. A changed prep needs
   // a measured yield for a weight portion, or an explicit fraction of a batch.
   if (child.definitionEdited && child.kind === "prep") {
@@ -460,10 +460,7 @@ export function prepFraction(
   }
   const q = validFraction(line.quantity);
   if (q === null) return null;
-  if (
-    child.kind === "menu" &&
-    ["ea", "ct"].includes((line.unit ?? "").toLowerCase())
-  )
+  if (child.kind === "menu" && physicalQuantity(q, line.unit)?.unit === "each")
     return { fraction: q, assumption: null };
   const rules = [
     ...(Array.isArray(parent.evidence?.portionInferences)

@@ -106,6 +106,8 @@ for (const [grain, title] of [
   }) => {
     const requests: URL[] = [];
     const errors: string[] = [];
+    if (grain === "hourly")
+      await page.clock.setFixedTime(new Date("2026-12-10T18:00:00Z"));
     page.on("pageerror", (err) => errors.push(err.message));
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
@@ -133,6 +135,14 @@ for (const [grain, title] of [
                 managementOrganizations: [],
               },
             },
+          },
+        });
+      if (url.pathname === "/api/dunn/hourly-sales")
+        return route.fulfill({
+          json: {
+            range: { start: businessDate, end: businessDate, days: 0 },
+            current: { hourly: [] },
+            last_year: { hourly: [] },
           },
         });
       if (url.pathname === "/api/dunn/weekly-stores")
@@ -215,7 +225,12 @@ for (const [grain, title] of [
                 })),
               },
       };
-      return route.fulfill({ json: report });
+      return route.fulfill({
+        json:
+          grain === "hourly"
+            ? { ...report, fiscal: { PTD: "2026-12-07" } }
+            : report,
+      });
     });
     await page.goto(`/app/analytics/${grain}-sales?brand=mooyah`);
     await expect(
@@ -238,17 +253,70 @@ for (const [grain, title] of [
         page.getByText("Total Weekly Sales", { exact: true }),
       ).toBeVisible();
     if (grain === "hourly") {
+      const brand = page.getByLabel("Brand", { exact: true });
+      const store = page.getByLabel("Store", { exact: true });
+      await expect(brand).toHaveValue("mooyah");
+      await expect(
+        brand.getByRole("option", { name: "Dunn Brothers" }),
+      ).toBeAttached();
+      await expect(brand.locator("option")).toHaveCount(2);
+      await expect(store.locator("option")).toHaveText([
+        "All Stores",
+        "Preview North (#901)",
+        "Preview South (#902)",
+      ]);
+      const period = page.getByLabel("Period", { exact: true });
+      const through = page.getByLabel("Through", { exact: true });
+      await expect(period).toHaveValue("PTD");
+      await expect(through).toHaveValue("yesterday");
       await expect(
         page.getByRole("heading", { name: "Sales by hour", exact: true }),
       ).toBeVisible();
-      await page
-        .getByLabel("Store", { exact: true })
-        .selectOption("mooyah|902");
+      await store.selectOption("902");
       await expect
         .poll(() =>
           requests.some((url) => url.searchParams.get("storeId") === "34"),
         )
         .toBe(true);
+      await through.selectOption("custom");
+      const asOf = page.getByLabel("As of date", { exact: true });
+      await expect(asOf).toHaveValue(businessDate);
+      await asOf.fill("2026-12-08");
+      await expect(asOf).toHaveValue("2026-12-08");
+      await period.selectOption("DAY");
+      const salesDate = page.getByLabel("Sales date", { exact: true });
+      await expect(salesDate).toHaveValue("2026-12-08");
+      await salesDate.fill("2026-12-06");
+      await expect(salesDate).toHaveValue("2026-12-06");
+      await expect
+        .poll(() =>
+          requests.some(
+            (url) =>
+              url.pathname === "/api/mooyah/sales/hourly" &&
+              url.searchParams.get("date") === "2026-12-06" &&
+              url.searchParams.get("storeId") === "34" &&
+              url.searchParams.get("lookback") === "1",
+          ),
+        )
+        .toBe(true);
+      await brand.selectOption("dunn_brothers");
+      await expect(brand).toHaveValue("dunn_brothers");
+      await expect(store).toHaveValue("ALL");
+      await expect(store.locator("option")).toHaveText(["All Stores"]);
+      await expect
+        .poll(() =>
+          requests.some(
+            (url) =>
+              url.pathname === "/api/dunn/hourly-sales" &&
+              url.searchParams.get("store") === "ALL",
+          ),
+        )
+        .toBe(true);
+      await brand.selectOption("mooyah");
+      await expect(
+        store.getByRole("option", { name: /Preview North/ }),
+      ).toBeAttached();
+      await expect(store).toHaveValue("ALL");
     }
     expect(errors).toEqual([]);
   });

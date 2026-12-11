@@ -116,20 +116,42 @@ export function dateLabel(value: string): string {
   );
 }
 
+export const batchYieldUnits = ["oz", "lb", "fl oz"] as const;
+export type BatchYieldInputUnit = (typeof batchYieldUnits)[number];
+
+export function batchYieldValues(
+  quantity: number | null,
+  unit: BatchYieldInputUnit,
+) {
+  return {
+    batchYieldOz:
+      quantity == null || unit === "fl oz"
+        ? null
+        : quantity * (unit === "lb" ? 16 : 1),
+    batchYieldFlOz: unit === "fl oz" ? quantity : null,
+  };
+}
+
 export function batchYieldField(
   prep: EditorOptions["preps"][number] | undefined,
-  selectedUnit: string,
+  selectedUnit: BatchYieldInputUnit | null,
   definition: Pick<RecipeDefinition, "batchYieldOz" | "batchYieldFlOz">,
 ) {
-  const fixedUnit = prep?.yieldUnit ?? prep?.portionUnit;
-  const unit = fixedUnit ?? selectedUnit;
+  const savedUnit =
+    definition.batchYieldFlOz != null
+      ? "fl oz"
+      : definition.batchYieldOz != null
+        ? "oz"
+        : null;
+  const unit =
+    selectedUnit ?? savedUnit ?? prep?.yieldUnit ?? prep?.portionUnit ?? "oz";
   const quantity =
     unit === "fl oz"
       ? definition.batchYieldFlOz
       : definition.batchYieldOz == null
         ? null
         : definition.batchYieldOz / (unit === "lb" ? 16 : 1);
-  return { unit, fixedUnit, quantity };
+  return { unit, quantity };
 }
 
 export function formatQuantity(line: RecipeLine) {
@@ -144,7 +166,7 @@ export function lineName(line: RecipeLine, names: ReadonlyMap<string, string>) {
   return (
     names.get(line.ingredientId ?? line.subRecipeId ?? "") ??
     line.targetName ??
-    (line.ingredientId ? "Ingredient" : "Prep")
+    (line.ingredientId ? "Ingredient" : "Recipe")
   );
 }
 
@@ -316,12 +338,13 @@ export function editablePortionUnit(
 
 export type ComponentChoice =
   | (EditorOptions["ingredients"][number] & { type: "ingredient" })
-  | (EditorOptions["preps"][number] & { type: "prep" });
+  | (EditorOptions["preps"][number] & { type: "prep" })
+  | (EditorOptions["menuItems"][number] & { type: "menu" });
 
 export function lineForChoice(option: ComponentChoice): RecipeLine {
   return {
     ingredientId: option.type === "ingredient" ? option.id : null,
-    subRecipeId: option.type === "prep" ? option.id : null,
+    subRecipeId: option.type === "ingredient" ? null : option.id,
     quantity: option.portionUnit === "ea" ? 1 : null,
     unit: option.portionUnit ?? "oz",
     sourceComponentId: null,

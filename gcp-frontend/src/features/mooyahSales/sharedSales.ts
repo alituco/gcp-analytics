@@ -23,7 +23,7 @@ type Facts = SalesReport & {
   dayparts?: {
     storeId: number;
     date: string;
-    part: number;
+    part: number | null;
     netCents: number;
     checks: number;
   }[];
@@ -174,7 +174,11 @@ export function mooyahDayparts(
   const paired = current.every((row) =>
     covered.has(index(row.storeId, shift(row.date, -364))),
   );
-  const net = current.reduce((sum, row) => sum + row.netCents, 0);
+  // Unassigned hours still establish hourly coverage for the store-day.
+  const net = current.reduce(
+    (sum, row) => sum + (row.part === null ? 0 : row.netCents),
+    0,
+  );
   const sum = (input: typeof rows, part: number) =>
     input
       .filter((row) => row.part === part)

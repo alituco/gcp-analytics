@@ -26,6 +26,9 @@ import {
 import {
   batchYieldField,
   batchYieldHistoryNote,
+  batchYieldUnits,
+  batchYieldValues,
+  type BatchYieldInputUnit,
   businessDate,
   dateLabel,
   describeChange,
@@ -157,6 +160,12 @@ function EditorLineReview({
   );
 }
 
+const componentGroups = {
+  prep: { label: "Prep recipes", icon: "ri-stack-line" },
+  menu: { label: "Menu items", icon: "ri-restaurant-line" },
+  ingredient: { label: "Ingredients", icon: "ri-leaf-line" },
+} as const;
+
 function ChooseComponent({
   options,
   date,
@@ -191,7 +200,7 @@ function ChooseComponent({
   );
   const groups = useMemo(
     () =>
-      (["prep", "ingredient"] as const).map((type) => {
+      (["prep", "menu", "ingredient"] as const).map((type) => {
         const matches = filtered.filter((option) => option.type === type);
         return {
           type,
@@ -252,7 +261,7 @@ function ChooseComponent({
         {ingredientsOnly ? (
           <i aria-hidden="true" className="ri-search-line" />
         ) : (
-          "Find an ingredient or prep"
+          "Find an ingredient, prep, or menu item"
         )}
         <input
           autoFocus
@@ -283,9 +292,7 @@ function ChooseComponent({
           if (!visible.length) return null;
           return (
             <div key={type}>
-              {!ingredientsOnly && (
-                <h3>{type === "prep" ? "Prep recipes" : "Ingredients"}</h3>
-              )}
+              {!ingredientsOnly && <h3>{componentGroups[type].label}</h3>}
               {visible.map((option) => {
                 const price = priceCache.get(option.id);
                 const priceLoading =
@@ -305,9 +312,7 @@ function ChooseComponent({
                   >
                     <i
                       aria-hidden="true"
-                      className={
-                        type === "prep" ? "ri-stack-line" : "ri-leaf-line"
-                      }
+                      className={componentGroups[type].icon}
                     />
                     <span>{option.name}</span>
                     {ingredientsOnly && option.id === current && (
@@ -590,7 +595,8 @@ export function RecipeEditor({
   const [draft, setDraft] = useState<RecipeDefinition>(blank);
   const [lines, setLines] = useState<DraftLine[]>([]);
   const nextKey = useRef(0);
-  const [selectedYieldUnit, setYieldUnit] = useState("oz");
+  const [selectedYieldUnit, setYieldUnit] =
+    useState<BatchYieldInputUnit | null>(null);
   const [picker, setPicker] = useState<number | "add" | "alternative" | null>(
     null,
   );
@@ -714,7 +720,7 @@ export function RecipeEditor({
             })),
           );
           setDirty(false);
-          setYieldUnit(source.batchYieldFlOz != null ? "fl oz" : "oz");
+          setYieldUnit(null);
           initialized.current = true;
         }
       })
@@ -752,6 +758,10 @@ export function RecipeEditor({
         ...(options?.preps ?? []).map((option) => ({
           ...option,
           type: "prep" as const,
+        })),
+        ...(options?.menuItems ?? []).map((option) => ({
+          ...option,
+          type: "menu" as const,
         })),
       ].sort((a, b) => a.name.localeCompare(b.name)),
     [options],
@@ -792,11 +802,7 @@ export function RecipeEditor({
     [choicesById, importedAmounts],
   );
   const allowed = useMemo(
-    () =>
-      choices.filter(
-        (option) =>
-          mode !== "edit" || option.type !== "prep" || option.id !== sourceId,
-      ),
+    () => choices.filter((option) => mode !== "edit" || option.id !== sourceId),
     [choices, mode, sourceId],
   );
   const definition = useMemo<RecipeDefinition>(
@@ -926,11 +932,11 @@ export function RecipeEditor({
   };
   const impact = mode === "edit" ? (state?.impact ?? []) : [];
   const sourcePrep = options?.preps.find((p) => p.id === sourceId);
-  const {
-    unit: yieldUnit,
-    fixedUnit: fixedYieldUnit,
-    quantity: enteredYield,
-  } = batchYieldField(sourcePrep, selectedYieldUnit, draft);
+  const { unit: yieldUnit, quantity: enteredYield } = batchYieldField(
+    sourcePrep,
+    selectedYieldUnit,
+    draft,
+  );
   const volumeOutput = yieldUnit === "fl oz";
   const sourceVolume =
     !state?.definition?.batchYieldFlOz && sourcePrep?.batchVolumeFlOz != null
@@ -950,9 +956,7 @@ export function RecipeEditor({
       const missing = lines.find((line) => !readyKeys.includes(line.key));
       if (missing)
         document.getElementById("recipe-portion-" + missing.key)?.focus();
-      setSaveError(
-        "Enter a name and a positive amount for every ingredient and prep.",
-      );
+      setSaveError("Enter a name and a positive amount for every recipe line.");
       return;
     }
     if (
@@ -1179,48 +1183,23 @@ export function RecipeEditor({
                                   : Number(e.target.value);
                               setDraft({
                                 ...draft,
-                                batchYieldFlOz: volumeOutput ? amount : null,
-                                batchYieldOz:
-                                  volumeOutput || amount == null
-                                    ? null
-                                    : amount * (yieldUnit === "lb" ? 16 : 1),
+                                ...batchYieldValues(amount, yieldUnit),
                               });
                             }}
                           />
-                          {fixedYieldUnit ? (
-                            <span>{fixedYieldUnit}</span>
-                          ) : (
-                            <select
-                              aria-label="Finished batch yield unit"
-                              value={yieldUnit}
-                              onChange={(e) => {
-                                const nextUnit = e.target.value;
-                                if ((nextUnit === "fl oz") !== volumeOutput) {
-                                  edit();
-                                  setDraft({
-                                    ...draft,
-                                    batchYieldOz: null,
-                                    batchYieldFlOz: null,
-                                  });
-                                } else if (draft.batchYieldOz !== null) {
-                                  edit();
-                                  const entered =
-                                    draft.batchYieldOz /
-                                    (yieldUnit === "lb" ? 16 : 1);
-                                  setDraft({
-                                    ...draft,
-                                    batchYieldOz:
-                                      entered * (nextUnit === "lb" ? 16 : 1),
-                                  });
-                                }
-                                setYieldUnit(nextUnit);
-                              }}
-                            >
-                              <option value="oz">oz</option>
-                              <option value="lb">lb</option>
-                              <option value="fl oz">fl oz</option>
-                            </select>
-                          )}
+                          <select
+                            aria-label="Finished batch yield unit"
+                            value={yieldUnit}
+                            onChange={(event) =>
+                              setYieldUnit(
+                                event.target.value as BatchYieldInputUnit,
+                              )
+                            }
+                          >
+                            {batchYieldUnits.map((unit) => (
+                              <option key={unit}>{unit}</option>
+                            ))}
+                          </select>
                         </div>
                         {mode === "edit" && (
                           <small className={styles.muted}>
@@ -1259,7 +1238,7 @@ export function RecipeEditor({
                   <h2>What goes in it</h2>
                   {lines.length > 0 ? (
                     <div className={styles.columnHead} aria-hidden="true">
-                      <span>Ingredient or prep</span>
+                      <span>Ingredient or recipe</span>
                       <span>
                         Amount per {draft.kind === "prep" ? "batch" : "item"}
                       </span>
@@ -1268,7 +1247,8 @@ export function RecipeEditor({
                     </div>
                   ) : (
                     <p className={styles.empty}>
-                      Add the ingredients and preps used in this recipe.
+                      Add the ingredients, preps, or menu items used in this
+                      recipe.
                     </p>
                   )}
                   {previewError && (
@@ -1292,6 +1272,9 @@ export function RecipeEditor({
                     {lines.map((line, index) => {
                       const price = preview?.lines[readyKeys.indexOf(line.key)];
                       const label = lineName(line, names);
+                      const childType = choicesById.get(
+                        line.subRecipeId ?? "",
+                      )?.type;
                       const fixedUnit = unitForLine(line);
                       const liquid = fixedUnit === "fl oz";
                       const counted = fixedUnit === "ea";
@@ -1416,9 +1399,11 @@ export function RecipeEditor({
                                 <strong>{label}</strong>
                               )}
                               <small>
-                                {line.subRecipeId
-                                  ? "Prep recipe"
-                                  : "Ingredient"}
+                                {childType === "menu"
+                                  ? "Menu item"
+                                  : line.subRecipeId
+                                    ? "Prep recipe"
+                                    : "Ingredient"}
                                 {bagWeightOz && ` · ${bagWeightOz} oz per bag`}
                                 {price?.cost != null &&
                                   unit &&
@@ -1795,7 +1780,7 @@ export function RecipeEditor({
                       onClick={() => setPicker("add")}
                     >
                       <i className="ri-add-line" aria-hidden="true" /> Add
-                      ingredient or prep
+                      ingredient, prep, or menu item
                     </button>
                   )}
                 </section>

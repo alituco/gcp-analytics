@@ -3,10 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { formatLocalYMD } from "@/src/lib/dates/ymd";
-import {
-  analyticsBrandLabel,
-  type AnalyticsBrand,
-} from "@/src/lib/api/analyticsBrands";
+import { analyticsBrandLabel } from "@/src/lib/api/analyticsBrands";
 import { fetchStores } from "../api/hourlySalesApi";
 import type { HourlyPeriod, HourlyStore } from "../api/types";
 import { useHourlySales } from "../hooks/useHourlySales";
@@ -292,13 +289,9 @@ export default function HourlySalesDashboard({
   brands,
   onBrandChange,
 }: ExistingSalesProps) {
-  const [stores, setStores] = useState<
-    Partial<Record<AnalyticsBrand, HourlyStore[]>>
-  >({});
+  const [stores, setStores] = useState<HourlyStore[]>([]);
   const [store, setStore] = useState("ALL");
-  const [period, setPeriod] = useState<HourlyPeriod>(
-    brand === "mooyah" ? "DAY" : "PTD",
-  );
+  const [period, setPeriod] = useState<HourlyPeriod>("PTD");
   const [weekday, setWeekday] = useState("ALL");
   const [through, setThrough] = useState("yesterday");
   const yesterday = daysAgo(1),
@@ -307,34 +300,30 @@ export default function HourlySalesDashboard({
   const [error, setError] = useState("");
   const [refreshKey, refresh] = useState(0);
   const asOf =
-    through === "yesterday"
-      ? yesterday
-      : through === "before"
-        ? before
-        : custom;
+    period === "DAY" || through === "custom"
+      ? custom
+      : through === "yesterday"
+        ? yesterday
+        : before;
   useEffect(() => {
     let active = true;
-    async function load() {
-      await Promise.all(
-        brands.map(async (b) => {
-          const list = await fetchStores(b);
-          if (active) setStores((prev) => ({ ...prev, [b]: list }));
-        }),
-      );
-    }
     setError("");
-    load().catch((e) => {
-      if (active)
-        setError(
-          e instanceof Error
-            ? e.message
-            : "Could not load hourly sales filters.",
-        );
-    });
+    fetchStores(brand)
+      .then((list) => {
+        if (active) setStores(list);
+      })
+      .catch((e) => {
+        if (active)
+          setError(
+            e instanceof Error
+              ? e.message
+              : "Could not load hourly sales filters.",
+          );
+      });
     return () => {
       active = false;
     };
-  }, [brands, refreshKey]);
+  }, [brand, refreshKey]);
   const min = brand === "dunn_brothers" ? "2025-01-01" : undefined;
   const reportDate = min && asOf < min ? min : asOf;
   return (
@@ -348,30 +337,36 @@ export default function HourlySalesDashboard({
           <h1>Hourly Sales</h1>
         </div>
         <div className={styles.controls}>
+          {brands.length > 1 && (
+            <select
+              aria-label="Brand"
+              className={"form-select " + styles.full}
+              value={brand}
+              onChange={(e) => {
+                const next = brands.find((b) => b === e.target.value);
+                if (next) onBrandChange(next);
+              }}
+            >
+              {brands.map((b) => (
+                <option key={b} value={b}>
+                  {analyticsBrandLabel(b)}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             aria-label="Store"
             className={"form-select " + styles.full}
-            value={brand ? brand + "|" + store : ""}
-            onChange={(e) => {
-              const [key, id] = e.target.value.split("|");
-              const next = brands.find((b) => b === key);
-              if (next) {
-                if (next !== brand) onBrandChange(next);
-                setStore(id);
-              }
-            }}
+            value={store}
+            onChange={(e) => setStore(e.target.value)}
           >
-            {brands.map((b) => (
-              <optgroup key={b} label={analyticsBrandLabel(b)}>
-                {(stores[b] ?? [{ id: "ALL", name: "All stores" }]).map((s) => (
-                  <option key={s.id} value={b + "|" + s.id}>
-                    {s.id === "ALL"
-                      ? "All " + analyticsBrandLabel(b) + " stores"
-                      : s.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
+            {(stores.length ? stores : [{ id: "ALL", name: "All Stores" }]).map(
+              (s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ),
+            )}
           </select>
           <select
             aria-label="Period"
