@@ -296,9 +296,7 @@ export default function HourlySalesDashboard({
     Partial<Record<AnalyticsBrand, HourlyStore[]>>
   >({});
   const [store, setStore] = useState("ALL");
-  const [period, setPeriod] = useState<HourlyPeriod>(
-    brand === "mooyah" ? "DAY" : "PTD",
-  );
+  const [period, setPeriod] = useState<HourlyPeriod>("PTD");
   const [weekday, setWeekday] = useState("ALL");
   const [through, setThrough] = useState("yesterday");
   const yesterday = daysAgo(1),
@@ -307,11 +305,11 @@ export default function HourlySalesDashboard({
   const [error, setError] = useState("");
   const [refreshKey, refresh] = useState(0);
   const asOf =
-    through === "yesterday"
-      ? yesterday
-      : through === "before"
-        ? before
-        : custom;
+    period === "DAY" || through === "custom"
+      ? custom
+      : through === "yesterday"
+        ? yesterday
+        : before;
   useEffect(() => {
     let active = true;
     async function load() {
