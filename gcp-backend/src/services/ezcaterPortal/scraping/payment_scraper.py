@@ -42,6 +42,12 @@ ORDER = '''query PortalFinancialOrder($id: ID!) { me { catererAccount { order(id
  catererCart { id productCatalog
  foodLineItems { uuid name price priceCents quantity total size itemType specialInstructions
  noteToCaterer vegetarianQuantity individualWrapStatus modifiers { MODIFIER_FIELDS } }
+ orderItems { id name price quantity size sizeLabel total specialInstructions noteToCaterer
+ vegetarianQuantity menuItem { id description individualWrapStatus }
+ orderItemOptions { id catererLabel
+ orderItemChoices: itemChoices(customerViewableOnly: false) {
+ id effectiveQuantity name price subQuantityPercentage } } }
+ tableware { id specialInstructions tablewareChoices { id isIncluded name } }
  lineItems { id name amount percentValue percentType type }
  tip { amount } customerTip { amount }
  totals { id catererTotalDue subTotal total isTaxExempt pricePerHead customerTotalDue { subunits } }
@@ -153,8 +159,32 @@ def check_modifiers(order):
             if depth == 0 and item.get('modifiers'):
                 raise RuntimeError('Order modifiers exceed the supported nesting depth.')
             visit(item.get('modifiers') or [], depth - 1)
-    for item in order['catererCart']['foodLineItems']:
+    items = order['catererCart'].get('foodLineItems')
+    if items is None:
+        items = []
+    if not isinstance(items, list):
+        raise RuntimeError('Unexpected food item collection needs review.')
+    for item in items:
         visit(item.get('modifiers') or [], 5)
+
+def has_food_items(order):
+    """Keep both native cart representations; fee/tax lineItems are not food.
+
+    Classic carts expose food through orderItems and their choices through
+    orderItemOptions. Menuevo/older captures use foodLineItems and modifiers.
+    Neither source is synthesized from the other or from previous captures.
+    """
+    cart = order['catererCart']
+    for field in ('foodLineItems', 'orderItems'):
+        items = cart.get(field)
+        if items is not None and not isinstance(items, list):
+            raise RuntimeError('Unexpected food item collection needs review.')
+        identity = 'uuid' if field == 'foodLineItems' else 'id'
+        if items and any(not isinstance(item, dict) or
+                         not isinstance(item.get(identity), str) or not item[identity].strip()
+                         for item in items):
+            raise RuntimeError('Incomplete food item identity needs review.')
+    return bool(cart.get('foodLineItems') or cart.get('orderItems'))
 
 def reconcile(payment, entries, sheets):
     rows = [r for r in sheets.get('Order Data', []) if order_key(r.get('Order Number')) not in ('', 'TOTAL')]
@@ -231,7 +261,7 @@ def scrape_payment(portal, payment_id, output):
                 if str(order['caterer']['id']) != str(payment['recipientId']):
                     raise RuntimeError('Order store and payment recipient do not match.')
                 check_modifiers(order)
-                if money(entry['paymentFinancials']['Food Total']) > 0 and not order['catererCart']['foodLineItems']:
+                if money(entry['paymentFinancials']['Food Total']) > 0 and not has_food_items(order):
                     reconciliation['warnings'].append('Paid food has no returned line items for payment item ' + entry['id'])
                     reconciliation['status'] = 'needs_review'
                 record = {'schemaVersion': 2, 'accountKey': account_key, 'paymentId': payment_id, 'paymentItemId': entry['id'],

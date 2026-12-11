@@ -1,14 +1,13 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { Card, Col, Row, Badge, Form, Table } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
-import {
-  SITEZEUS_LOCATIONS,
-  SITEZEUS_ACTIVE_LOCATIONS,
-  SITEZEUS_REVENUE_STATS,
-  type SiteZeusLocation,
-  type ZeusRecommendation,
+import type {
+  SiteZeusLocation,
+  ZeusRecommendation,
+  SiteZeusResponse,
 } from "../data/siteZeusData";
+import { apiGet } from "@/src/lib/api/client";
 
 const SiteZeusMap = dynamic(() => import("./SiteZeusMapInner"), {
   ssr: false,
@@ -90,6 +89,43 @@ function KpiCard({
 type SortCol = "revenue" | "predicted" | "diff" | "traffic" | "income";
 
 export default function SiteZeusDashboard() {
+  const [data, setData] = useState<SiteZeusResponse | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    apiGet<SiteZeusResponse>("/api/rusty/site-zeus")
+      .then((result) => {
+        if (active) setData(result);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (failed)
+    return (
+      <div className="alert alert-warning" role="alert">
+        SiteZeus data is unavailable for this business context.
+      </div>
+    );
+  if (!data)
+    return (
+      <div role="status" className="text-muted py-4">
+        Loading SiteZeus data…
+      </div>
+    );
+  return <SiteZeusDataView data={data} />;
+}
+
+function SiteZeusDataView({ data }: { data: SiteZeusResponse }) {
+  const SITEZEUS_LOCATIONS = data.locations;
+  const SITEZEUS_ACTIVE_LOCATIONS = useMemo(
+    () => data.locations.filter((location) => location.isActive),
+    [data.locations],
+  );
+  const SITEZEUS_REVENUE_STATS = data.revenueStats;
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [showHeatmap, setShowHeatmap] = useState(true);
   const [filter, setFilter] = useState<"active" | "all">("active");
@@ -98,7 +134,7 @@ export default function SiteZeusDashboard() {
 
   const selectedLoc = useMemo(
     () => SITEZEUS_LOCATIONS.find((l) => l.id === selectedId) ?? null,
-    [selectedId],
+    [selectedId, SITEZEUS_LOCATIONS],
   );
 
   const displayLocs = useMemo(() => {
@@ -129,7 +165,7 @@ export default function SiteZeusDashboard() {
         );
       return 0;
     });
-  }, [filter, sortCol, sortDir]);
+  }, [filter, sortCol, sortDir, SITEZEUS_ACTIVE_LOCATIONS, SITEZEUS_LOCATIONS]);
 
   const toggle = (col: SortCol) => {
     if (sortCol === col) setSortDir((d) => (d === -1 ? 1 : -1));
@@ -149,7 +185,7 @@ export default function SiteZeusDashboard() {
           locs.reduce((s, l) => s + (l.traffic?.maxAadt ?? 0), 0) / locs.length,
         )
       : 0;
-  }, []);
+  }, [SITEZEUS_ACTIVE_LOCATIONS]);
   const avgIncome = useMemo(() => {
     const locs = SITEZEUS_ACTIVE_LOCATIONS.filter((l) => l.heatmap);
     return locs.length
@@ -158,7 +194,7 @@ export default function SiteZeusDashboard() {
             locs.length,
         )
       : 0;
-  }, []);
+  }, [SITEZEUS_ACTIVE_LOCATIONS]);
   const avgTrendyEats = useMemo(() => {
     const locs = SITEZEUS_ACTIVE_LOCATIONS.filter((l) => l.heatmap);
     return locs.length
@@ -169,7 +205,7 @@ export default function SiteZeusDashboard() {
           ) / locs.length
         ).toFixed(0)
       : "—";
-  }, []);
+  }, [SITEZEUS_ACTIVE_LOCATIONS]);
 
   return (
     <div>

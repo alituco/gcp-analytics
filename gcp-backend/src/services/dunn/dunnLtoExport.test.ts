@@ -1,3 +1,5 @@
+import { runWithAccessExecution } from "../accessV2/runtime";
+import { adapterExecution } from "../accessV2/adapterTestSupport";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -256,6 +258,7 @@ function sqlFor(
   endDate = exportDefinition.effectiveEndDate ?? "2026-12-31",
 ): string {
   return buildDunnLtoDailyFrequencySql({
+    storeScope: "all",
     definition: exportDefinition,
     startDate,
     endDate,
@@ -474,4 +477,38 @@ test("formats the existing CSV contract and escapes cells", () => {
       '"2026-08-01","001","100","Chef ""Special"", Large","2",""',
     ].join("\n"),
   );
+});
+
+test("scopes LTO rows by canonical store number and business date before aggregating", () => {
+  const input = {
+    definition: FALL_DEFINITION,
+    startDate: "2026-08-01",
+    endDate: "2026-08-31",
+  };
+  const sql = () =>
+    buildDunnLtoDailyFrequencySql({ ...input, storeScope: "v2" });
+  assert.throws(sql, /scope/i);
+  runWithAccessExecution(
+    adapterExecution("dunn_brothers", [
+      { storeId: 21, startDate: "2026-08-05", endDateExclusive: "2026-08-24" },
+    ]),
+    () => {
+      assert.match(
+        sql(),
+        /TRY_CAST\(n.canonical_store_id AS BIGINT\) AS store_number/,
+      );
+      assert.match(
+        sql(),
+        /WHERE \(\(p.store_number = 1 AND p.busi_date >= DATE '2026-08-05' AND p.busi_date < DATE '2026-08-24'\)\)\s+GROUP BY/,
+      );
+    },
+  );
+  const legacy = (storeScope: number[]) =>
+    buildDunnLtoDailyFrequencySql({ ...input, storeScope });
+  assert.match(
+    legacy([31, 160]),
+    /WHERE p.store_number IN \(31, 160\)\s+GROUP BY/,
+  );
+  assert.match(legacy([]), /WHERE FALSE\s+GROUP BY/);
+  assert.throws(() => legacy([NaN]), /Invalid Dunn LTO store numbers/);
 });

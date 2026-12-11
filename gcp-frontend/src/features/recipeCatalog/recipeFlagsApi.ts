@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { ApiError, withBase } from "@/src/lib/api/client";
 import type { EditorState, RecipeDefinition } from "./recipeEditorApi";
 
@@ -36,7 +37,7 @@ export async function getWorkbookRecipe(
   recipeId: string,
   signal: AbortSignal,
 ): Promise<WorkbookRecipe> {
-  const response = await fetch(
+  const response = await accessFetch(
     withBase(
       "/api/recipe-catalog/mooyah/recipes/" +
         encodeURIComponent(recipeId) +
@@ -147,7 +148,7 @@ export async function getRecipeFlags(
   date: string,
   signal: AbortSignal,
 ): Promise<RecipeFlagsResponse> {
-  const response = await fetch(
+  const response = await accessFetch(
     withBase(
       "/api/recipe-catalog/mooyah/flags?effectiveDate=" +
         encodeURIComponent(date),

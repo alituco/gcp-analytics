@@ -1,4 +1,8 @@
 import { hourlyDayCount } from "../../utils/hourlyWeekday";
+import {
+  postgresAccessPredicate,
+  queryWithAccessScope,
+} from "../accessV2/sqlScope";
 /**
  * Dunn Brothers daily sales service layer.
  *
@@ -144,6 +148,7 @@ SELECT
 FROM public.dunn_daily_store_sales d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND d.business_date BETWEEN $2::date AND $3::date
   AND (
     $4::int[] IS NULL
@@ -164,6 +169,7 @@ SELECT
 FROM public.dunn_daily_store_sales d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND d.business_date BETWEEN $2::date AND $3::date
   AND (
     $4::int[] IS NULL
@@ -197,6 +203,7 @@ SELECT
 FROM public.dunn_daily_store_sales d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND d.business_date BETWEEN $2::date AND $3::date
   AND (
     $4::int[] IS NULL
@@ -224,6 +231,7 @@ WITH channel_rows AS (
   FROM serving.fact_store_day_channel d
   JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
   WHERE d.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
     AND d.business_date BETWEEN $2::date AND $3::date
     AND (
       $4::int[] IS NULL
@@ -259,6 +267,7 @@ WITH channel_rows AS (
   FROM serving.dunn_qu_store_hour_rev_center_v1 q
   JOIN public.stores s ON s.id = q.store_id AND s.brand_key = q.brand_key
   WHERE q.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "q.store_id", date: "q.business_date" })}
     AND q.business_date BETWEEN $2::date AND $3::date
     AND (
       $4::int[] IS NULL
@@ -289,6 +298,7 @@ SELECT
 FROM serving.fact_store_hour h
 JOIN public.stores s ON s.id = h.store_id AND s.brand_key = h.brand_key
 WHERE h.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "h.store_id", date: "h.business_date" })}
   AND h.business_date BETWEEN $2::date AND $3::date
   AND (
     $4::int[] IS NULL
@@ -312,6 +322,7 @@ WITH sales_days AS (
   FROM public.dunn_daily_store_sales d
   JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
   WHERE d.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
     AND d.business_date BETWEEN $2::date AND $3::date
     AND d.net_sales > 0
     AND (
@@ -328,6 +339,7 @@ hourly_days AS (
     h.business_date
   FROM serving.fact_store_hour h
   WHERE h.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "h.store_id", date: "h.business_date" })}
     AND h.business_date BETWEEN $2::date AND $3::date
   GROUP BY h.store_id, h.business_date
   HAVING
@@ -361,7 +373,7 @@ async function queryPeriodAgg(
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(periodAggSql(), [
+  const { rows } = await queryWithAccessScope(pool, BRAND_KEY, periodAggSql(), [
     BRAND_KEY,
     startDate,
     endDate,
@@ -375,7 +387,7 @@ async function queryDailyAgg(
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(dailyAggSql(), [
+  const { rows } = await queryWithAccessScope(pool, BRAND_KEY, dailyAggSql(), [
     BRAND_KEY,
     startDate,
     endDate,
@@ -389,12 +401,12 @@ async function queryStorePeriodAgg(
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(storePeriodAggSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    startDate,
-    endDate,
-    storeIdsParam(storeIds),
-  ]);
+    storePeriodAggSql(),
+    [BRAND_KEY, startDate, endDate, storeIdsParam(storeIds)],
+  );
   return rows as Array<Record<string, string | number | null>>;
 }
 
@@ -403,12 +415,12 @@ async function queryRevCenterAgg(
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(revCenterAggSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    startDate,
-    endDate,
-    storeIdsParam(storeIds),
-  ]);
+    revCenterAggSql(),
+    [BRAND_KEY, startDate, endDate, storeIdsParam(storeIds)],
+  );
   return rows as Array<Record<string, string | number | null>>;
 }
 
@@ -424,7 +436,7 @@ async function queryHourlyAgg(
   storeIds?: number[],
   weekday?: number,
 ): Promise<HourlyRow[]> {
-  const { rows } = await pool.query(hourlyAggSql(), [
+  const { rows } = await queryWithAccessScope(pool, BRAND_KEY, hourlyAggSql(), [
     BRAND_KEY,
     startDate,
     endDate,
@@ -443,12 +455,12 @@ async function queryDaypartCoverage(
   endDate: string,
   storeIds?: number[],
 ): Promise<DaypartCoverageResponse> {
-  const { rows } = await pool.query(daypartCoverageSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    startDate,
-    endDate,
-    storeIdsParam(storeIds),
-  ]);
+    daypartCoverageSql(),
+    [BRAND_KEY, startDate, endDate, storeIdsParam(storeIds)],
+  );
   return mapDaypartCoverageRows(
     rows as Array<Record<string, string | number | null>>,
   );
@@ -962,7 +974,7 @@ async function fetchLeaderboard(
     location: "",
     compSalesPercent: s.compPct,
     sales: c2d(s.netSalesCur),
-    customerServiceRating: 0,
+    customerServiceRating: null,
     rankChange: 0,
   });
 

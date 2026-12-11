@@ -1,3 +1,5 @@
+import { loadSelectionRegistry } from "./publishedXformityRules";
+import type { XformityRegistry } from "./xformityRegistry";
 import { searchItemCatalog } from "../../itemCatalog/itemCatalog.service";
 import { pool } from "../../../config/db";
 import {
@@ -101,13 +103,17 @@ function cell(value: string, isText = false): string {
       : value;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
-export function itemSalesRowsToCsv(
-  rows: readonly ItemSalesExportRow[],
-): string {
+type ItemSalesCsvRow = Omit<ItemSalesExportRow, "quantity"> & {
+  quantity: number | string | null;
+  exactNetSales?: string;
+};
+
+export function itemSalesRowsToCsv(rows: readonly ItemSalesCsvRow[]): string {
+  const includeCodeSystem = rows.some((row) => row.codeSystem === "xformity");
   const header =
-    "business_date,store_number,store_name,item_id,item_name,quantity_sold,net_item_sales,data_status";
+    "business_date,store_number,store_name,item_id,item_name,quantity_sold,net_item_sales,data_status,quantity_review_checks,net_review_checks";
   return `${[
-    header,
+    includeCodeSystem ? header + ",code_system" : header,
     ...rows.map((row) =>
       [
         cell(row.businessDate),
@@ -116,8 +122,14 @@ export function itemSalesRowsToCsv(
         cell(row.itemId, true),
         cell(row.itemName, true),
         row.quantity === null ? "" : String(row.quantity),
-        row.netSalesCents === null ? "" : (row.netSalesCents / 100).toFixed(2),
+        row.exactNetSales ??
+          (row.netSalesCents === null
+            ? ""
+            : (row.netSalesCents / 100).toFixed(2)),
         row.dataStatus,
+        row.quantityReviewChecks,
+        row.netReviewChecks,
+        ...(includeCodeSystem ? [row.codeSystem ?? "plum"] : []),
       ].join(","),
     ),
   ].join("\r\n")}\r\n`;
@@ -127,6 +139,82 @@ function finite(value: string | null | undefined, field: string): number {
   if (value == null || value === "" || !Number.isFinite(Number(value)))
     throw new Error(`Invalid source ${field}. Export was not generated.`);
   return Number(value);
+}
+
+const unavailableValues = {
+  quantity: null,
+  netSalesCents: null,
+  quantityReviewChecks: null,
+  netReviewChecks: null,
+};
+
+function reviewCount(value: string | null | undefined): number {
+  const count = finite(value, "receipt review count");
+  if (!Number.isSafeInteger(count) || count < 0)
+    throw new Error(
+      "Invalid source receipt review count. Export was not generated.",
+    );
+  return count;
+}
+
+export function confirmedItemTotals(total: AthenaQueryRow | undefined) {
+  const hasReviewCounts =
+    total &&
+    ("quantity_review_checks" in total || "net_review_checks" in total);
+  // Older source rows report one flag for the day and do not isolate confirmed receipts.
+  if (
+    total &&
+    !hasReviewCounts &&
+    finite(total.adjustment_unresolved, "adjustment flag") > 0
+  )
+    return {
+      ...unavailableValues,
+      dataStatus: "unresolved_adjustment" as const,
+    };
+
+  const quantityReviewChecks = hasReviewCounts
+    ? reviewCount(total.quantity_review_checks)
+    : 0;
+  const netReviewChecks = hasReviewCounts
+    ? reviewCount(total.net_review_checks)
+    : 0;
+  const quantity = total ? finite(total.quantity, "item quantity") : 0;
+  const netSalesCents = total
+    ? finite(total.net_sales_cents, "item net sales")
+    : 0;
+  if (!Number.isSafeInteger(netSalesCents))
+    throw new Error("Item sales amount exceeds safe currency precision.");
+  const dataStatus: ItemSalesExportRow["dataStatus"] =
+    quantityReviewChecks || netReviewChecks
+      ? "unresolved_adjustment"
+      : "available";
+  return {
+    quantity,
+    netSalesCents,
+    quantityReviewChecks,
+    netReviewChecks,
+    dataStatus,
+  };
+}
+
+export function storeDayItemStatus(
+  day: ItemSalesDayCoverage | undefined,
+  coverage: AthenaQueryRow | undefined,
+): ItemSalesExportRow["dataStatus"] {
+  if (!day) return "missing_store_data";
+  if (!coverage)
+    return day.transactions === 0 && day.netSales === 0
+      ? "available"
+      : "incomplete_item_data";
+  if (finite(coverage.source_conflict, "source conflict") > 0)
+    return "source_conflict";
+  // Both counts include open checks. Every latest check needs a receipt/item
+  // payload and the source must cover the daily sales transaction count.
+  const checks = finite(coverage.check_count, "check count");
+  return finite(coverage.item_check_count, "item check count") < checks ||
+    checks < day.transactions
+    ? "incomplete_item_data"
+    : "available";
 }
 
 /** Coverage is conservative: independent store totals, all selected latest checks with items,
@@ -139,8 +227,9 @@ export function assembleItemSalesRows(
   throughDate: string,
   names: ReadonlyMap<number, string> = new Map(),
   minimumDate = ITEM_SALES_MIN_DATE,
+  rules?: XformityRegistry,
 ): ItemSalesExportRow[] {
-  const validated = validateExport(input, minimumDate);
+  const validated = validateExport(input, minimumDate, rules);
   assertDate(throughDate, "throughDate");
   const allowed = new Set(validated.storeIds);
   const coverage = new Map<string, AthenaQueryRow>();
@@ -189,47 +278,16 @@ export function assembleItemSalesRows(
       const key = `${storeId}|${date}`,
         d = days.get(key),
         c = coverage.get(key);
-      let dayStatus: ItemSalesExportRow["dataStatus"] = "available";
-      if (date > throughDate) dayStatus = "not_yet_available";
-      else if (!d) dayStatus = "missing_store_data";
-      else if (c && finite(c.source_conflict, "source conflict") > 0)
-        dayStatus = "source_conflict";
-      else if (!c) {
-        if (d.transactions !== 0 || d.netSales !== 0)
-          dayStatus = "incomplete_item_data";
-      } else if (
-        // Both counts cover all latest receipts, including open checks. A
-        // missing receipt/item payload still makes the day incomplete; status
-        // alone must not manufacture a gap against DSR transactions.
-        finite(c.item_check_count, "item check count") <
-          finite(c.check_count, "check count") ||
-        finite(c.check_count, "check count") < d.transactions
-      ) {
-        dayStatus = "incomplete_item_data";
-      }
+      const dayStatus =
+        date > throughDate ? "not_yet_available" : storeDayItemStatus(d, c);
       validated.items.forEach((item, index) => {
-        const total = totals.get(`${key}|${index}`);
         let dataStatus: ItemSalesExportRow["dataStatus"] = dayStatus;
         if (dataStatus === "available" && !item.buttonNames.length)
           dataStatus = "unverified_item";
-        if (
-          dataStatus === "available" &&
-          total &&
-          finite(total.adjustment_unresolved, "adjustment flag") > 0
-        )
-          dataStatus = "unresolved_adjustment";
-        let quantity: number | null = null,
-          netSalesCents: number | null = null;
-        if (dataStatus === "available") {
-          quantity = total ? finite(total.quantity, "item quantity") : 0;
-          netSalesCents = total
-            ? finite(total.net_sales_cents, "item net sales")
-            : 0;
-          if (!Number.isSafeInteger(netSalesCents))
-            throw new Error(
-              "Item sales amount exceeds safe currency precision.",
-            );
-        }
+        const total = totals.get(`${key}|${index}`);
+        if (dataStatus === "available" && total?.portion_unresolved === "1")
+          dataStatus = "unresolved_portion";
+        const mapped = item.itemId.startsWith("xf:");
         output.push({
           businessDate: date,
           storeId,
@@ -237,11 +295,12 @@ export function assembleItemSalesRows(
             input.storeNames?.[storeId] ??
             names.get(storeId) ??
             `Store ${storeId}`,
-          itemId: item.itemId,
+          itemId: mapped ? item.itemId.slice(3) : item.itemId,
+          ...(mapped ? { codeSystem: "xformity" as const } : {}),
           itemName: item.itemName,
-          quantity,
-          netSalesCents,
-          dataStatus,
+          ...(dataStatus === "available"
+            ? confirmedItemTotals(total)
+            : { ...unavailableValues, dataStatus }),
         });
       });
     }
@@ -251,6 +310,12 @@ export function assembleItemSalesRows(
 
 export async function buildDunnItemSalesCsv(
   raw: ItemSalesExportInput,
+  trace: {
+    requestId: string;
+    savedGroup?: { id: number; version: number };
+    signal: AbortSignal;
+  },
+  registry?: XformityRegistry,
 ): Promise<{
   csv: string;
   rowCount: number;
@@ -261,21 +326,48 @@ export async function buildDunnItemSalesCsv(
   queryExecutionId: string;
   dataScannedBytes: number | null;
 }> {
-  const input = validateExport(raw);
+  const rules = registry ?? (await loadSelectionRegistry(raw.items));
+  const input = validateExport(raw, ITEM_SALES_MIN_DATE, rules);
   const today = centralToday(),
     throughDate = [input.endDate, shiftDate(today, -1)].sort()[0];
   if (input.startDate > throughDate)
     throw new ItemSalesInputError(
       "This date range has not completed yet. Choose a start date before today.",
     );
+  let stageStartedAt = performance.now();
+  const log = (stage: string, details: object = {}) => {
+    const now = performance.now();
+    console.info(
+      "[dunn/item-sales/export]",
+      JSON.stringify({
+        requestId: trace.requestId,
+        stage,
+        stageMs: Math.round(now - stageStartedAt),
+        ...details,
+      }),
+    );
+    stageStartedAt = now;
+  };
+  log("start", {
+    startDate: input.startDate,
+    endDate: input.endDate,
+    storeIds: input.storeIds,
+    itemIds: input.items.map((item) => item.itemId),
+    group: trace.savedGroup,
+  });
+  trace.signal.throwIfAborted();
   const { days, names } = await dailyCoverage(input);
+  log("coverage_complete");
   const sourceRows: AthenaQueryRow[] = [];
   const execution = await streamAthenaQueryRows(
-    buildItemSalesExportSql({
-      ...input,
-      endDate: throughDate,
-      sourceThroughDate: new Date().toISOString().slice(0, 10),
-    }),
+    buildItemSalesExportSql(
+      {
+        ...input,
+        endDate: throughDate,
+        sourceThroughDate: new Date().toISOString().slice(0, 10),
+      },
+      rules,
+    ),
     async (rows) => {
       sourceRows.push(...rows);
       if (sourceRows.length > ITEM_SALES_MAX_ROWS + 80_000)
@@ -283,39 +375,55 @@ export async function buildDunnItemSalesCsv(
           "The export source exceeded its row limit. Please select a smaller range.",
         );
     },
+    {
+      timeoutMs: 210_000,
+      signal: trace.signal,
+      onExecutionStage: (stage, queryExecutionId) =>
+        log(`athena_${stage}`, { queryExecutionId }),
+    },
   );
+  log("result_pages_complete", {
+    queryExecutionId: execution.queryExecutionId,
+    sourceRows: execution.rowCount,
+  });
   const rows = assembleItemSalesRows(
     input,
     sourceRows,
     days,
     throughDate,
     names,
+    ITEM_SALES_MIN_DATE,
+    rules,
   );
   const counts = new Map<string, number>();
   for (const row of rows)
     if (row.dataStatus !== "available")
       counts.set(row.dataStatus, (counts.get(row.dataStatus) ?? 0) + 1);
   const labels: Record<string, string> = {
+    unresolved_portion:
+      "rows have shot portions that could not be reconciled with a receipt void",
     missing_store_data: "rows have missing store data",
     incomplete_item_data: "rows have incomplete item data",
     unverified_item: "rows have an item ID that has not been verified",
-    unresolved_adjustment:
-      "rows need a check-level void or comp allocated to the item",
     source_conflict: "rows have conflicting source records",
     not_yet_available: "rows are for days that have not completed",
   };
-  const warnings = [...counts.entries()].map(
-    ([status, count]) =>
-      `${count.toLocaleString("en-US")} ${labels[status]}; quantities and sales are blank.`,
-  );
+  const warnings = [...counts.entries()].map(([status, count]) => {
+    const n = count.toLocaleString("en-US");
+    if (status === "unresolved_adjustment")
+      return `${n} item ${count === 1 ? "row has" : "rows have"} receipts under review. The quantity and net sales columns show confirmed amounts. The two review columns count the affected receipts for each measure.`;
+    return `${n} ${labels[status]}. Quantities and sales are blank.`;
+  });
   const availableThrough =
     days
       .filter((day) => day.businessDate <= throughDate)
       .map((day) => day.businessDate)
       .sort()
       .at(-1) ?? null;
+  const csv = itemSalesRowsToCsv(rows);
+  log("csv_complete", { rows: rows.length });
   return {
-    csv: itemSalesRowsToCsv(rows),
+    csv,
     rowCount: rows.length,
     filename: `Dunn_Item_Sales_${input.startDate}_to_${input.endDate}.csv`,
     availableThrough,

@@ -154,3 +154,52 @@ test("explicit authorized Dunn links still work while Mooyah is selected", () =>
     true,
   );
 });
+
+test("production pilot navigation follows the effective platform administrator", () => {
+  const viewer: ModuleAccessContext = {
+    ...context,
+    capabilities: [...context.capabilities, "itrade.import"],
+    access: {
+      version: 2,
+      contexts: [],
+      selectedContext: null,
+      effectiveModulesByBrand: {
+        dunn_brothers: ["reciprofity-recipes"],
+        mooyah: ["reciprofity-recipes", "itrade-imports"],
+      },
+      canManagePlatform: false,
+      canManageTeam: false,
+    },
+  };
+  const admin = {
+    ...viewer,
+    access: { ...viewer.access!, canManagePlatform: true },
+  };
+  for (const id of ["reciprofity-recipes", "itrade-imports"] as const) {
+    assert.equal(
+      getAnalyticsModuleAccess(id, { ...viewer, brandOverride: "mooyah" })
+        .allowed,
+      false,
+    );
+    assert.equal(
+      getAnalyticsModuleAccess(id, { ...admin, brandOverride: "mooyah" })
+        .allowed,
+      true,
+    );
+    assert.equal(
+      getAnalyticsModuleAccess(id, {
+        ...admin,
+        capabilities: [],
+        brandOverride: "mooyah",
+      }).allowed,
+      false,
+    );
+  }
+  assert.equal(
+    getAnalyticsModuleAccess("reciprofity-recipes", {
+      ...viewer,
+      brandOverride: "dunn_brothers",
+    }).allowed,
+    true,
+  );
+});

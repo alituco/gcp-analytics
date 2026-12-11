@@ -1,7 +1,4 @@
 import { DailySalesDashboard } from "@/src/features/dailySales";
-import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
+import { createSalesPage } from "@/src/features/mooyahSales/createSalesPage";
 
-export default createAuthenticatedPage(DailySalesDashboard, {
-  moduleId: "daily-sales",
-  displayName: "DailySalesPage",
-});
+export default createSalesPage("daily", DailySalesDashboard);

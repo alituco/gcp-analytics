@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { AthenaQueryTimeoutError } from "../services/athena/athena.service";
 import { createRequire } from "node:module";
 import test from "node:test";
 import type { Request, Response } from "express";
@@ -25,6 +27,7 @@ let mode: Mode = "allowed";
 let permittedStoreIds = [109];
 let calls: { name: string; args: unknown[] }[] = [];
 let catalogUnavailable = false;
+let exportTimesOut = false;
 let updateConflict = false;
 let nameConflict = false;
 
@@ -68,12 +71,17 @@ const group = {
   id: 5,
   name: "Shared bakery",
   version: 2,
+  items: [
+    { itemId: "xf:2778", itemName: "Croissant", buttonNames: ["Croissant"] },
+  ],
   defaultStoreIds: [109, 120],
 };
 const record =
   (name: string, result: unknown) =>
   async (...args: unknown[]) => {
     calls.push({ name, args });
+    if (name === "export" && exportTimesOut)
+      throw new AthenaQueryTimeoutError("query-test", 210_000);
     if (name === "catalog" && catalogUnavailable)
       throw new ItemCatalogUnavailableError();
     return result;
@@ -127,6 +135,33 @@ stub("../services/dunn/itemSales/itemSales.service", {
   }),
 });
 
+stub("../services/dunn/itemSales/xformityCatalog", {
+  searchXformityCatalog: record("xformity", {
+    items: [],
+    availableThrough: null,
+    truncated: false,
+  }),
+});
+
+stub("../services/dunn/itemSales/biItemSales", {
+  getBiItemSalesAvailability: record("biAvailability", {
+    availableThrough: "2026-12-08",
+    updatedAt: "2026-12-08T19:00:00Z",
+  }),
+  searchBiItemSalesCatalog: record("biCatalog", {
+    items: [],
+    truncated: false,
+  }),
+  validateBiItems: (items: unknown) => items,
+  buildBiItemSalesCsv: record("biExport", {
+    csv: "native BI CSV",
+    rowCount: 1,
+    filename: "Dunn_BI.csv",
+    warnings: [],
+    generatedAt: "2026-12-09T01:00:00Z",
+  }),
+});
+
 const controller = testRequire(
   "./dunnItemSales.controller",
 ) as typeof import("./dunnItemSales.controller");
@@ -134,7 +169,7 @@ function responseRecorder() {
   let code = 200;
   let body: unknown;
   const headers: Record<string, unknown> = {};
-  const response = {
+  const response = Object.assign(new EventEmitter(), {
     status(value: number) {
       code = value;
       return this;
@@ -151,7 +186,7 @@ function responseRecorder() {
       headers[name] = value;
       return this;
     },
-  } as Response;
+  }) as Response;
   return { response, status: () => code, body: () => body, headers };
 }
 const selection = [
@@ -161,12 +196,13 @@ const request = (
   body: unknown = {},
   params: unknown = {},
   query: unknown = {},
-) => ({ body, params, query }) as Request;
+) => ({ body, params, query, headers: {} }) as Request;
 
 test.beforeEach(() => {
   mode = "allowed";
   permittedStoreIds = [109];
   catalogUnavailable = false;
+  exportTimesOut = false;
   calls = [];
   updateConflict = false;
   nameConflict = false;
@@ -212,6 +248,88 @@ test("bootstrap restricts availability and stores to the current user's store nu
     [109],
   ]);
   assert.equal(res.headers["Cache-Control"], "no-store");
+});
+
+test("the code picker bootstraps without fetching stored group lists", async () => {
+  const res = responseRecorder();
+  await controller.getDunnItemSalesBootstrap(
+    request({}, {}, { includeGroups: "false" }),
+    res.response,
+  );
+  assert.deepEqual((res.body() as { groups: unknown[] }).groups, []);
+  assert.equal(
+    (res.body() as { canSearchCatalog: boolean }).canSearchCatalog,
+    true,
+  );
+  assert.equal(
+    calls.some((call) => call.name === "list"),
+    false,
+  );
+});
+
+test("xFormity group requests scope both saved lists and their history", async () => {
+  const req = request({}, {}, { groupCodeSystem: "xformity" });
+  const bootstrap = responseRecorder();
+  await controller.getDunnItemSalesBootstrap(req, bootstrap.response);
+  assert.deepEqual(calls.find((call) => call.name === "list")?.args, [true]);
+  const history = responseRecorder();
+  await controller.getDunnItemSalesGroupAudit(req, history.response);
+  assert.equal(
+    (
+      calls.find((call) => call.name === "audit")?.args[1] as {
+        xformityOnly?: boolean;
+      }
+    ).xformityOnly,
+    true,
+  );
+  const rawSave = responseRecorder();
+  await controller.postDunnItemSalesGroup(
+    request(
+      { name: "Old", items: selection, defaultStoreIds: [] },
+      {},
+      req.query,
+    ),
+    rawSave.response,
+  );
+  assert.equal(rawSave.status(), 400);
+  assert.ok(!calls.some((call) => call.name === "create"));
+});
+
+test("an xFormity saved export resolves its current version and rejects substitutions", async () => {
+  const query = { groupCodeSystem: "xformity" };
+  const body = {
+    startDate: "2026-10-01",
+    endDate: "2026-10-01",
+    storeIds: [109],
+    groupId: 5,
+    groupVersion: 2,
+  };
+  const exported = responseRecorder();
+  await controller.postDunnItemSalesExport(
+    request(body, {}, query),
+    exported.response,
+  );
+  assert.equal(exported.status(), 200);
+  assert.deepEqual(
+    (
+      calls.find((call) => call.name === "export")?.args[0] as {
+        items: unknown[];
+      }
+    ).items,
+    group.items,
+  );
+  const stale = responseRecorder();
+  await controller.postDunnItemSalesExport(
+    request({ ...body, groupVersion: 1 }, {}, query),
+    stale.response,
+  );
+  assert.equal(stale.status(), 409);
+  const substituted = responseRecorder();
+  await controller.postDunnItemSalesExport(
+    request({ ...body, items: selection }, {}, query),
+    substituted.response,
+  );
+  assert.equal(substituted.status(), 400);
 });
 
 test("ordinary Dunn viewers can edit shared groups; actor identity comes from auth, not the body", async () => {
@@ -417,6 +535,30 @@ test("duplicate names have a separate 409 code from stale edits", async () => {
   assert.equal((res.body() as { error: string }).error, "name_conflict");
 });
 
+test("explicit xFormity lookup respects store scope and the original catalog stays available", async () => {
+  for (const [codeSystem, expected] of [
+    ["xformity", "xformity"],
+    ["plum", "catalog"],
+  ] as const) {
+    const res = responseRecorder();
+    await controller.postDunnItemSalesCatalog(
+      request({ storeIds: [109], codeSystem, ids: ["2778"] }),
+      res.response,
+    );
+    assert.equal(res.status(), 200);
+    assert.deepEqual(calls.at(-1), {
+      name: expected,
+      args: [{ storeIds: [109], ids: ["2778"], search: undefined }],
+    });
+  }
+  const invalid = responseRecorder();
+  await controller.postDunnItemSalesCatalog(
+    request({ storeIds: [109], codeSystem: "other" }),
+    invalid.response,
+  );
+  assert.equal(invalid.status(), 400);
+});
+
 test("unseeded catalog returns an explicit 503 instead of an empty search", async () => {
   catalogUnavailable = true;
   const res = responseRecorder();
@@ -439,4 +581,93 @@ test("bootstrap availability uses only stores left in the active DSR selector", 
   assert.deepEqual(calls.find((call) => call.name === "availability")?.args, [
     [109],
   ]);
+});
+
+test("an Athena export timeout returns actionable JSON with the proxy request ID", async () => {
+  exportTimesOut = true;
+  const res = responseRecorder();
+  const req = request({
+    startDate: "2026-10-01",
+    endDate: "2026-10-28",
+    storeIds: [109],
+    items: selection,
+  });
+  const requestId = "4c88631b-1167-4964-8884-e21f01e6a9a3";
+  req.headers["x-request-id"] = requestId;
+  await controller.postDunnItemSalesExport(req, res.response);
+  assert.equal(res.status(), 504);
+  const body = res.body() as { error: string; detail: string };
+  assert.equal(body.error, "export_query_timeout");
+  assert.match(body.detail, /210 seconds/);
+  assert.equal(res.headers["X-Request-Id"], requestId);
+  assert.equal(
+    (calls.find((c) => c.name === "export")?.args[1] as { requestId: string })
+      .requestId,
+    requestId,
+  );
+});
+
+test("BI uses the authorized store list and same saved group for native reports", async () => {
+  const bootstrap = responseRecorder();
+  await controller.getDunnItemSalesBootstrap(
+    request({}, {}, { source: "xformity" }),
+    bootstrap.response,
+  );
+  assert.deepEqual(calls.find((c) => c.name === "biAvailability")?.args, [
+    [109],
+  ]);
+  assert.equal(
+    (bootstrap.body() as { updatedAt: string }).updatedAt,
+    "2026-12-08T19:00:00Z",
+  );
+  const catalog = responseRecorder();
+  await controller.postDunnItemSalesCatalog(
+    request({ source: "xformity", storeIds: [109], search: "7001" }),
+    catalog.response,
+  );
+  assert.deepEqual(calls.find((c) => c.name === "biCatalog")?.args, [
+    { storeIds: [109], search: "7001", ids: undefined },
+  ]);
+  const exportResponse = responseRecorder();
+  await controller.postDunnItemSalesExport(
+    request(
+      {
+        source: "xformity",
+        groupId: 5,
+        groupVersion: 2,
+        storeIds: [109],
+        startDate: "2026-12-08",
+        endDate: "2026-12-08",
+      },
+      {},
+      { groupCodeSystem: "xformity" },
+    ),
+    exportResponse.response,
+  );
+  assert.equal(exportResponse.body(), "native BI CSV");
+  assert.deepEqual(
+    (calls.find((c) => c.name === "biExport")?.args[0] as { items: unknown })
+      .items,
+    group.items,
+  );
+  assert.equal(
+    calls.some((c) => c.name === "export"),
+    false,
+  );
+});
+
+test("unsupported sales source and out-of-scope BI store are rejected", async () => {
+  const invalid = responseRecorder();
+  await controller.postDunnItemSalesCatalog(
+    request({ source: "typo", storeIds: [109] }),
+    invalid.response,
+  );
+  assert.equal(invalid.status(), 400);
+  const denied = responseRecorder();
+  await controller.postDunnItemSalesExport(
+    request({ source: "xformity", storeIds: [999] }),
+    denied.response,
+  );
+  assert.equal(denied.status(), 403);
+  assert.equal(calls.length, 0);
 });

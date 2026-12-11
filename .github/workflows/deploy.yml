@@ -14,6 +14,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  authentication-tests:
+    uses: ./.github/workflows/auth-access.yml
+
   daily-sales-report-parity:
     runs-on: ubuntu-latest
     defaults:
@@ -96,6 +99,7 @@ jobs:
         ezcater-tests,
         dunn-hot-cold-tests,
         item-sales-tests,
+        authentication-tests,
       ]
     runs-on: ubuntu-latest
     steps:
@@ -147,13 +151,16 @@ jobs:
           ls -la plum_scraping/scripts/fetch_daily_sales.py
           ls -la plum_scraping/scripts/fetch_daily_labor.py
           ls -la plum_scraping/scripts/backfill_dunn_daily_sales.py
+          ls -la plum_scraping/scripts/fetch_mooyah_daily_sales.py
           ls -la plum_scraping/scripts/fetch_dunn_daily_labor.py
+          ls -la plum_scraping/scripts/fetch_dunn_item_mix.py
           ls -la plum_scraping/scripts/fetch_toast_daily_metrics.py
           ls -la plum_scraping/scripts/rusty_plum_host_service.py
           ls -la plum_scraping/scripts/ezcater_browser_host.py
           ls -la gcp-backend/src/services/ezcaterPortal/scraping/browser_login.py
           ls -la gcp-backend/src/services/ezcaterPortal/scraping/portal_http_worker.py
           ls -la plum_scraping/data/dunn_sspk_inventory.csv
+          ls -la plum_scraping/data/mooyah_sales_store_mapping.json
           ls -la plum_scraping/data/plum_store_mapping.json
           ls -la plum_scraping/deploy/install_rusty_plum_host.sh
           ls -la plum_scraping/deploy/rusty-plum-host.service
@@ -171,13 +178,16 @@ jobs:
           sudo -n cp plum_scraping/scripts/fetch_daily_sales.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/fetch_daily_labor.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/backfill_dunn_daily_sales.py /opt/gcp-analytics/plum_scraping/scripts/
+          sudo -n cp plum_scraping/scripts/fetch_mooyah_daily_sales.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/fetch_dunn_daily_labor.py /opt/gcp-analytics/plum_scraping/scripts/
+          sudo -n cp plum_scraping/scripts/fetch_dunn_item_mix.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/fetch_toast_daily_metrics.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/rusty_plum_host_service.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/ezcater_browser_host.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp gcp-backend/src/services/ezcaterPortal/scraping/*.py /opt/gcp-analytics/plum_scraping/scripts/ezcaterPortal/scraping/
           sudo -n cp gcp-backend/src/services/ezcaterPortal/config/accounts.json /opt/gcp-analytics/plum_scraping/scripts/ezcaterPortal/config/
           sudo -n cp plum_scraping/data/dunn_sspk_inventory.csv /opt/gcp-analytics/plum_scraping/data/
+          sudo -n cp plum_scraping/data/mooyah_sales_store_mapping.json /opt/gcp-analytics/plum_scraping/data/
           sudo -n cp plum_scraping/data/plum_store_mapping.json /opt/gcp-analytics/plum_scraping/data/
           sudo -n cp plum_scraping/deploy/install_rusty_plum_host.sh /opt/gcp-analytics/plum_scraping/deploy/
           sudo -n cp plum_scraping/deploy/rusty-plum-host.service /opt/gcp-analytics/plum_scraping/deploy/
@@ -186,6 +196,9 @@ jobs:
           sudo -n install -d -m 0755 /opt/gcp-analytics/deploy
           sudo -n install -m 0644 deploy/ezcater.compose.yml /opt/gcp-analytics/deploy/ezcater.compose.yml
           sudo -n install -m 0755 deploy/deploy_ezcater.sh /opt/gcp-analytics/deploy/deploy_ezcater.sh
+
+      - name: Configure iTrade upload limits and Dunn item sales export timeout
+        run: sudo -n python3 deploy/configure_itrade_uploads.py
 
       - name: Deploy on VPS
         run: |

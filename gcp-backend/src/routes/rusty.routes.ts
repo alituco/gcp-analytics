@@ -32,12 +32,15 @@ import {
   listDailySalesTrafficExportStores,
   exportDailySalesTrafficCsv,
   getPlumSettings,
+  getRustyReportOptions,
   putPlumSettings,
   putPlumStoreComp,
   getPlumRuns,
   getPlumIngestionSettings,
   putPlumIngestionSettings,
   getPlumIngestionRuns,
+  getDunnItemMappingReview,
+  reviewDunnItemMapping,
   getRustyPosSourceRouting,
   resolvePlumIngestionSalesAnomaly,
   runPlumManualDryIngestion,
@@ -76,8 +79,15 @@ import {
   putFranchiseeInvoiceAdminStoreConfig,
 } from "../controllers/franchiseeInvoiceAdmin.controller";
 import { requireAuth } from "../middleware/requireAuth";
+import { getSiteZeus } from "../controllers/siteZeus.controller";
 
 export const rustyRoutes = Router();
+rustyRoutes.get("/rusty/site-zeus", requireAuth, getSiteZeus);
+rustyRoutes.get(
+  "/rusty/plum/report-options",
+  requireAuth,
+  getRustyReportOptions,
+);
 
 // Smoke test
 rustyRoutes.get("/rusty/hello", requireAuth, hello);
@@ -165,6 +175,16 @@ rustyRoutes.get(
   "/rusty/plum/ingestion-runs",
   requireAuth,
   getPlumIngestionRuns,
+);
+rustyRoutes.get(
+  "/dunn/plum/item-mappings/:id/review",
+  requireAuth,
+  getDunnItemMappingReview,
+);
+rustyRoutes.post(
+  "/dunn/plum/item-mappings/:id/review",
+  requireAuth,
+  reviewDunnItemMapping,
 );
 rustyRoutes.get(
   "/rusty/plum/source-routing",

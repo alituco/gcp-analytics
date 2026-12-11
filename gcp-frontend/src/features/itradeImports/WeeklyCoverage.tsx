@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { useEffect, useState } from "react";
 
 import { withBase } from "@/src/lib/api/client";
@@ -33,11 +34,14 @@ export function WeeklyCoverage() {
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch(withBase("/api/admin/itrade/coverage"), {
-          credentials: "include",
-          cache: "no-store",
-          signal: controller.signal,
-        });
+        const response = await accessFetch(
+          withBase("/api/admin/itrade/coverage"),
+          {
+            credentials: "include",
+            cache: "no-store",
+            signal: controller.signal,
+          },
+        );
         if (!response.ok) throw new Error();
         const data: Coverage = await response.json();
         if (!controller.signal.aborted) setCoverage(data);

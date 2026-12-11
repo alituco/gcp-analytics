@@ -1,3 +1,7 @@
+import {
+  postgresAccessPredicate,
+  queryWithAccessScope,
+} from "../services/accessV2/sqlScope";
 import { createHash } from "node:crypto";
 import { pool } from "../config/db";
 
@@ -723,6 +727,38 @@ export async function listEnabledPlumIngestionStores(
         store.store_key
     `,
     [brandKey],
+  );
+  return rows;
+}
+
+/** Resolve this run's live MOOYAH discoveries without changing existing store metadata. */
+export async function resolveDiscoveredMooyahStores(
+  runId: number,
+  discovered: Array<{ storeKey: string; storeName: string }>,
+): Promise<DbPlumIngestionStoreConfig[]> {
+  const keys = discovered.map((store) => store.storeKey);
+  const names = discovered.map((store) => store.storeName);
+  await pool.query(
+    `INSERT INTO public.stores (brand_key, store_key, display_name, owner_franchisee_id, is_active, comp)
+     SELECT 'mooyah', candidate.store_key, candidate.name, owner.id, false, false
+     FROM unnest($1::text[], $2::text[]) AS candidate(store_key, name)
+     JOIN public.franchisees owner ON owner.name = 'Mooyah / Ownership Unconfirmed'
+     WHERE EXISTS (
+       SELECT 1 FROM public.plum_ingestion_runs
+       WHERE id = $3 AND brand_key = 'mooyah' AND status = 'running' AND finished_at IS NULL FOR SHARE
+     ) AND NOT EXISTS (
+       SELECT 1 FROM public.stores existing WHERE existing.brand_key = 'mooyah'
+         AND ltrim(existing.store_key, '0') = candidate.store_key
+     )
+     ON CONFLICT (brand_key, store_key) DO NOTHING`,
+    [keys, names, runId],
+  );
+  // A separate statement sees concurrent store inserts at READ COMMITTED.
+  const { rows } = await pool.query<DbPlumIngestionStoreConfig>(
+    `SELECT id AS store_id, ltrim(store_key, '0') AS store_key, display_name AS store_name
+     FROM public.stores WHERE brand_key = 'mooyah'
+       AND ltrim(store_key, '0') = ANY($1::text[])`,
+    [keys],
   );
   return rows;
 }
@@ -1516,6 +1552,22 @@ export async function createPlumIngestionRun(input: {
   return mapIngestionRunRow(run);
 }
 
+/** Only the worker that claims this pending brand/date may ingest its response. */
+export async function claimPlumIngestionRun(
+  runId: number,
+  brandKey: string,
+  targetDate: string,
+): Promise<boolean> {
+  const result = await pool.query(
+    `UPDATE plum_ingestion_runs
+     SET status = 'running', started_at = now()
+     WHERE id = $1 AND brand_key = $2 AND target_busi_date = $3::date
+       AND status = 'pending' AND finished_at IS NULL`,
+    [runId, brandKey, targetDate],
+  );
+  return result.rowCount === 1;
+}
+
 /** Mark a run as "running" with started_at = now(). */
 export async function markPlumIngestionRunRunning(
   runId: number,
@@ -1539,6 +1591,7 @@ export async function updatePlumIngestionRunProgress(
     rowsUpserted: number;
     rowsFailed: number;
   },
+  onlyWhileRunning = false,
 ): Promise<void> {
   await pool.query(
     `
@@ -1546,7 +1599,7 @@ export async function updatePlumIngestionRunProgress(
       SET rows_attempted = $2,
           rows_upserted  = $3,
           rows_failed    = $4
-      WHERE id = $1
+      WHERE id = $1 ${onlyWhileRunning ? "AND status = 'running' AND finished_at IS NULL" : ""}
     `,
     [runId, counts.rowsAttempted, counts.rowsUpserted, counts.rowsFailed],
   );
@@ -1562,10 +1615,11 @@ export async function markPlumIngestionRunSucceeded(
   },
   sourceUsed?: DbPlumIngestionRunSource,
   details?: {
+    onlyWhileRunning?: boolean;
     failedRows?: DbPlumIngestionRunFailedRow[];
     upsertedRows?: DbPlumIngestionRunUpsertedRow[];
   },
-): Promise<void> {
+): Promise<boolean> {
   const columns = await getPlumIngestionRunsColumnPresence();
   const sets = [
     "status         = 'succeeded'",
@@ -1606,14 +1660,15 @@ export async function markPlumIngestionRunSucceeded(
     );
   }
 
-  await pool.query(
+  const result = await pool.query(
     `
       UPDATE plum_ingestion_runs
       SET ${sets.join(",\n          ")}
-      WHERE id = $1
+      WHERE id = $1 ${details?.onlyWhileRunning ? "AND status = 'running' AND finished_at IS NULL" : ""}
     `,
     values,
   );
+  return result.rowCount === 1;
 }
 
 /** Mark a run as partial after saving all valid rows. */
@@ -1626,11 +1681,12 @@ export async function markPlumIngestionRunPartial(
   },
   errorText: string,
   details?: {
+    onlyWhileRunning?: boolean;
     sourceUsed?: DbPlumIngestionRunSource;
     failedRows?: DbPlumIngestionRunFailedRow[];
     upsertedRows?: DbPlumIngestionRunUpsertedRow[];
   },
-): Promise<void> {
+): Promise<boolean> {
   const columns = await getPlumIngestionRunsColumnPresence();
   const sets = [
     "status         = 'partial'",
@@ -1670,14 +1726,15 @@ export async function markPlumIngestionRunPartial(
     );
   }
 
-  await pool.query(
+  const result = await pool.query(
     `
       UPDATE public.plum_ingestion_runs
       SET ${sets.join(",\n          ")}
-      WHERE id = $1
+      WHERE id = $1 ${details?.onlyWhileRunning ? "AND status = 'running' AND finished_at IS NULL" : ""}
     `,
     values,
   );
+  return result.rowCount === 1;
 }
 
 /** Mark a run as failed with error text. */
@@ -1690,10 +1747,11 @@ export async function markPlumIngestionRunFailed(
     rowsFailed: number;
   },
   details?: {
+    onlyWhileRunning?: boolean;
     failedRows?: DbPlumIngestionRunFailedRow[];
     upsertedRows?: DbPlumIngestionRunUpsertedRow[];
   },
-): Promise<void> {
+): Promise<boolean> {
   const columns = await getPlumIngestionRunsColumnPresence();
   const sets = [
     "status         = 'failed'",
@@ -1728,14 +1786,15 @@ export async function markPlumIngestionRunFailed(
     );
   }
 
-  await pool.query(
+  const result = await pool.query(
     `
       UPDATE plum_ingestion_runs
       SET ${sets.join(",\n          ")}
-      WHERE id = $1
+      WHERE id = $1 ${details?.onlyWhileRunning ? "AND status = 'running' AND finished_at IS NULL" : ""}
     `,
     values,
   );
+  return result.rowCount === 1;
 }
 
 /**
@@ -1810,10 +1869,33 @@ export async function upsertPlumDailyStoreSales(
     tax: string;
     scrapedAt: Date;
     noData: boolean;
+    observedZeroCashRollup?: boolean;
     source: DbPosDailySalesSource;
   }>,
+  activeRunId?: number,
+  mode: "normal" | "mooyah_missing" = "normal",
 ): Promise<DbPlumDailySalesUpsertedRow[]> {
   if (rows.length === 0) return [];
+  if (
+    mode === "mooyah_missing" &&
+    (activeRunId === undefined ||
+      rows.some(
+        (r) =>
+          r.brandKey !== "mooyah" ||
+          r.source !== "plum_pos" ||
+          (r.noData &&
+            !(
+              r.observedZeroCashRollup === true &&
+              r.transCount === 0 &&
+              r.netSales === "0.00" &&
+              r.grossSales === "0.00" &&
+              r.tax === "0.00"
+            )),
+      ))
+  )
+    throw new Error(
+      "A missing-only backfill requires an active MOOYAH run and verified Plum observations",
+    );
 
   // Build a VALUES clause for batch upsert
   const values: unknown[] = [];
@@ -1839,6 +1921,17 @@ export async function upsertPlumDailyStoreSales(
     idx += 10;
   }
 
+  // A timeout must win over a late host response. The row lock orders each batch
+  // against the timeout update, including runs dequeued by a second backend worker.
+  let runJoin = "";
+  if (activeRunId !== undefined) {
+    values.push(activeRunId);
+    runJoin = `JOIN (
+      SELECT brand_key FROM public.plum_ingestion_runs
+      WHERE id = $${values.length} AND status = 'running' AND finished_at IS NULL
+      FOR SHARE
+    ) active_run ON active_run.brand_key = incoming.brand_key`;
+  }
   const sql = `
     WITH incoming (
       brand_key,
@@ -1869,6 +1962,8 @@ export async function upsertPlumDailyStoreSales(
       incoming.no_data,
       incoming.source
     FROM incoming
+    ${runJoin}
+    ${mode === "mooyah_missing" ? "JOIN public.mooyah_sales_reporting_stores rs ON rs.store_id=incoming.store_id JOIN public.stores s ON s.id=rs.store_id AND s.brand_key=incoming.brand_key" : ""}
     WHERE (
       incoming.source = 'toast_pos'
       AND EXISTS (
@@ -1912,9 +2007,11 @@ export async function upsertPlumDailyStoreSales(
       updated_at  = now()
     -- The source-period filter above protects inserts. This conflict rule also
     -- keeps an Altametrics fallback from replacing an existing Plum row.
-    WHERE EXCLUDED.source = 'toast_pos'
+    WHERE (EXCLUDED.source = 'toast_pos'
        OR EXCLUDED.source = 'plum_pos'
-       OR plum_daily_store_sales.source = 'altametrics'
+       OR plum_daily_store_sales.source = 'altametrics')
+    ${activeRunId === undefined ? "" : "AND EXCLUDED.scraped_at >= plum_daily_store_sales.scraped_at"}
+    ${mode === "mooyah_missing" ? "AND plum_daily_store_sales.no_data AND plum_daily_store_sales.source='plum_pos' AND (plum_daily_store_sales.net_sales,plum_daily_store_sales.gross_sales,plum_daily_store_sales.tax,plum_daily_store_sales.trans_count) IS DISTINCT FROM (0::numeric,0::numeric,0::numeric,0)" : ""}
     RETURNING
       store_id,
       business_date::text AS business_date,
@@ -2397,7 +2494,7 @@ export async function getPlumDailySalesForDates(
       p.source,
       p.scraped_at
     FROM plum_daily_store_sales p
-    JOIN stores s ON s.id = p.store_id
+    JOIN stores s ON s.id = p.store_id AND s.brand_key = p.brand_key
     WHERE p.brand_key = $1
       AND p.business_date >= $2::date
       AND p.business_date <= $3::date
@@ -2503,7 +2600,7 @@ export async function getPosCanonicalDailySalesForDates(
       p.source_system AS source,
       p.source_scraped_at AS scraped_at
     FROM public.pos_daily_store_sales_canonical p
-    JOIN public.stores s ON s.id = p.store_id
+    JOIN public.stores s ON s.id = p.store_id AND s.brand_key = p.brand_key
     WHERE p.brand_key = $1
       AND p.business_date >= $2::date
       AND p.business_date <= $3::date
@@ -2573,6 +2670,7 @@ export async function getRustyAuthoritativeDailySalesTrafficForDates(
      AND serving.store_id = p.store_id
      AND serving.business_date = p.business_date
     WHERE p.brand_key = $1
+      AND ${postgresAccessPredicate({ store: "p.store_id", date: "p.business_date" })}
       AND p.business_date >= $2::date
       AND p.business_date <= $3::date
       ${storeFilter}
@@ -2580,7 +2678,9 @@ export async function getRustyAuthoritativeDailySalesTrafficForDates(
   `;
 
   const { rows } =
-    await pool.query<DbRustyAuthoritativeDailySalesTrafficQueryRow>(
+    await queryWithAccessScope<DbRustyAuthoritativeDailySalesTrafficQueryRow>(
+      pool,
+      "rusty_taco",
       sql,
       params,
     );
@@ -2655,7 +2755,7 @@ export async function getPlumDailyLaborForDates(
       p.source,
       p.scraped_at
     FROM plum_daily_store_labor p
-    JOIN stores s ON s.id = p.store_id
+    JOIN stores s ON s.id = p.store_id AND s.brand_key = p.brand_key
     WHERE p.brand_key = $1
       AND p.business_date >= $2::date
       AND p.business_date <= $3::date

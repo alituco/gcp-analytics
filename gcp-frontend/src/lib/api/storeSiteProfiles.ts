@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "./client";
 
 export type StoreRatePeriod = {
@@ -84,7 +85,7 @@ export async function getStoreSiteProfiles(
   brandKey: string,
 ): Promise<GetStoreSiteProfilesResponse> {
   const path = `/api/store-site-profiles?brand=${encodeURIComponent(brandKey)}`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -99,7 +100,7 @@ export async function updateStoreSiteProfile(
   body: UpdateStoreSiteProfileBody,
 ): Promise<UpdateStoreSiteProfileResponse> {
   const path = `/api/store-site-profiles/${encodeURIComponent(String(storeId))}`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: {
@@ -118,7 +119,7 @@ export async function updateStoreSiteProfileTags(
   body: UpdateStoreSiteProfileTagsBody,
 ): Promise<UpdateStoreSiteProfileTagsResponse> {
   const path = `/api/store-site-profiles/${encodeURIComponent(String(storeId))}/tags`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: {

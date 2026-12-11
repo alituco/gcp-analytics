@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 
 import type {
@@ -8,7 +9,7 @@ import type {
 
 export async function fetchRustyStoreOptions(): Promise<StoreOption[]> {
   const path = "/api/rusty/franchisee-scorecard/stores";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -55,7 +56,7 @@ export async function fetchRustyFranchiseeScorecard(input: {
     peerType: input.peerType,
   });
   const path = `/api/rusty/franchisee-scorecard?${qs.toString()}`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });

@@ -14,6 +14,7 @@ interface SegmentTableProps {
   title?: string;
   showComparison?: boolean;
   hierarchy?: RevCenterHierarchyConfig;
+  coverageNote?: string;
 }
 
 const formatCurrency = (value: number): string => {
@@ -122,6 +123,7 @@ export default function SegmentTable({
   title = "Segment Breakdown",
   showComparison = true,
   hierarchy = RUSTY_REV_CENTER_HIERARCHY,
+  coverageNote,
 }: SegmentTableProps) {
   const showRevCenter = data.some((row) => row.revCenterId);
   const showCompSalesColumn = showComparison && !showRevCenter;
@@ -174,7 +176,12 @@ export default function SegmentTable({
     );
     if (unmatchedLeaves.length > 0) {
       groups.push(
-        buildRevCenterGroup("other", "No Data", "#6b7280", unmatchedLeaves),
+        buildRevCenterGroup(
+          "other",
+          hierarchy.unmatchedLabel ?? "No Data",
+          "#6b7280",
+          unmatchedLeaves,
+        ),
       );
     }
 
@@ -195,6 +202,9 @@ export default function SegmentTable({
         <Card.Title className="mb-0">{title}</Card.Title>
       </Card.Header>
       <Card.Body className="p-0">
+        {coverageNote && (
+          <p className="text-muted fs-12 mb-2">{coverageNote}</p>
+        )}
         <div className="daily-sales-segment-table__desktop">
           <Table
             className="table mb-0 text-nowrap daily-sales-segment-table"

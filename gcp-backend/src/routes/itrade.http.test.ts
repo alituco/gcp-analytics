@@ -8,6 +8,10 @@ import jwt from "jsonwebtoken";
 import { pool } from "../config/db";
 import { env } from "../config/env";
 import type { DbUser } from "../repositories/users.repo";
+import {
+  AccessRepository,
+  type AccountAuthorization,
+} from "../services/accessV2/repository";
 import type { ingestPurchaseUpload } from "../services/recipeCatalog/imports/ingestPurchaseUpload";
 
 test("only an active platform administrator can view iTrade coverage, preview and import a file", async (t) => {
@@ -19,8 +23,51 @@ test("only an active platform administrator can view iTrade coverage, preview an
     password_hash: "unused",
     is_active: true,
     access_profile: "standard",
+    authorization_version: 2,
   };
   let admin = false;
+  const origin = "https://dashboard.example.test";
+  const originalOrigin = process.env.AUTH_PUBLIC_ORIGIN;
+  process.env.AUTH_PUBLIC_ORIGIN = origin;
+  t.after(() => {
+    if (originalOrigin === undefined) delete process.env.AUTH_PUBLIC_ORIGIN;
+    else process.env.AUTH_PUBLIC_ORIGIN = originalOrigin;
+  });
+  t.mock.method(
+    AccessRepository.prototype,
+    "loadForAuthorization",
+    async (userId: number): Promise<AccountAuthorization> => {
+      assert.equal(userId, user.id);
+      return {
+        user,
+        access: {
+          user,
+          stores: [],
+          organizationNames: {},
+          snapshot: {
+            account: {
+              userId: user.id,
+              isActive: user.is_active,
+              authorizationVersion: 2,
+              rolloutState: "v2_enforced",
+              revision: 1,
+            },
+            platformAdmin:
+              admin && user.access_profile === "standard"
+                ? { isActive: true, revision: 1 }
+                : null,
+            staffProfiles: [],
+            memberships: [],
+            organizations: [],
+            dbacGrant: "read",
+            dbacRevision: 1,
+            brandModulesRevision: 1,
+            brandModuleApprovals: [],
+          },
+        },
+      };
+    },
+  );
   const purchaseWeek = {
     weekStart: "2026-11-30",
     weekEnd: "2026-12-06",
@@ -96,33 +143,43 @@ test("only an active platform administrator can view iTrade coverage, preview an
   ) =>
     fetch(base + "/admin/itrade/" + path, {
       method: "POST",
-      headers: { cookie, "content-type": contentType },
+      headers: { cookie, origin, "content-type": contentType },
       body: bytes,
     });
-  const capabilities = async (): Promise<string[]> =>
-    (await (await fetch(base + "/auth/me", { headers: { cookie } })).json())
-      .user.capabilities;
+  const assertPilotAccess = async (expected: boolean) => {
+    const response = await fetch(base + "/auth/me", { headers: { cookie } });
+    assert.equal(response.status, 200);
+    const { user: effective } = await response.json();
+    assert.equal(effective.capabilities.includes("itrade.import"), expected);
+    assert.equal(
+      effective.capabilities.includes("mooyah.recipes.manage"),
+      expected,
+    );
+    assert.equal(effective.recipeCatalogBrands.includes("mooyah"), expected);
+  };
   const preview = "preview?filename=Product%20Analysis.csv";
   const sha = "0".repeat(64);
   const apply = "import?filename=Product%20Analysis.csv&sha256=" + sha;
   const reviewUrl = base + "/admin/itrade/reviews";
-  const postReview = () =>
-    fetch(reviewUrl, {
+  const postReview = (path = "") =>
+    fetch(reviewUrl + path, {
       method: "POST",
       headers: {
         cookie,
+        origin,
         "content-type": "application/json",
       },
       body: "{}",
     });
   assert.equal((await postReview()).status, 403);
+  assert.equal((await postReview("/visibility")).status, 403);
   assert.equal((await fetch(reviewUrl)).status, 401);
   assert.equal((await fetch(reviewUrl, { headers: { cookie } })).status, 403);
   const coverageUrl = base + "/admin/itrade/coverage";
   assert.equal((await fetch(coverageUrl)).status, 401);
   assert.equal((await fetch(coverageUrl, { headers: { cookie } })).status, 403);
   assert.equal((await fetch(base + "/admin/itrade/access")).status, 401);
-  assert.ok(!(await capabilities()).includes("itrade.import"));
+  await assertPilotAccess(false);
   assert.equal((await upload(preview)).status, 403);
   assert.equal((await upload(apply)).status, 403);
   assert.equal(calls.length, 0);
@@ -140,6 +197,7 @@ test("only an active platform administrator can view iTrade coverage, preview an
     400,
   );
   assert.equal((await postReview()).status, 400);
+  assert.equal((await postReview("/visibility")).status, 400);
   const coverage = await fetch(coverageUrl, { headers: { cookie } });
   assert.equal(coverage.status, 200);
   assert.equal(coverage.headers.get("Cache-Control"), "private, no-store");
@@ -147,7 +205,7 @@ test("only an active platform administrator can view iTrade coverage, preview an
     asOf: "2026-12-04",
     weeks: [purchaseWeek],
   });
-  assert.ok((await capabilities()).includes("itrade.import"));
+  await assertPilotAccess(true);
   assert.equal((await upload("preview?filename=..%2Ffake.csv")).status, 400);
   assert.equal((await upload("import?filename=a.csv")).status, 400);
   assert.equal((await upload(preview, body, "text/plain")).status, 415);
@@ -179,5 +237,5 @@ test("only an active platform administrator can view iTrade coverage, preview an
   user.is_active = true;
   user.access_profile = "dbac_reporting";
   assert.equal((await upload(apply)).status, 403);
-  assert.ok(!(await capabilities()).includes("itrade.import"));
+  await assertPilotAccess(false);
 });

@@ -1,3 +1,4 @@
+import { auditUser } from "../services/auth/impersonation";
 import type { Request, Response } from "express";
 
 import {
@@ -186,7 +187,7 @@ export async function putDunnReciprofityRecipeTags(
       brandKey: DUNN_BRAND_KEY,
       recipeId,
       tags: requestBody(req.body).tags,
-      userId: authz.user.id,
+      userId: auditUser(req, authz.user).id,
     });
     if (!saved) {
       return res.status(404).json({

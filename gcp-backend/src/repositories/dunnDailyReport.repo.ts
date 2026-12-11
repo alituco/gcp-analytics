@@ -1,3 +1,8 @@
+import {
+  postgresAccessPredicate,
+  queryWithAccessScope,
+} from "../services/accessV2/sqlScope";
+import { getAccessExecution } from "../services/accessV2/runtime";
 import { pool } from "../config/db";
 
 export const DUNN_REPORT_GROUPS = ["corporate", "zone_1", "zone_2"] as const;
@@ -59,7 +64,9 @@ function mapStore(row: DbDunnStoreRow): DunnDailyReportStore {
 export async function listDunnDailyReportStores(
   includeInactive = false,
 ): Promise<DunnDailyReportStore[]> {
-  const { rows } = await pool.query<DbDunnStoreRow>(
+  const { rows } = await queryWithAccessScope<DbDunnStoreRow>(
+    pool,
+    "dunn_brothers",
     `
       SELECT
         s.id AS store_id,
@@ -79,11 +86,13 @@ export async function listDunnDailyReportStores(
         SELECT max(d.business_date) AS last_business_date
         FROM public.dunn_daily_store_sales d
         WHERE d.brand_key = s.brand_key
+          AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
           AND d.store_id = s.id
       ) latest ON true
       WHERE s.brand_key = 'dunn_brothers'
+        AND ${postgresAccessPredicate({ store: "s.id" })}
         AND s.store_key ~ '^[0-9]+$'
-        AND ($1::boolean OR s.is_active = true)
+        AND ($1::boolean OR s.is_active = true OR ${Boolean(getAccessExecution())})
       ORDER BY
         CASE g.report_group
           WHEN 'corporate' THEN 1
@@ -239,12 +248,14 @@ export async function getDunnDailyReportMetricRows(input: {
 }): Promise<DunnDailyReportMetricRow[]> {
   if (input.storeIds.length === 0) return [];
 
-  const { rows } = await pool.query<{
+  const { rows } = await queryWithAccessScope<{
     store_id_num: number | string;
     business_date: string;
     net_sales: number | string;
     trans_count: number | string;
   }>(
+    pool,
+    "dunn_brothers",
     `
       SELECT
         COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int AS store_id_num,
@@ -256,6 +267,7 @@ export async function getDunnDailyReportMetricRows(input: {
         ON s.id = d.store_id
        AND s.brand_key = d.brand_key
       WHERE d.brand_key = 'dunn_brothers'
+        AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
         AND d.business_date >= $1::date
         AND d.business_date <= $2::date
         AND s.store_key ~ '^[0-9]+$'

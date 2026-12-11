@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -94,9 +95,12 @@ async function fetchRoyalty(
   const params = new URLSearchParams({ period });
   if (asOf) params.set("asOf", asOf);
 
-  const res = await fetch(withBase(`/api/rusty/royalty?${params.toString()}`), {
-    credentials: "include",
-  });
+  const res = await accessFetch(
+    withBase(`/api/rusty/royalty?${params.toString()}`),
+    {
+      credentials: "include",
+    },
+  );
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json() as Promise<RoyaltyResponse>;
 }
@@ -138,9 +142,10 @@ function previousCompletedSunday(): string {
 }
 
 const RoyaltyPage = () => {
-  const { checking } = useRequireAnalyticsModule("royalty", {
+  const { checking, user } = useRequireAnalyticsModule("royalty", {
     brandOverride: "rusty_taco",
   });
+  const canManage = !user?.access || user.access.canManagePlatform;
   const [period, setPeriod] = useState<Period>("MTD");
   const [selectedAsOf, setSelectedAsOf] = useState<string | null>(null);
   const [data, setData] = useState<RoyaltyResponse | null>(null);
@@ -324,19 +329,23 @@ const RoyaltyPage = () => {
                 ["export", "Export CSV"],
                 ["options", "Options"],
               ] as Array<[PageView, string]>
-            ).map(([view, label]) => (
-              <Button
-                key={view}
-                variant={activeView === view ? "primary" : "outline-secondary"}
-                onClick={() => {
-                  setActiveView(view);
-                  setExportError(null);
-                  setExportMessage(null);
-                }}
-              >
-                {label}
-              </Button>
-            ))}
+            )
+              .filter(([view]) => canManage || view === "report")
+              .map(([view, label]) => (
+                <Button
+                  key={view}
+                  variant={
+                    activeView === view ? "primary" : "outline-secondary"
+                  }
+                  onClick={() => {
+                    setActiveView(view);
+                    setExportError(null);
+                    setExportMessage(null);
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
           </ButtonGroup>
           {activeView === "report" ? (
             <>

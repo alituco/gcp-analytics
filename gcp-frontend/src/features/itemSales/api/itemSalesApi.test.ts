@@ -39,7 +39,7 @@ test("duplicate group names remain editable while stale versions require a reloa
 test("shared group updates send their saved version and retain a conflict for review", async (context) => {
   const input = {
     name: "Bakery pilot",
-    items: [{ itemId: "0123", itemName: "Muffin", buttonNames: ["Muffin"] }],
+    items: [{ itemId: "xf:0123", itemName: "Muffin", buttonNames: ["Muffin"] }],
     defaultStoreIds: [42],
     version: 3,
   };
@@ -47,7 +47,10 @@ test("shared group updates send their saved version and retain a conflict for re
     globalThis,
     "fetch",
     async (url: unknown, init?: RequestInit) => {
-      assert.equal(url, "/api/dunn/item-sales/groups/7");
+      assert.equal(
+        url,
+        "/api/dunn/item-sales/groups/7?groupCodeSystem=xformity",
+      );
       assert.equal(init?.credentials, "include");
       assert.equal(init?.method, "PUT");
       assert.deepEqual(JSON.parse(String(init?.body)), input);
@@ -74,7 +77,7 @@ test("audit pagination requests the durable server history for a group", async (
     async (url: unknown, init?: RequestInit) => {
       assert.equal(
         url,
-        "/api/dunn/item-sales/audit?groupId=7&beforeId=150&limit=25",
+        "/api/dunn/item-sales/audit?groupId=7&beforeId=150&limit=25&groupCodeSystem=xformity",
       );
       assert.equal(init?.credentials, "include");
       return Response.json({ entries: [], nextCursor: null });
@@ -136,13 +139,56 @@ test("brand clients keep concurrent group, catalog and history requests on their
     rusty.archiveItemGroup(7, 3),
   ]);
   assert.deepEqual(paths, [
-    "/api/dunn/item-sales/bootstrap",
+    "/api/dunn/item-sales/bootstrap?groupCodeSystem=xformity",
     "/api/rusty/item-sales/bootstrap",
     "/api/rusty/item-sales/catalog",
     "/api/rusty/item-sales/groups/7",
     "/api/rusty/item-sales/audit?groupId=7&limit=25",
     "/api/rusty/item-sales/groups/7",
   ]);
+});
+
+test("the BI source routes catalog and bootstrap reads and saves to the shared code-based groups", async (context) => {
+  const captured: { path: string; body?: Record<string, unknown> }[] = [];
+  context.mock.method(
+    globalThis,
+    "fetch",
+    async (url: unknown, init?: RequestInit) => {
+      captured.push({
+        path: String(url),
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      });
+      return Response.json({
+        groups: [],
+        items: [],
+        stores: [],
+        group: { id: 7 },
+        availableThrough: null,
+      });
+    },
+  );
+  const dunn = createItemSalesApi("dunn_brothers");
+  await dunn.fetchItemSalesBootstrap("xformity");
+  await dunn.searchItemSalesCatalog({
+    storeIds: [42],
+    search: "biscuit",
+    source: "xformity",
+    codeSystem: "xformity",
+  });
+  await dunn.saveItemGroup(
+    { name: "Bakery", items: [], defaultStoreIds: [] },
+    7,
+    "xformity",
+  );
+  assert.equal(
+    captured[0].path,
+    "/api/dunn/item-sales/bootstrap?groupCodeSystem=xformity&source=xformity",
+  );
+  assert.equal(captured[1].body?.source, "xformity");
+  assert.equal(
+    captured[2].path,
+    "/api/dunn/item-sales/groups/7?groupCodeSystem=xformity&source=xformity",
+  );
 });
 
 function deferred<T>() {
@@ -231,4 +277,38 @@ test("a client can start fresh requests after development effect cleanup", async
     stores: [],
     availableThrough: null,
   });
+});
+
+test("a full xFormity list is looked up by code in bounded requests", async (context) => {
+  const ids = Array.from({ length: 250 }, (_, i) => String(i + 2000));
+  const batches: string[][] = [];
+  context.mock.method(
+    globalThis,
+    "fetch",
+    async (url: unknown, init?: RequestInit) => {
+      assert.equal(url, "/api/dunn/item-sales/catalog");
+      const input = JSON.parse(String(init?.body));
+      assert.equal(input.codeSystem, "xformity");
+      assert.deepEqual(input.storeIds, [219]);
+      assert.ok(input.ids.length <= 200);
+      batches.push(input.ids);
+      return Response.json({
+        items: input.ids.map((code: string) => ({ itemId: `xf:${code}` })),
+        availableThrough: "2026-12-07",
+        truncated: false,
+      });
+    },
+  );
+  const api = createItemSalesApi("dunn_brothers");
+  const result = await api.searchItemSalesCatalog({
+    storeIds: [219],
+    ids,
+    codeSystem: "xformity",
+  });
+  assert.equal(batches.length, 2);
+  assert.deepEqual(batches.flat(), ids);
+  assert.deepEqual(
+    result.items.map((item) => item.itemId),
+    ids.map((id) => `xf:${id}`),
+  );
 });

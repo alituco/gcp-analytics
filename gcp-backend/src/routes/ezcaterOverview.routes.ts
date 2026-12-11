@@ -1,3 +1,4 @@
+import { canReadAccessModule } from "../services/accessV2/readBoundary";
 import { Router } from "express";
 import { requireAuth } from "../middleware/requireAuth";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
@@ -12,7 +13,10 @@ ezcaterOverviewRoutes.get(
     res.setHeader("Cache-Control", "no-store");
     const auth = await requireRequestAuthContext(req, res);
     if (!auth) return;
-    if (auth.role !== "admin")
+    if (
+      auth.role !== "admin" &&
+      !canReadAccessModule("ezcater-overview", String(req.params.brand))
+    )
       return res.status(403).json({ error: "Administrator access required." });
     const brand = String(req.params.brand);
     if (

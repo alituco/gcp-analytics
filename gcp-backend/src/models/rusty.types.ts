@@ -71,7 +71,7 @@ export interface StorePerformanceResponse {
   location: string;
   compSalesPercent: number | null;
   sales: number;
-  customerServiceRating: number;
+  customerServiceRating: number | null;
   rankChange: number;
   reviewCount?: number;
   reviewPeriodStart?: string;

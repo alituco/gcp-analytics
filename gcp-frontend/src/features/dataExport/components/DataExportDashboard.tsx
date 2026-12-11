@@ -118,11 +118,17 @@ function queryBrand(value: string | string[] | undefined): ExportBrand | null {
 export default function DataExportDashboard() {
   const router = useRouter();
   const defaultRange = useMemo(() => getDefaultDateRange(), []);
-  const { checking, hasBrandAccess } = useRequireAuth({
+  const { checking, user, hasBrandAccess } = useRequireAuth({
     redirectIfNoBrand: false,
   });
-  const canExportRusty = hasBrandAccess("rusty_taco");
-  const canExportDunn = hasBrandAccess("dunn_brothers");
+  const canExportBrand = (brand: ExportBrand) =>
+    user?.access
+      ? Boolean(
+          user.access.effectiveModulesByBrand[brand]?.includes("export-data"),
+        )
+      : hasBrandAccess(brand);
+  const canExportRusty = canExportBrand("rusty_taco");
+  const canExportDunn = canExportBrand("dunn_brothers");
   const availableBrands = useMemo<ExportBrand[]>(() => {
     const brands: ExportBrand[] = [];
     if (canExportRusty) brands.push("rusty_taco");
@@ -1136,8 +1142,8 @@ export default function DataExportDashboard() {
             </Alert>
           ) : null}
           <p className="text-muted fs-13">
-            {dunnCampaignOption?.description} Includes all Dunn Brothers stores
-            with closed Plum checks in the selected range.
+            {dunnCampaignOption?.description} Includes your accessible Dunn
+            Brothers stores with closed Plum checks in the selected range.
           </p>
           <Row className="g-3">
             <Col sm={6}>

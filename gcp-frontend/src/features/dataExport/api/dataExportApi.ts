@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 
 export type DataExportBrand = "rusty_taco" | "dunn_brothers";
@@ -107,7 +108,7 @@ export async function downloadDailySalesTrafficCsv(opts: {
 }): Promise<void> {
   const brandPath = opts.brand === "dunn_brothers" ? "dunn" : "rusty";
   const path = `/api/${brandPath}/export/daily-sales-traffic`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -137,7 +138,7 @@ export async function downloadDunnLtoDailyFrequencyCsv(opts: {
   endDate: string;
 }): Promise<void> {
   const path = "/api/dunn/export/lto-daily-frequency";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -160,7 +161,7 @@ export async function fetchDunnLtoCampaigns(): Promise<
   DunnLtoExportCampaign[]
 > {
   const path = "/api/dunn/export/lto-campaigns";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -177,7 +178,7 @@ export async function fetchDunnLtoCampaigns(): Promise<
 
 export async function fetchDunnLtoReadiness(): Promise<DunnLtoReadinessResponse> {
   const path = "/api/dunn/export/lto-daily-frequency/readiness";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -196,7 +197,7 @@ export async function fetchDailySalesTrafficExportStores(
   const params = new URLSearchParams({ asOf });
   const brandPath = brand === "dunn_brothers" ? "dunn" : "rusty";
   const path = `/api/${brandPath}/export/daily-sales-traffic/stores?${params.toString()}`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });

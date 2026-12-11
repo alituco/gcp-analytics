@@ -1,3 +1,4 @@
+import { getXformityRule, type XformityRegistry } from "./xformityRegistry";
 import type { ItemSalesExportInput, ItemSelection } from "./types";
 
 export const ITEM_SALES_MIN_DATE = "2026-01-19";
@@ -53,7 +54,7 @@ export function validateStores(values: readonly number[]): number[] {
   return [...new Set(values)].sort((a, b) => a - b);
 }
 
-function containsControlCharacters(value: string): boolean {
+export function containsControlCharacters(value: string): boolean {
   return [...value].some(
     (character) =>
       character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
@@ -62,6 +63,7 @@ function containsControlCharacters(value: string): boolean {
 
 export function validateItems(
   values: readonly ItemSelection[],
+  rules?: XformityRegistry,
 ): ItemSelection[] {
   if (
     !Array.isArray(values) ||
@@ -80,7 +82,9 @@ export function validateItems(
       !value ||
       typeof value !== "object" ||
       typeof value.itemId !== "string" ||
-      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value.itemId.trim()) ||
+      !/^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|xf:[0-9]{1,61})$/.test(
+        value.itemId.trim(),
+      ) ||
       typeof value.itemName !== "string" ||
       !value.itemName.trim() ||
       value.itemName.length > 200 ||
@@ -92,6 +96,35 @@ export function validateItems(
         "Each item needs a valid POS ID, name and exact source names.",
       );
     const itemId = value.itemId.trim();
+    if (itemId.startsWith("xf:")) {
+      const rule = getXformityRule(itemId, rules);
+      if (
+        value.buttonNames.length &&
+        (!rule ||
+          rule.mode === "withheld" ||
+          value.buttonNames.length !== 1 ||
+          value.buttonNames[0] !== rule.name)
+      ) {
+        throw new ItemSalesInputError(
+          "Choose the matching xFormity product from the item catalog.",
+        );
+      }
+      if (observedIds.has(itemId))
+        throw new ItemSalesInputError(
+          `xFormity product ${itemId.slice(3)} is selected more than once.`,
+        );
+      observedIds.add(itemId);
+      // A saved placeholder can start reporting as soon as ingestion publishes its rule.
+      const publishedSinceSelection = rule && !getXformityRule(itemId);
+      return {
+        itemId,
+        itemName: rule?.name ?? value.itemName.trim(),
+        buttonNames:
+          rule && (value.buttonNames.length || publishedSinceSelection)
+            ? [rule.name]
+            : [],
+      };
+    }
     const buttonNames = [
       ...new Set<string>(
         value.buttonNames.map((name: unknown): string => {
@@ -137,6 +170,7 @@ export function validateItems(
 export function validateExport(
   input: ItemSalesExportInput,
   minimumDate = ITEM_SALES_MIN_DATE,
+  rules?: XformityRegistry,
 ): ItemSalesExportInput {
   assertDate(input.startDate, "Start date");
   assertDate(input.endDate, "End date");
@@ -151,7 +185,7 @@ export function validateExport(
       `Choose an inclusive date range of 1–${ITEM_SALES_MAX_DAYS} days.`,
     );
   const storeIds = validateStores(input.storeIds);
-  const items = validateItems(input.items);
+  const items = validateItems(input.items, rules);
   if (days * storeIds.length * items.length > ITEM_SALES_MAX_ROWS)
     throw new ItemSalesInputError(
       "This export is too large. Select fewer stores, items or days (maximum 250,000 rows).",

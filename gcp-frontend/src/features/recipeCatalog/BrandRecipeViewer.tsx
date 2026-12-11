@@ -134,7 +134,12 @@ export default function BrandRecipeViewer() {
           )}
         </CatalogDrawerProvider>
       ) : (
-        <ReciprofityRecipeViewer key="dunn_brothers" />
+        <ReciprofityRecipeViewer
+          key="dunn_brothers"
+          readOnly={Boolean(
+            auth.user?.access && !auth.user.access.canManagePlatform,
+          )}
+        />
       )}
     </>
   );

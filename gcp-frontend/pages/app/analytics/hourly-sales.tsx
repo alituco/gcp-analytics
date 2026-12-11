@@ -1,7 +1,4 @@
 import { HourlySalesDashboard } from "@/src/features/hourlySales";
-import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage";
+import { createSalesPage } from "@/src/features/mooyahSales/createSalesPage";
 
-export default createAuthenticatedPage(HourlySalesDashboard, {
-  moduleId: "hourly-sales",
-  displayName: "HourlySalesPage",
-});
+export default createSalesPage("hourly", HourlySalesDashboard);

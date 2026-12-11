@@ -8,6 +8,8 @@ import {
   isAnalyticsBrand,
   type AnalyticsBrand,
 } from "@/src/lib/api/analyticsBrands";
+import { plumIngestionBrands } from "@/src/features/plumIngestionSettings/api/types";
+import type { AccessView } from "@/src/lib/access/client";
 
 export type ReleaseChannel = "development" | "staging" | "production";
 
@@ -19,6 +21,7 @@ export type ModuleAccessContext = {
   selectedBrand?: string | null;
   releaseChannel?: ReleaseChannel;
   brandOverride?: AnalyticsBrand;
+  access?: AccessView;
 };
 
 export type AnalyticsModuleAccess = {
@@ -52,6 +55,7 @@ export const LOCAL_PREVIEW_ACCESS_CONTEXT: ModuleAccessContext = {
     "dunn.lto.manage",
     "dunn.plum.admin",
     "features.preview",
+    "mooyah.plum.admin",
     "rusty.plum.admin",
     "store_profiles.tags.edit",
     "store_profiles.edit",
@@ -59,6 +63,19 @@ export const LOCAL_PREVIEW_ACCESS_CONTEXT: ModuleAccessContext = {
   selectedBrand: "rusty_taco",
   releaseChannel: "development",
 };
+
+export function canManageMooyahComp(
+  access: AccessView | undefined,
+  capabilities: readonly string[],
+): boolean {
+  return (
+    access?.version === 2 &&
+    access.canManagePlatform &&
+    (access.selectedContext === "account" ||
+      access.selectedContext === "platform") &&
+    capabilities.includes("mooyah.plum.admin")
+  );
+}
 
 export function isDbacReportingProfile(
   context: Pick<ModuleAccessContext, "role" | "accessProfile">,
@@ -128,22 +145,41 @@ export function getModuleAvailableBrands(
   const hasPreviewCapability =
     context.capabilities.includes("features.preview");
 
-  return context.accessibleBrands
-    .filter(isAnalyticsBrand)
-    .filter((brand) => {
-      const required = entry.requiredCapabilityByBrand?.[brand];
-      return !required || context.capabilities.includes(required);
-    })
-    .filter(
-      (brand) => !isDbacReportingProfile(context) || brand === "dunn_brothers",
-    )
-    .filter((brand) =>
-      isModuleStageVisible(
-        entry.brandAvailability[brand],
-        releaseChannel,
-        hasPreviewCapability,
-      ),
-    );
+  const brands =
+    entry.id === "plum-ingestion-settings"
+      ? plumIngestionBrands(context.capabilities)
+      : context.accessibleBrands;
+  return (
+    brands
+      .filter(isAnalyticsBrand)
+      // The MOOYAH report routes require a store- and date-scoped V2 account.
+      .filter(
+        (brand) =>
+          brand !== "mooyah" ||
+          context.access?.version === 2 ||
+          ![
+            "daily-sales",
+            "weekly-sales",
+            "hourly-sales",
+            "daily-reports",
+          ].includes(entry.id),
+      )
+      .filter((brand) => {
+        const required = entry.requiredCapabilityByBrand?.[brand];
+        return !required || context.capabilities.includes(required);
+      })
+      .filter(
+        (brand) =>
+          !isDbacReportingProfile(context) || brand === "dunn_brothers",
+      )
+      .filter((brand) =>
+        isModuleStageVisible(
+          entry.brandAvailability[brand],
+          releaseChannel,
+          hasPreviewCapability,
+        ),
+      )
+  );
 }
 
 export function resolveActiveAnalyticsBrand(
@@ -184,6 +220,74 @@ export function getAnalyticsModuleAccess(
       context.selectedBrand,
     );
   const preferredHref = getAnalyticsModuleHref(entry, preferredBrand);
+
+  if (context.access?.version === 2) {
+    if (entry.id === "itrade-imports") {
+      const allowed =
+        context.access.canManagePlatform &&
+        context.capabilities.includes("itrade.import");
+      return {
+        allowed,
+        activeBrand: null,
+        availableBrands: [],
+        href: entry.href,
+        reason: allowed ? "allowed" : "capability_missing",
+      };
+    }
+    const availableBrands = Object.entries(
+      context.access.effectiveModulesByBrand,
+    )
+      .filter(
+        ([brand, modules]) =>
+          isAnalyticsBrand(brand) &&
+          modules.includes(entry.id) &&
+          !(
+            brand === "mooyah" &&
+            ["reciprofity-recipes", "daily-reports"].includes(entry.id)
+          ),
+      )
+      .map(([brand]) => brand as AnalyticsBrand);
+    if (
+      entry.id === "reciprofity-recipes" &&
+      context.access.canManagePlatform &&
+      context.capabilities.includes("mooyah.recipes.manage") &&
+      context.accessibleBrands.includes("mooyah")
+    ) {
+      availableBrands.push("mooyah");
+    }
+    if (
+      entry.id === "daily-reports" &&
+      canManageMooyahComp(context.access, context.capabilities)
+    ) {
+      availableBrands.push("mooyah");
+    }
+    const productAllowed =
+      entry.id === "dbac-sales" &&
+      Boolean(context.access.effectiveModulesByBrand.dbac?.includes(entry.id));
+    const activeBrand =
+      context.brandOverride ??
+      ([
+        "daily-sales",
+        "weekly-sales",
+        "hourly-sales",
+        "reciprofity-recipes",
+        "daily-reports",
+        "plum-ingestion-settings",
+      ].includes(entry.id) &&
+      !availableBrands.includes(preferredBrand as AnalyticsBrand)
+        ? (availableBrands[0] ?? null)
+        : (preferredBrand ?? availableBrands[0] ?? null));
+    const allowed =
+      productAllowed ||
+      (activeBrand !== null && availableBrands.includes(activeBrand));
+    return {
+      allowed,
+      activeBrand: productAllowed ? null : activeBrand,
+      availableBrands,
+      href: getAnalyticsModuleHref(entry, activeBrand),
+      reason: allowed ? "allowed" : "capability_missing",
+    };
+  }
 
   if (
     (entry.adminOnly && context.role !== "admin") ||
@@ -229,7 +333,10 @@ export function getAnalyticsModuleAccess(
   // selected brand is only a preference, so navigation can fall back to another
   // authorized brand that supports the module.
   if (context.brandOverride) {
-    if (!context.accessibleBrands.includes(context.brandOverride)) {
+    if (
+      !availableBrands.includes(context.brandOverride) &&
+      !context.accessibleBrands.includes(context.brandOverride)
+    ) {
       return {
         allowed: false,
         activeBrand: context.brandOverride,

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Host-side service for Rusty Taco and Dunn Brothers Plum ingestion.
+Host-side service for Rusty Taco, Dunn Brothers, and Mooyah Plum ingestion.
 
 Endpoints:
   GET  /healthz
@@ -8,7 +8,10 @@ Endpoints:
   POST /rusty_plum_daily_flash_report
   POST /rusty_plum_daily_labor_report
   POST /toast_daily_metrics
+  POST /mooyah_plum_daily_sales_report
   POST /dunn_plum_daily_sales_report
+  POST /dunn_plum_item_mix_report
+  POST /dunn_plum_store_item_mix_reports
   POST /dunn_plum_daily_labor_report
 """
 
@@ -17,6 +20,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import signal
 import shlex
 import subprocess
@@ -43,12 +47,16 @@ from ezcater_browser_host import browser_host, handle_browser_request
 HELPER_SCRIPT = SCRIPT_DIR / "plumpos_get_session_chrome.py"
 SALES_SCRIPT = SCRIPT_DIR / "fetch_daily_sales.py"
 LABOR_SCRIPT = SCRIPT_DIR / "fetch_daily_labor.py"
+DUNN_ITEM_MIX_SCRIPT = SCRIPT_DIR / "fetch_dunn_item_mix.py"
 DUNN_SALES_SCRIPT = SCRIPT_DIR / "backfill_dunn_daily_sales.py"
 DUNN_LABOR_SCRIPT = SCRIPT_DIR / "fetch_dunn_daily_labor.py"
 TOAST_METRICS_SCRIPT = SCRIPT_DIR / "fetch_toast_daily_metrics.py"
 COOKIES_FILE = SCRAPER_ROOT / "data" / "cookies.json"
 HEADERS_FILE = SCRAPER_ROOT / "data" / "headers.json"
 STORE_MAPPING_FILE = SCRAPER_ROOT / "data" / "plum_store_mapping.json"
+MOOYAH_SALES_SCRIPT = SCRIPT_DIR / "fetch_mooyah_daily_sales.py"
+MOOYAH_MAPPING_FILE = SCRAPER_ROOT / "data" / "mooyah_sales_store_mapping.json"
+MOOYAH_SESSION_DIR = SCRAPER_ROOT / "data" / "mooyah_session"
 DUNN_SESSION_DIR = SCRAPER_ROOT / "data" / "dunn_session"
 DUNN_COOKIES_FILE = DUNN_SESSION_DIR / "cookies.json"
 DUNN_HEADERS_FILE = DUNN_SESSION_DIR / "headers.json"
@@ -147,7 +155,9 @@ DEPENDENCY_FILES: Dict[str, Path] = {
     "sessionHelper": HELPER_SCRIPT,
     "rustySalesScript": SALES_SCRIPT,
     "rustyLaborScript": LABOR_SCRIPT,
+    "mooyahSalesScript": MOOYAH_SALES_SCRIPT,
     "dunnSalesScript": DUNN_SALES_SCRIPT,
+    "dunnItemMixScript": DUNN_ITEM_MIX_SCRIPT,
     "dunnLaborScript": DUNN_LABOR_SCRIPT,
     "toastMetricsScript": TOAST_METRICS_SCRIPT,
     "rustyStoreMapping": STORE_MAPPING_FILE,
@@ -175,6 +185,9 @@ ENDPOINT_DEPENDENCIES: Dict[str, tuple[str, ...]] = {
         "toastDownloadsWritable",
         "toastDriverCacheWritable",
     ),
+    "/mooyah_plum_daily_sales_report": ("sessionHelper", "mooyahSalesScript"),
+    "/dunn_plum_item_mix_report": ("sessionHelper", "dunnItemMixScript"),
+    "/dunn_plum_store_item_mix_reports": ("sessionHelper", "dunnItemMixScript"),
     "/dunn_plum_daily_sales_report": (
         "sessionHelper",
         "dunnSalesScript",
@@ -679,6 +692,41 @@ def _run_daily_flash_fetch(
     return payload
 
 
+def _run_mooyah_daily_sales_fetch(
+    busi_date: str, store_ids: list[int] | None, lookback_days: int, force_refresh: bool = False,
+    *, all_stores: bool = False, hourly_store_keys: list[int] | None = None, hourly_all_stores: bool = False,
+) -> Dict[str, Any]:
+    end = datetime.strptime(busi_date, "%m/%d/%Y").date()
+    cookies = MOOYAH_SESSION_DIR / "cookies.json"
+    headers = MOOYAH_SESSION_DIR / "headers.json"
+    refresh = force_refresh or not (cookies.is_file() and headers.is_file())
+    with tempfile.TemporaryDirectory(prefix="mooyah-plum-") as tmp:
+        output = Path(tmp) / "report.json"
+        cmd = [sys.executable, str(MOOYAH_SALES_SCRIPT), "--end", end.isoformat(),
+               "--lookback", str(lookback_days),
+               "--cookies", str(cookies), "--headers", str(headers), "--output", str(output)]
+        if all_stores and store_ids is None:
+            cmd.append("--all-stores")
+        elif store_ids and not all_stores:
+            cmd.extend(["--mapping", str(MOOYAH_MAPPING_FILE), "--stores", *(str(k) for k in store_ids)])
+        else:
+            raise ValueError("Select all_stores or a nonempty list of Mooyah store IDs")
+        if hourly_all_stores:
+            cmd.append("--hourly-all-stores")
+        elif hourly_store_keys:
+            cmd.extend(["--hourly-stores", *(str(k) for k in hourly_store_keys)])
+        while True:
+            if refresh:
+                _run_session_helper(org="mooyah", cookies_file=cookies, headers_file=headers)
+            _run_cmd(cmd, timeout_sec=SALES_TIMEOUT_SEC, label="Mooyah daily sales fetch")
+            payload = _load_json(output)
+            if not payload.get("sessionExpired"):
+                return payload
+            if refresh:
+                raise RuntimeError("Mooyah session unusable after one refresh")
+            refresh = True
+
+
 def _dunn_run_dir(busi_date: str, attempt: int) -> Path:
     parsed = datetime.strptime(busi_date, "%m/%d/%Y")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
@@ -795,6 +843,18 @@ def _dunn_payload_requires_session_refresh(payload: Dict[str, Any]) -> bool:
     jobs = int(summary.get("processed_jobs") or 0)
     errors = int(summary.get("request_errors") or 0)
     return jobs > 0 and errors >= jobs
+
+
+def _run_dunn_item_mix_fetch(busi_date: str, *, store_days=False) -> Dict[str, Any]:
+    business_date = datetime.strptime(busi_date, "%m/%d/%Y").date()
+    with tempfile.TemporaryDirectory(prefix="dunn-item-mix-") as run_dir:
+        output = Path(run_dir) / "report.json"
+        cmd = [sys.executable, str(DUNN_ITEM_MIX_SCRIPT), "--date", business_date.isoformat(),
+               "--output", str(output)]
+        if store_days:
+            cmd.append("--store-days")
+        _run_cmd(cmd, timeout_sec=SALES_TIMEOUT_SEC, label="Dunn xFormity PMix fetch")
+        return _load_json(output)
 
 
 def _run_dunn_daily_sales_fetch(
@@ -1067,7 +1127,10 @@ class Handler(BaseHTTPRequestHandler):
             "/rusty_plum_daily_flash_report",
             "/rusty_plum_daily_labor_report",
             "/toast_daily_metrics",
+            "/mooyah_plum_daily_sales_report",
             "/dunn_plum_daily_sales_report",
+            "/dunn_plum_item_mix_report",
+            "/dunn_plum_store_item_mix_reports",
             "/dunn_plum_daily_labor_report",
         }:
             self._write_json(404, {"error": "not_found"})
@@ -1138,7 +1201,42 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 busi_date = _parse_busi_date(busi_date_raw)
-                store_ids = _parse_store_ids(body.get("store_ids"))
+                raw_store_ids = body.get("store_ids")
+                if self.path in {"/dunn_plum_item_mix_report", "/dunn_plum_store_item_mix_reports"}:
+                    datetime.strptime(busi_date, "%m/%d/%Y")
+                    if "store_ids" in body or "lookback_days" in body:
+                        raise ValueError("The Dunn product mix uses its own location and date scope")
+                    store_ids = None
+                elif self.path == "/mooyah_plum_daily_sales_report":
+                    hourly_all_stores = body.get("hourly_all_stores", False)
+                    if not isinstance(hourly_all_stores, bool):
+                        raise ValueError("hourly_all_stores must be a boolean")
+                    raw_hourly = body.get("hourly_store_keys", [])
+                    if not isinstance(raw_hourly, list) or any(
+                        not re.fullmatch(r"[1-9][0-9]{0,8}", str(key)) for key in raw_hourly
+                    ):
+                        raise ValueError("hourly_store_keys must be an array of positive restaurant numbers")
+                    hourly_store_keys = sorted({int(key) for key in raw_hourly})
+                    datetime.strptime(busi_date, "%m/%d/%Y")
+                    all_stores = body.get("all_stores", False)
+                    if not isinstance(all_stores, bool) or (all_stores and "store_ids" in body):
+                        raise ValueError("Select all_stores or a nonempty list of Mooyah store IDs")
+                    store_ids = None
+                    if not all_stores:
+                        parts = raw_store_ids.split(",") if isinstance(raw_store_ids, str) else raw_store_ids
+                        if not isinstance(parts, list) or not parts:
+                            raise ValueError("A nonempty Mooyah store selection is required")
+                        if not all(str(v).strip().isascii() and str(v).strip().isdigit() for v in parts):
+                            raise ValueError("Mooyah store_ids must be numeric store keys")
+                        store_ids = sorted({int(v) for v in parts})
+                        if not MOOYAH_MAPPING_FILE.is_file():
+                            self._write_json(503, {"error": "dependency_unavailable", "detail": "Missing explicit Mooyah subset mapping"})
+                            return
+                        known = {int(s["store_key"]) for s in _load_json(MOOYAH_MAPPING_FILE)}
+                        if not set(store_ids) <= known:
+                            raise ValueError("Unknown Mooyah store requested")
+                else:
+                    store_ids = _parse_store_ids(raw_store_ids)
             except ValueError as exc:
                 self._write_json(400, {"error": "bad_request", "detail": str(exc)})
                 return
@@ -1160,6 +1258,8 @@ class Handler(BaseHTTPRequestHandler):
 
         queue_label = f"{self.path}:{busi_date}"
         queue_priority = 1 if self.path.startswith("/dunn_plum_") else 0
+        if self.path == "/mooyah_plum_daily_sales_report":
+            queue_priority = 2
         try:
             queue_meta = _request_queue.acquire(
                 label=queue_label,
@@ -1185,7 +1285,10 @@ class Handler(BaseHTTPRequestHandler):
             f"queued_ahead={queue_meta['queuedAhead']} waited_sec={queue_meta['waitedSec']}"
         )
         try:
-            if RUN_SESSION_HELPER and self.path != "/toast_daily_metrics":
+            if RUN_SESSION_HELPER and self.path not in {
+                "/toast_daily_metrics", "/mooyah_plum_daily_sales_report", "/dunn_plum_item_mix_report",
+                "/dunn_plum_store_item_mix_reports",
+            }:
                 if self.path.startswith("/dunn_plum_"):
                     _run_session_helper(
                         org="dunn",
@@ -1198,6 +1301,17 @@ class Handler(BaseHTTPRequestHandler):
                 if toast_request is None:
                     raise RuntimeError("Toast request was not initialized")
                 payload = _run_toast_daily_metrics_fetch(**toast_request)
+            elif self.path == "/mooyah_plum_daily_sales_report":
+                payload = _run_mooyah_daily_sales_fetch(
+                    busi_date, store_ids, lookback_days,
+                    force_refresh=RUN_SESSION_HELPER or body.get("force_session_refresh") is True,
+                    all_stores=all_stores, hourly_store_keys=hourly_store_keys,
+                    hourly_all_stores=hourly_all_stores,
+                )
+            elif self.path == "/dunn_plum_item_mix_report":
+                payload = _run_dunn_item_mix_fetch(busi_date)
+            elif self.path == "/dunn_plum_store_item_mix_reports":
+                payload = _run_dunn_item_mix_fetch(busi_date, store_days=True)
             elif self.path == "/dunn_plum_daily_sales_report":
                 payload = _run_dunn_daily_sales_fetch(
                     busi_date,

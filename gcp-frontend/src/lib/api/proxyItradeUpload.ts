@@ -2,10 +2,12 @@ import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { NextApiRequest, NextApiResponse } from "next";
 
+import { privateProxyResponse, proxyAuthHeaders } from "./proxyAuthHeaders";
+
 // Annual exports exceed Next's buffered rewrite limit. Stream only these two endpoints.
 export function proxyItradeUpload(action: "preview" | "import") {
   return (req: NextApiRequest, res: NextApiResponse) => {
-    res.setHeader("Cache-Control", "private, no-store");
+    privateProxyResponse(res);
     if (req.method !== "POST") {
       res.setHeader("Allow", "POST");
       res.status(405).end();
@@ -23,10 +25,14 @@ export function proxyItradeUpload(action: "preview" | "import") {
       const value = req.query[key];
       if (typeof value === "string") url.searchParams.set(key, value);
     }
-    const headers: Record<string, string> = {};
+    let headers: Record<string, string>;
+    try {
+      headers = proxyAuthHeaders(req.headers);
+    } catch {
+      res.status(400).json({ error: "Invalid account context" });
+      return;
+    }
     for (const key of [
-      "cookie",
-      "origin",
       "referer",
       "content-type",
       "content-length",

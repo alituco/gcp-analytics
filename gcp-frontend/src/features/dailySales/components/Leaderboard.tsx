@@ -70,7 +70,7 @@ function RankChange({ change }: RankChangeProps) {
 }
 
 interface CustomerServiceRatingProps {
-  rating: number;
+  rating: number | null;
   reviewCount?: number;
   reviewPeriodStart?: string;
   reviewPeriodEnd?: string;
@@ -82,6 +82,7 @@ function CustomerServiceRating({
   reviewPeriodStart,
   reviewPeriodEnd,
 }: CustomerServiceRatingProps) {
+  if (rating === null) return <span className="text-muted">Unavailable</span>;
   const hasReviews = (reviewCount ?? 0) > 0;
   const period =
     reviewPeriodStart && reviewPeriodEnd

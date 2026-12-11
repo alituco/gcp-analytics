@@ -5,7 +5,13 @@ export type PlumIngestionRunStatus =
   | "partial"
   | "failed";
 
-export type PlumIngestionBrandKey = "rusty_taco" | "dunn_brothers";
+export const PLUM_BRAND_LABELS = {
+  rusty_taco: "Rusty Taco",
+  dunn_brothers: "Dunn Brothers",
+  mooyah: "MOOYAH",
+} as const;
+
+export type PlumIngestionBrandKey = keyof typeof PLUM_BRAND_LABELS;
 
 export type PlumIngestionRunTrigger = "manual" | "scheduled";
 export type PlumIngestionRunTriggerWithDryRun =
@@ -134,7 +140,38 @@ export type PlumIngestionSalesAnomaly = {
   resolvedAt: string | null;
 };
 
+export type DunnMappingCandidate = { itemId: string; buttonName: string };
+
+export type DunnReviewCandidate = DunnMappingCandidate & {
+  quantity: number | null;
+  netSalesCents: number | null;
+};
+export type DunnMappingReview = {
+  businessDate: string;
+  quantity: number;
+  netSalesCents: number;
+  candidates: DunnReviewCandidate[];
+  hasMore: boolean;
+};
+
+export type DunnItemMappingRun = {
+  runId: number;
+  businessDate: string;
+  status: "running" | "complete" | "failed";
+  error: string | null;
+  mappedCount: number;
+  reviewCount: number;
+  waitingCount: number;
+  items: {
+    code: string;
+    name: string;
+    status: "mapped" | "review" | "waiting";
+    candidates: DunnMappingCandidate[];
+  }[];
+};
+
 export type PlumIngestionRunsResponse = {
+  itemMappingRuns?: DunnItemMappingRun[];
   runs: PlumIngestionRun[];
   invoiceRuns?: PlumInvoiceIngestionRun[];
   salesAnomalies?: PlumIngestionSalesAnomaly[];
@@ -187,3 +224,13 @@ export type PlumManualIngestionResponse = {
   ok: true;
   run: PlumIngestionRun;
 };
+
+export function plumIngestionBrands(
+  capabilities: readonly string[],
+): PlumIngestionBrandKey[] {
+  const brands: PlumIngestionBrandKey[] = [];
+  if (capabilities.includes("rusty.plum.admin")) brands.push("rusty_taco");
+  if (capabilities.includes("dunn.plum.admin")) brands.push("dunn_brothers");
+  if (capabilities.includes("mooyah.plum.admin")) brands.push("mooyah");
+  return brands;
+}

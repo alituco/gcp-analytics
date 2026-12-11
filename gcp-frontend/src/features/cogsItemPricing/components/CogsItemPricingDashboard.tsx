@@ -454,7 +454,7 @@ export default function CogsItemPricingDashboard() {
       try {
         setLoadingStores(true);
         setStoresError(null);
-        const stores = await fetchStoreOptions(selectedBrandKey);
+        const stores = await fetchStoreOptions(selectedBrandKey, "cogs-items");
         if (cancelled) return;
         const sorted = [...stores].sort(sortByStoreId);
         setStoreOptions(sorted);

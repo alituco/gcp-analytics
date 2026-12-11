@@ -675,7 +675,9 @@ export function PlumLaborDashboard({ brandKey }: PlumLaborDashboardProps) {
   const loadStores = useCallback(async () => {
     setLoadingStores(true);
     try {
-      const list = await fetchStores(brandKey);
+      const list = await fetchStores(brandKey, {
+        accessModule: "rusty-plum-labor-report",
+      });
       const parsed = list
         .map((s: Store) => {
           const idNum = Number.parseInt(String(s.store_key), 10);

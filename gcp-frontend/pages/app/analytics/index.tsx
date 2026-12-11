@@ -1,40 +1,32 @@
 import Link from "next/link";
-import React, { Fragment } from "react";
-
+import Image from "next/image";
+import { useRouter } from "next/router";
+import React, {
+  useEffect,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
 import Seo from "@/shared/layouts-components/seo/seo";
-import {
-  ANALYTICS_REGISTRY,
-  type AnalyticsEntry,
-} from "@/src/config/analyticsRegistry";
-import { getAnalyticsModuleAccess } from "@/src/lib/auth/moduleAccess";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { getBrandName } from "@/src/lib/auth/brandSelection";
+import { storeSelectedBrand } from "@/src/lib/access/client";
+import {
+  isAnalyticsBrand,
+  type AnalyticsBrand,
+} from "@/src/lib/api/analyticsBrands";
+import {
+  buildAnalyticsHomeModel,
+  type AnalyticsHomeCard,
+  type AnalyticsHomeFilter,
+} from "@/src/features/analyticsHome/model";
+import styles from "@/src/features/analyticsHome/AnalyticsHome.module.css";
 
-const IN_PROGRESS_IDS = [
-  "ai-copilot",
-  "annual-sales",
-  "franchisee",
-  "catering",
-  "dashboard-builder",
-  "net-sales",
-  "olo",
-  "store-analysis",
-  "leaderboard",
-  "momos",
-];
-
-type MenuCard = {
-  id: string;
-  title: string;
-  description: string;
-  href: string;
-  icon: string;
-  tone: "green" | "blue" | "orange" | "purple" | "pink" | "cyan" | "slate";
-  pathLabel?: string;
-  statusLabel?: string;
-};
-
-const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
-  "ezcater-connection": { icon: "ri-plug-line", tone: "green" },
+const cardMetaById: Record<string, { icon: string; tone: string }> = {
+  "ezcater-connection": { icon: "ri-links-line", tone: "pink" },
+  "ezcater-overview": { icon: "ri-truck-line", tone: "pink" },
+  "site-zeus": { icon: "ri-map-pin-line", tone: "blue" },
+  "dbac-sales": { icon: "ri-shopping-bag-line", tone: "green" },
   "daily-sales": { icon: "ri-line-chart-line", tone: "blue" },
   "weekly-sales": { icon: "ri-calendar-line", tone: "green" },
   "net-sales": { icon: "ri-funds-line", tone: "cyan" },
@@ -68,610 +60,418 @@ const cardMetaById: Record<string, Pick<MenuCard, "icon" | "tone">> = {
   momos: { icon: "ri-stack-line", tone: "slate" },
 };
 
-const inProgressStatusById: Record<string, string> = {
-  "ai-copilot": "In progress",
-  "annual-sales": "In progress",
-  franchisee: "In progress",
-  catering: "In progress",
-  "dashboard-builder": "In progress",
-  "net-sales": "In progress",
-  olo: "Coming soon",
-  "store-analysis": "In review",
-  leaderboard: "Beta",
-  momos: "Drafting",
+const brandLogos: Record<AnalyticsBrand, string> = {
+  mooyah: "/assets/images/brand-logos/mooyah.png",
+  dunn_brothers: "/assets/images/brand-logos/dunn-brothers.png",
+  rusty_taco: "/assets/images/brand-logos/rusty-taco.png",
 };
 
-function toMenuCard(
-  entry: AnalyticsEntry,
-  options: { href?: string; pathLabel?: string; statusLabel?: string } = {},
-): MenuCard {
-  const meta = cardMetaById[entry.id] ?? {
+function BrandMark({ brand }: { brand: AnalyticsBrand }) {
+  return (
+    <Image
+      src={brandLogos[brand]}
+      alt=""
+      width={24}
+      height={24}
+      className={styles.brandMark}
+      unoptimized
+    />
+  );
+}
+
+function BrandStack({ brands }: { brands: AnalyticsBrand[] }) {
+  const names = brands.map(getBrandName).join(", ");
+  return (
+    <span
+      className={styles.brandStack}
+      role="img"
+      aria-label={names}
+      title={names}
+    >
+      {brands.map((brand) => (
+        <BrandMark key={brand} brand={brand} />
+      ))}
+    </span>
+  );
+}
+
+function BrandLabel({
+  brands,
+  allBrands,
+}: {
+  brands: AnalyticsBrand[];
+  allBrands: AnalyticsBrand[];
+}) {
+  if (brands.length === 0) return <span className={styles.chip}>DBAC</span>;
+  if (brands.length === 1)
+    return (
+      <span className={styles.chip}>
+        <BrandMark brand={brands[0]} />
+        {getBrandName(brands[0])}
+      </span>
+    );
+  const label =
+    brands.length === allBrands.length
+      ? brands.length === 2
+        ? "Both brands"
+        : "All your brands"
+      : `${brands.length} of ${allBrands.length} brands`;
+  return (
+    <span className={styles.chip}>
+      <BrandStack brands={brands} />
+      {label}
+    </span>
+  );
+}
+
+function openCard(card: AnalyticsHomeCard) {
+  if (card.targetBrand) storeSelectedBrand(card.targetBrand);
+}
+
+function ToolCard({
+  card,
+  filter,
+  allBrands,
+  index,
+}: {
+  card: AnalyticsHomeCard;
+  filter: AnalyticsHomeFilter;
+  allBrands: AnalyticsBrand[];
+  index: number;
+}) {
+  const meta = cardMetaById[card.entry.id] ?? {
     icon: "ri-layout-grid-line",
     tone: "slate",
   };
-
-  return {
-    id: entry.id,
-    title: entry.title,
-    description: entry.description ?? "Open analytics dashboard.",
-    href: options.href ?? entry.href,
-    icon: meta.icon,
-    tone: meta.tone,
-    pathLabel: options.pathLabel,
-    statusLabel: options.statusLabel,
-  };
-}
-
-function SectionHeader({
-  title,
-  subtitle,
-  count,
-}: {
-  title: string;
-  subtitle: string;
-  count: number;
-}) {
-  return (
-    <div className="analytics-home__section-header">
-      <div>
-        <h2>{title}</h2>
-        <p>{subtitle}</p>
-      </div>
-      <span>
-        {count} {count === 1 ? "tool" : "tools"}
-      </span>
-    </div>
-  );
-}
-
-function ToolCard({ card }: { card: MenuCard }) {
-  return (
-    <Link href={card.href} className="analytics-home-card">
-      <span
-        className={`analytics-home-card__icon analytics-home-card__icon--${card.tone}`}
-      >
-        <i className={card.icon} />
-      </span>
-      <span className="analytics-home-card__body">
-        <strong>{card.title}</strong>
-        <span>{card.description}</span>
-      </span>
-    </Link>
-  );
-}
-
-function ProgressCard({ card }: { card: MenuCard }) {
   return (
     <Link
       href={card.href}
-      className="analytics-home-card analytics-home-card--progress"
+      onClick={() => openCard(card)}
+      onAuxClick={() => openCard(card)}
+      className={`${styles.card} analytics-home-card`}
+      data-module-id={card.entry.id}
+      style={{ "--card-index": index } as CSSProperties}
     >
-      <div className="analytics-home-card__topline">
+      <div className={styles.cardTop}>
         <span
-          className={`analytics-home-card__icon analytics-home-card__icon--${card.tone}`}
+          className={`${styles.icon} ${styles[meta.tone]}`}
+          aria-hidden="true"
         >
-          <i className={card.icon} />
+          <i className={meta.icon} />
         </span>
-        {card.statusLabel ? (
-          <span className="analytics-home-card__status">
-            <i className="ri-time-line" />
-            {card.statusLabel}
-          </span>
-        ) : null}
+        <span className={styles.badges}>
+          {card.isBeta && (
+            <span className={`${styles.badge} ${styles.beta}`}>Beta</span>
+          )}
+          {card.isAdminTool && (
+            <span className={`${styles.badge} ${styles.admin}`}>Admin</span>
+          )}
+        </span>
       </div>
-      <div className="analytics-home-card__body">
-        <strong>{card.title}</strong>
-        <span>{card.description}</span>
+      <div className={styles.cardBody}>
+        <strong>{card.entry.title}</strong>
+        <span>{card.entry.description}</span>
       </div>
-      {card.pathLabel ? (
-        <code className="analytics-home-card__path">{card.pathLabel}</code>
-      ) : null}
+      {(allBrands.length > 1 || card.independent) && (
+        <div className={styles.cardFooter}>
+          {filter !== "all" && card.brands.length > 1 ? (
+            <span className={`${styles.chip} ${styles.logosOnly}`}>
+              <BrandStack brands={card.brands} />
+            </span>
+          ) : (
+            <BrandLabel brands={card.brands} allBrands={allBrands} />
+          )}
+        </div>
+      )}
     </Link>
   );
 }
 
-function LoadingSkeleton() {
+const homeCardOrder = [
+  "daily-sales",
+  "weekly-sales",
+  "hourly-sales",
+  "export-data",
+  "daily-reports",
+  "store-profiles",
+  "ezcater-overview",
+  "rusty-plum-labor-report",
+  "franchisee-score-card",
+  "leaderboard",
+  "item-sales",
+  "reciprofity-recipes",
+  "dunn-historical-checks",
+  "dunn-hot-cold-analysis",
+  "dunn-lto-campaigns",
+  "dbac-sales",
+  "royalty",
+  "site-zeus",
+  "plum-ingestion-settings",
+  "ezcater-connection",
+  "franchisee-invoices",
+  "cogs-items",
+];
+
+function cardOrder(card: AnalyticsHomeCard) {
+  const index = homeCardOrder.indexOf(card.entry.id);
+  return index < 0 ? homeCardOrder.length : index;
+}
+
+function Section({
+  title,
+  subtitle,
+  cards,
+  filter,
+  brands,
+}: {
+  title: string;
+  subtitle: string;
+  cards: AnalyticsHomeCard[];
+  filter: AnalyticsHomeFilter;
+  brands: AnalyticsBrand[];
+}) {
+  if (!cards.length) return null;
   return (
-    <div className="analytics-home__skeleton" aria-hidden="true">
-      <div className="analytics-home__skeleton-line analytics-home__skeleton-line--short" />
-      <div className="analytics-home__skeleton-line analytics-home__skeleton-line--title" />
-      <div className="analytics-home__skeleton-line analytics-home__skeleton-line--medium" />
-      <div className="analytics-home__grid">
-        {Array.from({ length: 6 }).map((_, index) => (
-          <div className="analytics-home-card" key={index}>
-            <span className="analytics-home-card__icon analytics-home-card__icon--slate" />
-            <div className="analytics-home-card__body">
-              <div className="analytics-home__skeleton-line" />
-              <div className="analytics-home__skeleton-line analytics-home__skeleton-line--medium" />
-            </div>
-          </div>
-        ))}
+    <section className={styles.section} aria-label={title}>
+      <div className={styles.sectionHeader}>
+        <div>
+          <h2>{title}</h2>
+          <p>{subtitle}</p>
+        </div>
+        <span>
+          {cards.length} {cards.length === 1 ? "tool" : "tools"}
+        </span>
       </div>
-    </div>
+      <div className={styles.grid}>
+        {[...cards]
+          .sort((a, b) => cardOrder(a) - cardOrder(b))
+          .map((card, index) => (
+            <ToolCard
+              key={card.entry.id}
+              card={card}
+              filter={filter}
+              allBrands={brands}
+              index={index}
+            />
+          ))}
+      </div>
+    </section>
   );
 }
 
 const AnalyticsHome = () => {
+  const router = useRouter();
   const { checking, accessibleBrands, capabilities, selectedBrand, user } =
     useRequireAuth();
-  const accessContext = {
-    role: user?.role,
-    accessProfile: user?.accessProfile,
-    accessibleBrands,
-    capabilities,
-    selectedBrand,
-  };
-  const analyticsRegistry: readonly AnalyticsEntry[] = ANALYTICS_REGISTRY;
-
-  const visibleAnalyticsEntries = analyticsRegistry.filter(
-    (entry) =>
-      entry.showOnHome !== false &&
-      getAnalyticsModuleAccess(entry, accessContext).allowed,
+  const [filter, setFilter] = useState<AnalyticsHomeFilter>("all");
+  const [showDevelopment, setShowDevelopment] = useState(false);
+  const [preferredBrand, setPreferredBrand] = useState<AnalyticsBrand | null>(
+    null,
   );
-  const visibleAnalyticsCards = visibleAnalyticsEntries
-    .filter(
-      (entry) =>
-        (entry.category ?? "analytics") === "analytics" &&
-        !entry.beta &&
-        !IN_PROGRESS_IDS.includes(entry.id),
-    )
-    .map((entry) =>
-      toMenuCard(entry, {
-        href: getAnalyticsModuleAccess(entry, accessContext).href,
-      }),
-    );
-  const visiblePlumCards = visibleAnalyticsEntries
-    .filter((entry) => entry.category === "plum_admin" && !entry.beta)
-    .map((entry) =>
-      toMenuCard(entry, {
-        href: getAnalyticsModuleAccess(entry, accessContext).href,
-      }),
-    );
-  const visibleProgressCards = IN_PROGRESS_IDS.map((id) =>
-    visibleAnalyticsEntries.find((entry) => entry.id === id && !entry.beta),
-  )
-    .filter((entry): entry is AnalyticsEntry => Boolean(entry))
-    .map((entry) =>
-      toMenuCard(entry, {
-        href: getAnalyticsModuleAccess(entry, accessContext).href,
-        pathLabel: entry.href,
-        statusLabel: inProgressStatusById[entry.id],
-      }),
-    );
-  const betaCards = visibleAnalyticsEntries
-    .filter((entry) => entry.beta)
-    .map((entry) => toMenuCard(entry, { statusLabel: "Beta" }));
-  const visibleCount =
-    betaCards.length +
-    visibleAnalyticsCards.length +
-    visiblePlumCards.length +
-    visibleProgressCards.length;
+  useEffect(() => {
+    if (!router.isReady) return;
+    const brand = router.query.brand;
+    setFilter(isAnalyticsBrand(brand) ? brand : "all");
+    if (isAnalyticsBrand(brand)) setPreferredBrand(brand);
+  }, [router.isReady, router.query.brand]);
+  const model = buildAnalyticsHomeModel(
+    {
+      role: user?.role,
+      accessProfile: user?.accessProfile,
+      access: user?.access,
+      accessibleBrands,
+      capabilities,
+      selectedBrand:
+        filter === "all" ? (preferredBrand ?? selectedBrand) : filter,
+    },
+    filter,
+  );
+
+  function changeFilter(next: AnalyticsHomeFilter) {
+    setFilter(next);
+    if (next !== "all") {
+      setPreferredBrand(next);
+      storeSelectedBrand(next);
+    }
+    const query = { ...router.query };
+    if (next === "all") delete query.brand;
+    else query.brand = next;
+    void router.replace({ pathname: router.pathname, query }, undefined, {
+      shallow: true,
+      scroll: false,
+    });
+  }
+
+  const tabs: AnalyticsHomeFilter[] = ["all", ...model.brands];
+  function moveTab(
+    event: KeyboardEvent<HTMLButtonElement>,
+    current: AnalyticsHomeFilter,
+  ) {
+    let index = tabs.indexOf(current);
+    if (event.key === "ArrowRight") index = (index + 1) % tabs.length;
+    else if (event.key === "ArrowLeft")
+      index = (index - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") index = 0;
+    else if (event.key === "End") index = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    changeFilter(tabs[index]);
+    document.getElementById(`analytics-brand-${tabs[index]}`)?.focus();
+  }
 
   return (
-    <Fragment>
+    <>
       <Seo title="Analytics" />
-
-      <main className="analytics-home">
-        <header className="analytics-home__hero">
-          <p>Analytics</p>
-          <h1>Everything you measure, in one place.</h1>
-          <span>Dashboards and KPI reports across your stores.</span>
+      <main className={`${styles.root} analytics-home`}>
+        <header className={styles.hero}>
+          <div>
+            <p className={styles.eyebrow}>Analytics</p>
+            <h1>Everything you measure, in one place.</h1>
+            <p className={styles.subtitle}>
+              Dashboards and KPI reports across your stores.
+            </p>
+          </div>
+          {!checking && model.brands.length > 1 && (
+            <div
+              className={styles.tabs}
+              role="tablist"
+              aria-label="Filter by brand"
+            >
+              {tabs.map((brand) => (
+                <button
+                  type="button"
+                  role="tab"
+                  id={`analytics-brand-${brand}`}
+                  aria-controls="analytics-home-modules"
+                  aria-selected={model.filter === brand}
+                  tabIndex={model.filter === brand ? 0 : -1}
+                  key={brand}
+                  onClick={() => changeFilter(brand)}
+                  onKeyDown={(event) => moveTab(event, brand)}
+                >
+                  {brand !== "all" && <BrandMark brand={brand} />}
+                  {brand === "all"
+                    ? model.brands.length === 2
+                      ? "Both"
+                      : "All brands"
+                    : getBrandName(brand)}
+                  <span className={styles.count}>
+                    {brand === "all"
+                      ? model.counts.all
+                      : (model.counts.byBrand[brand] ?? 0)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          {!checking && model.brands.length === 1 && (
+            <BrandLabel brands={model.brands} allBrands={model.brands} />
+          )}
         </header>
-
-        {checking ? <LoadingSkeleton /> : null}
-
-        {!checking && visibleAnalyticsCards.length > 0 ? (
-          <section className="analytics-home__section">
-            <SectionHeader
-              title="Analytics"
+        {checking ? (
+          <div
+            className={styles.grid}
+            role="status"
+            aria-label="Loading analytics"
+          >
+            <span className={styles.srOnly}>Loading analytics…</span>
+            {[0, 1, 2, 3].map((index) => (
+              <div
+                key={index}
+                className={`${styles.card} ${styles.skeleton}`}
+                aria-hidden="true"
+              >
+                <span />
+                <span />
+                <span />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div
+            className={styles.modules}
+            id="analytics-home-modules"
+            role={model.brands.length > 1 ? "tabpanel" : undefined}
+            aria-labelledby={
+              model.brands.length > 1
+                ? `analytics-brand-${model.filter}`
+                : undefined
+            }
+          >
+            <Section
+              title="Reports"
               subtitle="Dashboards and KPI reporting."
-              count={visibleAnalyticsCards.length}
+              cards={model.reports}
+              brands={model.brands}
+              filter={model.filter}
             />
-            <div className="analytics-home__grid">
-              {visibleAnalyticsCards.map((card) => (
-                <ToolCard card={card} key={card.id} />
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {!checking && visiblePlumCards.length > 0 ? (
-          <section className="analytics-home__section">
-            <SectionHeader
-              title="POS Admin Tools"
-              subtitle="Brand reporting and POS ingestion controls."
-              count={visiblePlumCards.length}
+            <Section
+              title="Admin tools"
+              subtitle="POS, catering and data setup."
+              cards={model.adminTools}
+              brands={model.brands}
+              filter={model.filter}
             />
-            <div className="analytics-home__grid analytics-home__grid--compact">
-              {visiblePlumCards.map((card) => (
-                <ToolCard card={card} key={card.id} />
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {!checking && betaCards.length > 0 && (
-          <section className="analytics-home__section">
-            <SectionHeader
-              title="Beta Features"
-              subtitle="Try features in beta using live data."
-              count={betaCards.length}
-            />
-            <div className="analytics-home__grid">
-              {betaCards.map((card) => (
-                <ToolCard card={card} key={card.id} />
-              ))}
-            </div>
-          </section>
+            {model.development.length > 0 && (
+              <section className={styles.section} aria-label="In development">
+                <button
+                  type="button"
+                  className={styles.developmentToggle}
+                  aria-expanded={showDevelopment}
+                  aria-controls="analytics-development"
+                  onClick={() => setShowDevelopment((value) => !value)}
+                >
+                  <span>
+                    <span className={`${styles.badge} ${styles.development}`}>
+                      In development
+                    </span>
+                    <span>
+                      {model.development.length}{" "}
+                      {model.development.length === 1 ? "module" : "modules"} in
+                      preview
+                    </span>
+                  </span>
+                  <span className={styles.toggleLabel}>
+                    {showDevelopment ? "Hide" : "Show"}
+                  </span>
+                </button>
+                {showDevelopment && (
+                  <div
+                    id="analytics-development"
+                    className={styles.developmentList}
+                  >
+                    {model.development.map((card) => (
+                      <Link
+                        key={card.entry.id}
+                        href={card.href}
+                        onClick={() => openCard(card)}
+                        onAuxClick={() => openCard(card)}
+                        className={styles.developmentLink}
+                      >
+                        {card.entry.title}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+            {model.reports.length +
+              model.adminTools.length +
+              model.development.length ===
+              0 && (
+              <p className={styles.empty}>
+                No analytics pages are available for your account
+                {model.filter !== "all"
+                  ? ` for ${getBrandName(model.filter)}`
+                  : ""}
+                .
+              </p>
+            )}
+          </div>
         )}
-        {!checking && visibleProgressCards.length > 0 ? (
-          <section className="analytics-home__section">
-            <SectionHeader
-              title="In Progress"
-              subtitle="Pages still being finalized. Listed here for visibility."
-              count={visibleProgressCards.length}
-            />
-            <div className="analytics-home__grid">
-              {visibleProgressCards.map((card) => (
-                <ProgressCard card={card} key={card.id} />
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {!checking && visibleCount === 0 ? (
-          <section className="analytics-home__empty">
-            No analytics pages are available for your account.
-          </section>
-        ) : null}
       </main>
-
-      <style jsx global>{`
-        .analytics-home {
-          box-sizing: border-box;
-          color: #ffffff;
-          display: flex;
-          flex-direction: column;
-          font-family: Inter, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-          gap: 32px;
-          max-width: none;
-          min-width: 0;
-          padding: 24px 0 44px;
-          width: 100%;
-        }
-
-        .analytics-home__hero {
-          min-height: 96px;
-        }
-
-        .analytics-home__hero p {
-          color: #6b7b8d;
-          font-size: 14px;
-          font-weight: 400;
-          line-height: 20px;
-          margin: 0 0 7px;
-        }
-
-        .analytics-home__hero h1 {
-          color: #ffffff;
-          font-size: 24px;
-          font-weight: 500;
-          letter-spacing: 0;
-          line-height: 36px;
-          margin: 0;
-          overflow-wrap: anywhere;
-        }
-
-        .analytics-home__hero span {
-          color: #6b7b8d;
-          display: block;
-          font-size: 16px;
-          font-weight: 400;
-          line-height: 24px;
-          margin-top: 8px;
-          overflow-wrap: anywhere;
-        }
-
-        .analytics-home__section {
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
-        }
-
-        .analytics-home__section-header {
-          align-items: flex-end;
-          display: flex;
-          gap: 16px;
-          justify-content: space-between;
-        }
-
-        .analytics-home__section-header h2 {
-          color: #ffffff;
-          font-size: 18px;
-          font-weight: 500;
-          letter-spacing: 0;
-          line-height: 27px;
-          margin: 0;
-        }
-
-        .analytics-home__section-header p {
-          color: #6b7b8d;
-          font-size: 14px;
-          font-weight: 400;
-          line-height: 20px;
-          margin: 4px 0 0;
-        }
-
-        .analytics-home__section-header > span {
-          color: #6b7b8d;
-          flex: 0 0 auto;
-          font-size: 12px;
-          font-weight: 400;
-          line-height: 16px;
-          margin-bottom: 1px;
-        }
-
-        .analytics-home__grid {
-          display: grid;
-          gap: 12px;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-
-        .analytics-home__grid--compact {
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-
-        .analytics-home-card {
-          background: rgba(255, 255, 255, 0.02);
-          border: 1px solid rgba(255, 255, 255, 0.06);
-          border-radius: 16px;
-          box-sizing: border-box;
-          color: #ffffff;
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
-          min-height: 161px;
-          min-width: 0;
-          overflow: hidden;
-          padding: 21px;
-          text-decoration: none;
-          transition:
-            background-color 0.16s ease,
-            border-color 0.16s ease,
-            transform 0.16s ease;
-        }
-
-        .analytics-home-card:hover,
-        .analytics-home-card:focus-visible {
-          background: rgba(255, 255, 255, 0.035);
-          border-color: rgba(255, 255, 255, 0.12);
-          color: #ffffff;
-          outline: none;
-          transform: translateY(-1px);
-        }
-
-        .analytics-home-card--progress {
-          min-height: 189.5px;
-          padding: 20px;
-        }
-
-        .analytics-home-card--progress:hover {
-          transform: none;
-        }
-
-        .analytics-home-card__topline {
-          align-items: flex-start;
-          display: flex;
-          justify-content: space-between;
-          min-height: 40px;
-        }
-
-        .analytics-home-card__icon {
-          align-items: center;
-          border-radius: 16px;
-          display: inline-flex;
-          flex: 0 0 auto;
-          height: 40px;
-          justify-content: center;
-          width: 40px;
-        }
-
-        .analytics-home-card__icon i {
-          font-size: 20px;
-          line-height: 20px;
-        }
-
-        .analytics-home-card__icon--green {
-          background: rgba(0, 220, 90, 0.1);
-          color: #00dc5a;
-        }
-
-        .analytics-home-card__icon--blue {
-          background: rgba(90, 200, 250, 0.1);
-          color: #5ac8fa;
-        }
-
-        .analytics-home-card__icon--orange {
-          background: rgba(255, 149, 0, 0.1);
-          color: #ff9500;
-        }
-
-        .analytics-home-card__icon--purple {
-          background: rgba(191, 90, 242, 0.1);
-          color: #bf5af2;
-        }
-
-        .analytics-home-card__icon--pink {
-          background: rgba(255, 55, 95, 0.1);
-          color: #ff375f;
-        }
-
-        .analytics-home-card__icon--cyan {
-          background: rgba(100, 210, 255, 0.1);
-          color: #64d2ff;
-        }
-
-        .analytics-home-card__icon--slate {
-          background: rgba(255, 255, 255, 0.04);
-          color: #6b7b8d;
-        }
-
-        .analytics-home-card__body {
-          display: flex;
-          flex-direction: column;
-          gap: 4px;
-          min-width: 0;
-        }
-
-        .analytics-home-card__body strong {
-          color: #ffffff;
-          font-size: 14px;
-          font-weight: 600;
-          letter-spacing: 0;
-          line-height: 20px;
-          overflow-wrap: anywhere;
-        }
-
-        .analytics-home-card__body span {
-          color: #6b7b8d;
-          font-size: 12px;
-          font-weight: 500;
-          line-height: 19.5px;
-          overflow-wrap: anywhere;
-        }
-
-        .analytics-home-card__status {
-          align-items: center;
-          background: rgba(255, 255, 255, 0.04);
-          border: 1px solid rgba(255, 255, 255, 0.06);
-          border-radius: 999px;
-          color: #6b7b8d;
-          display: inline-flex;
-          font-size: 10px;
-          font-weight: 500;
-          gap: 4px;
-          height: 25px;
-          letter-spacing: 0.5px;
-          line-height: 15px;
-          padding: 0 9px;
-          text-transform: uppercase;
-          white-space: nowrap;
-        }
-
-        .analytics-home-card__status i {
-          font-size: 12px;
-          line-height: 12px;
-        }
-
-        .analytics-home-card__path {
-          color: rgba(107, 123, 141, 0.7);
-          display: block;
-          font-family: Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-          font-size: 11px;
-          font-weight: 500;
-          line-height: 16.5px;
-          margin-top: auto;
-        }
-
-        .analytics-home__empty {
-          background: rgba(255, 255, 255, 0.02);
-          border: 1px solid rgba(255, 255, 255, 0.06);
-          border-radius: 16px;
-          color: #6b7b8d;
-          font-size: 14px;
-          padding: 21px;
-        }
-
-        .analytics-home__skeleton {
-          display: flex;
-          flex-direction: column;
-          gap: 12px;
-        }
-
-        .analytics-home__skeleton-line {
-          animation: analytics-home-pulse 1.35s ease-in-out infinite;
-          background: rgba(255, 255, 255, 0.08);
-          border-radius: 999px;
-          display: block;
-          height: 12px;
-          width: 58%;
-        }
-
-        .analytics-home__skeleton-line--short {
-          width: 80px;
-        }
-
-        .analytics-home__skeleton-line--medium {
-          width: 68%;
-        }
-
-        .analytics-home__skeleton-line--title {
-          height: 24px;
-          width: 360px;
-        }
-
-        @keyframes analytics-home-pulse {
-          0%,
-          100% {
-            opacity: 0.52;
-          }
-          50% {
-            opacity: 1;
-          }
-        }
-
-        @media (max-width: 991.98px) {
-          .analytics-home {
-            padding-top: 8px;
-          }
-
-          .analytics-home__grid,
-          .analytics-home__grid--compact {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
-        }
-
-        @media (max-width: 575.98px) {
-          .analytics-home {
-            gap: 28px;
-            padding-bottom: 88px;
-          }
-
-          .analytics-home__hero {
-            min-height: 0;
-          }
-
-          .analytics-home__hero h1 {
-            font-size: 24px;
-            line-height: 32px;
-            white-space: normal;
-          }
-
-          .analytics-home__hero span {
-            font-size: 14px;
-            line-height: 21px;
-          }
-
-          .analytics-home__section-header {
-            align-items: flex-start;
-            flex-direction: column;
-            gap: 6px;
-          }
-
-          .analytics-home__grid,
-          .analytics-home__grid--compact {
-            grid-template-columns: 1fr;
-          }
-
-          .analytics-home-card,
-          .analytics-home-card--progress {
-            min-height: 156px;
-          }
-        }
-      `}</style>
-    </Fragment>
+    </>
   );
 };
-
 AnalyticsHome.layout = "ContentLayout";
 export default AnalyticsHome;

@@ -32,6 +32,7 @@ export type AnalyticsCapability =
   | "dunn.lto.manage"
   | "dunn.plum.admin"
   | "features.preview"
+  | "mooyah.plum.admin"
   | "rusty.plum.admin"
   | "store_profiles.tags.edit"
   | "store_profiles.edit";
@@ -61,6 +62,8 @@ const BOTH_READY = {
   dunn_brothers: "ready",
   mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
+
+const SALES_READY = { ...BOTH_READY, mooyah: "ready" } as const;
 
 const RUSTY_READY = {
   rusty_taco: "ready",
@@ -116,7 +119,7 @@ export const ANALYTICS_REGISTRY = [
     href: "/app/analytics/daily-sales",
     status: "ready",
     category: "analytics",
-    brandAvailability: BOTH_READY,
+    brandAvailability: SALES_READY,
   },
   {
     id: "weekly-sales",
@@ -126,7 +129,7 @@ export const ANALYTICS_REGISTRY = [
     href: "/app/analytics/weekly-sales",
     status: "ready",
     category: "analytics",
-    brandAvailability: BOTH_READY,
+    brandAvailability: SALES_READY,
   },
   {
     id: "net-sales",
@@ -145,7 +148,7 @@ export const ANALYTICS_REGISTRY = [
     href: "/app/analytics/hourly-sales",
     status: "ready",
     category: "analytics",
-    brandAvailability: BOTH_READY,
+    brandAvailability: SALES_READY,
   },
   {
     id: "annual-sales",
@@ -165,7 +168,7 @@ export const ANALYTICS_REGISTRY = [
     status: "ready",
     category: "analytics",
     brandAvailability: BOTH_READY,
-    requiredAnyCapabilities: ["analytics.read", "dunn.lto.export"],
+    requiredCapability: "analytics.read",
   },
   {
     id: "item-sales",
@@ -219,9 +222,10 @@ export const ANALYTICS_REGISTRY = [
     title: "Daily Reports",
     description: "Preview, send, and configure brand sales reports",
     href: "/app/analytics/daily-reports",
+    hrefByBrand: { mooyah: "/app/analytics/daily-reports?brand=mooyah" },
     status: "ready",
     category: "plum_admin",
-    brandAvailability: BOTH_READY,
+    brandAvailability: SALES_READY,
     requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
   },
   {
@@ -254,8 +258,12 @@ export const ANALYTICS_REGISTRY = [
     href: "/app/analytics/plum-ingestion-settings",
     status: "ready",
     category: "plum_admin",
-    brandAvailability: BOTH_READY,
-    requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
+    brandAvailability: { ...BOTH_READY, mooyah: "ready" },
+    requiredAnyCapabilities: [
+      "rusty.plum.admin",
+      "dunn.plum.admin",
+      "mooyah.plum.admin",
+    ],
   },
   {
     id: "franchisee-invoices",
@@ -410,6 +418,7 @@ export const ANALYTICS_REGISTRY = [
   // ── Site Intelligence ────────────────────────────────────────────────────────
   {
     id: "site-zeus",
+    adminOnly: true,
     title: "SiteZeus Site Analytics",
     description:
       "Location analytics from SiteZeus: Zeustimate AUV predictions, demographic heatmaps (Age 25–29), and traffic AADT by road",

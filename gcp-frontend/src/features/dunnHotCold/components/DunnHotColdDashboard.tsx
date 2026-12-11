@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 import Seo from "@/shared/layouts-components/seo/seo";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { useAuthenticatedUser } from "@/src/lib/auth/AuthenticatedUserContext";
 
 import type {
   HotColdAggregate,
@@ -477,7 +477,8 @@ function StoreBreakdown({
 }
 
 export function DunnHotColdDashboard() {
-  const { user, capabilities } = useRequireAuth({ redirectIfNoBrand: false });
+  const user = useAuthenticatedUser();
+  const capabilities = user?.capabilities ?? [];
   const canManageData = canManageDunnHotColdData(user?.role, capabilities);
   const [measure, setMeasure] = useState<HotColdMeasure>("quantity");
   const [timeView, setTimeView] = useState<TimeView>("week");
@@ -753,6 +754,13 @@ export function DunnHotColdDashboard() {
           </div>
         ) : null}
         {loading && !data ? <DashboardSkeleton /> : null}
+        {loading && data ? <p role="status">Updating report…</p> : null}
+        {data?.accessCoverage?.partialWeeksWithheld && (
+          <div className={styles.inlineError} role="status">
+            Weeks outside your ownership period are unavailable. Select a
+            complete week within your permitted dates.
+          </div>
+        )}
 
         {data && selected ? (
           <>

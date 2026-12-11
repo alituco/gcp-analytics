@@ -7,6 +7,7 @@ import type {
   WeeklySalesKPI,
   WeeklyStoreDataPoint,
 } from "../types";
+import { weeklyTotals } from "../weeklyTotals";
 
 // US States with coordinates for map
 const stateCoordinates: Record<string, { lat: number; lng: number }> = {
@@ -219,33 +220,25 @@ function generateStores(): Store[] {
 
 export const allStores: Store[] = generateStores();
 
-export function getStoreGroups(stores: Store[]): StoreGroup[] {
+export function getStoreGroups(
+  stores: Store[],
+  matchCompStores = false,
+): StoreGroup[] {
   const corporate = stores.filter((s) => s.type === "corporate");
   const franchise = stores.filter((s) => s.type === "franchise");
-
-  const calcTotals = (storeList: Store[]) => ({
-    totalSales: storeList.reduce((sum, s) => sum + s.weeklySales, 0),
-    totalTraffic: storeList.reduce((sum, s) => sum + s.weeklyTraffic, 0),
-    salesChangePercent:
-      storeList.reduce((sum, s) => sum + s.salesChangePercent, 0) /
-      (storeList.length || 1),
-    trafficChangePercent:
-      storeList.reduce((sum, s) => sum + s.trafficChangePercent, 0) /
-      (storeList.length || 1),
-  });
 
   return [
     {
       type: "corporate",
       label: "Corporate Stores",
       stores: corporate,
-      ...calcTotals(corporate),
+      ...weeklyTotals(corporate, matchCompStores),
     },
     {
       type: "franchise",
       label: "Franchise Stores",
       stores: franchise,
-      ...calcTotals(franchise),
+      ...weeklyTotals(franchise, matchCompStores),
     },
   ];
 }
@@ -326,7 +319,10 @@ export function generateWeeklyTrendData(): WeeklyDataPoint[] {
 
 export const weeklyTrendData: WeeklyDataPoint[] = generateWeeklyTrendData();
 
-export function calculateKPIs(stores: Store[]): WeeklySalesKPI {
+export function calculateKPIs(
+  stores: Store[],
+  matchCompStores = false,
+): WeeklySalesKPI {
   const hasSalesYesterday = (store: Store) =>
     typeof store.yesterdaySales === "number"
       ? store.yesterdaySales > 0
@@ -335,23 +331,14 @@ export function calculateKPIs(stores: Store[]): WeeklySalesKPI {
   const corporate = activeStoresList.filter((s) => s.type === "corporate");
   const franchise = activeStoresList.filter((s) => s.type === "franchise");
 
-  const totalSales = stores.reduce((sum, s) => sum + s.weeklySales, 0);
-  const totalTraffic = stores.reduce((sum, s) => sum + s.weeklyTraffic, 0);
-  const avgSalesChange =
-    stores.length > 0
-      ? stores.reduce((sum, s) => sum + s.salesChangePercent, 0) / stores.length
-      : 0;
-  const avgTrafficChange =
-    stores.length > 0
-      ? stores.reduce((sum, s) => sum + s.trafficChangePercent, 0) /
-        stores.length
-      : 0;
+  const totals = weeklyTotals(stores, matchCompStores);
 
   return {
-    totalWeeklySales: totalSales,
-    salesChangePercent: Math.round(avgSalesChange * 10) / 10,
-    totalTraffic: totalTraffic,
-    trafficChangePercent: Math.round(avgTrafficChange * 10) / 10,
+    totalWeeklySales: totals.totalSales,
+    salesChangePercent: Math.round(totals.salesChangePercent * 10) / 10,
+    totalTraffic: totals.totalTraffic,
+    trafficChangePercent: Math.round(totals.trafficChangePercent * 10) / 10,
+    matchedCompStores: totals.matchedCompStores,
     activeStores: activeStoresList.length,
     corporateCount: corporate.length,
     franchiseCount: franchise.length,

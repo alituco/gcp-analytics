@@ -26,6 +26,7 @@ export type PlumStoreNetSales = {
   labor_source_field?: string;
   no_data?: boolean;
   raw_plum_dsr?: string;
+  revenueCenters?: unknown;
   source?: "plum_pos" | "altametrics";
   net_sales_source_field: string;
 };
@@ -51,10 +52,19 @@ export type PlumHourlyStoreLabor = {
   raw_plum_dsr?: string;
 };
 
+export type MooyahDiscoveredStore = {
+  storeKey: string;
+  storeName: string;
+  siteIds: string[];
+  franchisees?: { id: string; name: string }[];
+};
+
 export type PlumSessionPayload = {
   busiDate: string;
   stores: PlumStoreNetSales[];
   hourlyLabor?: PlumHourlyStoreLabor[];
+  hourlyReports?: unknown[];
+  hourlyErrors?: { storeKey: string; businessDate?: string }[];
   generatedAt: string;
   reportType?: string;
   altametricsResponse?: {
@@ -72,6 +82,7 @@ export type PlumSessionPayload = {
   windowStart?: string;
   windowEnd?: string;
   expectedStoreKeys?: string[];
+  discoveredStores?: MooyahDiscoveredStore[];
   failedStores?: Array<{
     storeKey: string;
     reason: string;
@@ -95,6 +106,8 @@ export type PlumReportOptions = {
   timeoutMs?: number;
   lookbackDays?: number;
   queuePriority?: PlumHostQueuePriority;
+  hourlyStoreKeys?: string[];
+  hourlyAllStores?: boolean;
 };
 
 const DEFAULT_QUEUE_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
@@ -127,6 +140,9 @@ function ensureStoreRows(value: unknown): PlumStoreNetSales[] {
   return value.map((row) => {
     const rec = (row || {}) as Record<string, unknown>;
     return {
+      ...(rec.org === "mooyah" && Array.isArray(rec.revenueCenters)
+        ? { revenueCenters: rec.revenueCenters }
+        : {}),
       ssPK: String(rec.ssPK ?? ""),
       store_id: String(rec.store_id ?? ""),
       org: String(rec.org ?? ""),
@@ -307,6 +323,26 @@ function parseTimeoutEnv(name: string, fallbackMs: number): number {
   return Math.floor(n);
 }
 
+const connectionFailureCodes = new Set([
+  "ECONNREFUSED",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+// A report POST starts a real scrape. Replaying it against a host alias is
+// safe only when the original connection failed before the POST was sent.
+function failedBeforeConnect(cause: unknown): boolean {
+  if (cause instanceof AggregateError) {
+    return cause.errors.length > 0 && cause.errors.every(failedBeforeConnect);
+  }
+  if (!(cause instanceof Error)) return false;
+  const { code, syscall } = cause as NodeJS.ErrnoException;
+  return syscall === "connect" || connectionFailureCodes.has(code ?? "");
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -324,6 +360,65 @@ function parseStringRecord(value: unknown): Record<string, string> | undefined {
     out[k] = String(v);
   }
   return out;
+}
+
+function parseMooyahDiscoveredStores(value: unknown): MooyahDiscoveredStore[] {
+  if (!Array.isArray(value))
+    throw new PlumProxyError("missing MOOYAH live store discovery");
+  const keys = new Set<string>();
+  const sites = new Set<string>();
+  return value.map((entry) => {
+    const key = String(entry?.storeKey ?? "");
+    const name = String(entry?.storeName ?? "").trim();
+    if (
+      !/^[1-9]\d*$/.test(key) ||
+      !Number.isSafeInteger(Number(key)) ||
+      !name ||
+      keys.has(key) ||
+      !Array.isArray(entry.siteIds) ||
+      !entry.siteIds.length
+    ) {
+      throw new PlumProxyError(
+        "invalid or duplicate MOOYAH live restaurant identity",
+      );
+    }
+    keys.add(key);
+    const siteIds: string[] = entry.siteIds.map((id: unknown) => String(id));
+    for (const site of siteIds) {
+      if (!/^[1-9]\d*$/.test(site) || sites.has(site))
+        throw new PlumProxyError(
+          "invalid or duplicate MOOYAH live site identity",
+        );
+      sites.add(site);
+    }
+    const groupIds = new Set(
+      Array.isArray(entry.franchiseIds) ? entry.franchiseIds.map(String) : [],
+    );
+    const franchisees: NonNullable<MooyahDiscoveredStore["franchisees"]> =
+      Array.isArray(entry.franchisees)
+        ? entry.franchisees.flatMap(
+            (group: { id?: unknown; name?: unknown } | null) => {
+              const id = String(group?.id ?? "");
+              const name =
+                typeof group?.name === "string"
+                  ? group.name.trim().slice(0, 160)
+                  : "";
+              return groupIds.has(id) && /^[1-9][0-9]*$/.test(id) && name
+                ? [{ id, name }]
+                : [];
+            },
+          )
+        : [];
+    return {
+      storeKey: key,
+      storeName: name,
+      siteIds,
+      ...(groupIds.size &&
+      new Set(franchisees.map((group) => group.id)).size === groupIds.size
+        ? { franchisees }
+        : {}),
+    };
+  });
 }
 
 function parsePayload(payload: unknown): PlumSessionPayload {
@@ -348,6 +443,34 @@ function parsePayload(payload: unknown): PlumSessionPayload {
     busiDate: typeof body.busiDate === "string" ? body.busiDate : "",
     stores: ensureStoreRows(body.stores),
     hourlyLabor: ensureHourlyLaborRows(body.hourlyLabor),
+    hourlyReports:
+      body.reportType === "mooyah_daily_sales" &&
+      Array.isArray(body.hourlyReports)
+        ? body.hourlyReports
+        : undefined,
+    // Upstream reasons may contain request URLs. Retain only the affected identity.
+    hourlyErrors:
+      body.reportType === "mooyah_daily_sales" &&
+      Array.isArray(body.hourlyErrors)
+        ? body.hourlyErrors.flatMap((value) => {
+            if (
+              !value ||
+              typeof value.storeKey !== "string" ||
+              !/^[1-9]\d*$/.test(value.storeKey)
+            )
+              return [];
+            if (value.businessDate === undefined)
+              return [{ storeKey: value.storeKey }];
+            if (
+              typeof value.businessDate !== "string" ||
+              !/^\d{4}-\d{2}-\d{2}$/.test(value.businessDate)
+            )
+              return [];
+            return [
+              { storeKey: value.storeKey, businessDate: value.businessDate },
+            ];
+          })
+        : undefined,
     generatedAt:
       typeof body.generatedAt === "string"
         ? body.generatedAt
@@ -361,6 +484,10 @@ function parsePayload(payload: unknown): PlumSessionPayload {
     windowStart:
       typeof body.windowStart === "string" ? body.windowStart : undefined,
     windowEnd: typeof body.windowEnd === "string" ? body.windowEnd : undefined,
+    discoveredStores:
+      body.reportType === "mooyah_daily_sales"
+        ? parseMooyahDiscoveredStores(body.discoveredStores)
+        : undefined,
     expectedStoreKeys: Array.isArray(body.expectedStoreKeys)
       ? body.expectedStoreKeys.map((value) => String(value))
       : undefined,
@@ -374,17 +501,22 @@ export const rustyPlumProxyTestUtils = {
   parsePayload,
 };
 
+type PlumReportEndpoint =
+  | "/rusty_plum_daily_sales_report"
+  | "/rusty_plum_daily_flash_report"
+  | "/rusty_plum_daily_labor_report"
+  | "/dunn_plum_item_mix_report"
+  | "/dunn_plum_store_item_mix_reports"
+  | "/dunn_plum_daily_sales_report"
+  | "/dunn_plum_daily_labor_report"
+  | "/mooyah_plum_daily_sales_report";
+
 async function requestPlumReport(
-  endpointPath:
-    | "/rusty_plum_daily_sales_report"
-    | "/rusty_plum_daily_flash_report"
-    | "/rusty_plum_daily_labor_report"
-    | "/dunn_plum_daily_sales_report"
-    | "/dunn_plum_daily_labor_report",
+  endpointPath: PlumReportEndpoint,
   busiDate: string,
   storeIds?: number[],
   options: PlumReportOptions = {},
-): Promise<PlumSessionPayload> {
+): Promise<unknown> {
   const urls = buildServiceUrls(endpointPath);
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -434,6 +566,18 @@ async function requestPlumReport(
       let response: Response;
       try {
         const body: Record<string, unknown> = { busi_date: busiDate };
+        if (endpointPath === "/mooyah_plum_daily_sales_report" && !storeIds)
+          body.all_stores = true;
+        if (
+          endpointPath === "/mooyah_plum_daily_sales_report" &&
+          options.hourlyStoreKeys?.length
+        )
+          body.hourly_store_keys = options.hourlyStoreKeys;
+        if (
+          endpointPath === "/mooyah_plum_daily_sales_report" &&
+          options.hourlyAllStores
+        )
+          body.hourly_all_stores = true;
         if (storeIds && storeIds.length > 0) {
           body.store_ids = storeIds;
         }
@@ -447,9 +591,25 @@ async function requestPlumReport(
           signal: AbortSignal.timeout(requestTimeoutMs),
         });
       } catch (err) {
-        const detail = err instanceof Error ? err.message : "unknown error";
+        const cause = err instanceof Error ? (err.cause ?? err) : err;
+        const code = (cause as NodeJS.ErrnoException | null)?.code;
+        const detail =
+          typeof code === "string"
+            ? code
+            : err instanceof Error
+              ? err.name
+              : "unknown error";
         networkErrors.push(`${url}: ${detail}`);
-        break;
+        if (failedBeforeConnect(cause)) break;
+        const timedOut =
+          detail === "TimeoutError" ||
+          detail === "UND_ERR_HEADERS_TIMEOUT" ||
+          detail === "UND_ERR_BODY_TIMEOUT";
+        throw new PlumProxyError(
+          "plum host service response unavailable (scrape may still be running)",
+          timedOut ? 504 : 502,
+          networkErrors.join(" | "),
+        );
       }
 
       if (response.status === 409) {
@@ -475,7 +635,7 @@ async function requestPlumReport(
       } catch {
         throw new PlumProxyError("plum host service returned invalid JSON");
       }
-      return parsePayload(payload);
+      return payload;
     }
 
     if (lastBusyDetail) {
@@ -498,17 +658,12 @@ async function requestPlumReport(
   );
 }
 
-async function runPlumReport(
-  endpointPath:
-    | "/rusty_plum_daily_sales_report"
-    | "/rusty_plum_daily_flash_report"
-    | "/rusty_plum_daily_labor_report"
-    | "/dunn_plum_daily_sales_report"
-    | "/dunn_plum_daily_labor_report",
+async function fetchQueuedReport(
+  endpointPath: PlumReportEndpoint,
   busiDate: string,
   storeIds?: number[],
   options: PlumReportOptions = {},
-): Promise<PlumSessionPayload> {
+): Promise<unknown> {
   const priority = options.queuePriority ?? "production";
   const waitTimeoutMs = parseTimeoutEnv(
     "PLUM_HOST_QUEUE_WAIT_TIMEOUT_MS",
@@ -520,6 +675,77 @@ async function runPlumReport(
     priority,
     waitTimeoutMs,
     task: () => requestPlumReport(endpointPath, busiDate, storeIds, options),
+  });
+}
+
+async function runPlumReport(
+  endpointPath: PlumReportEndpoint,
+  busiDate: string,
+  storeIds?: number[],
+  options?: PlumReportOptions,
+): Promise<PlumSessionPayload> {
+  return parsePayload(
+    await fetchQueuedReport(endpointPath, busiDate, storeIds, options),
+  );
+}
+
+export function runDunnBiStoreItemMixReports(
+  throughDate: string,
+  priority: PlumHostQueuePriority,
+): Promise<unknown> {
+  return fetchQueuedReport(
+    "/dunn_plum_store_item_mix_reports",
+    throughDate,
+    undefined,
+    {
+      queuePriority: priority,
+    },
+  );
+}
+
+export async function runDunnPlumItemMixReport(busiDate: string) {
+  const data = await fetchQueuedReport("/dunn_plum_item_mix_report", busiDate);
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("brandKey" in data) ||
+    data.brandKey !== "dunn_brothers" ||
+    !("startDate" in data) ||
+    data.startDate !== busiDate ||
+    !("endDate" in data) ||
+    data.endDate !== busiDate ||
+    !("rows" in data) ||
+    !Array.isArray(data.rows)
+  ) {
+    throw new PlumProxyError(
+      "Unexpected brand, date or rows in Dunn xFormity report",
+    );
+  }
+  return data.rows.map((row: unknown) => {
+    if (
+      !row ||
+      typeof row !== "object" ||
+      !("code" in row) ||
+      typeof row.code !== "string" ||
+      !row.code.trim() ||
+      !("name" in row) ||
+      typeof row.name !== "string" ||
+      !row.name.trim() ||
+      !("quantity" in row) ||
+      typeof row.quantity !== "number" ||
+      !Number.isFinite(row.quantity) ||
+      !("netSales" in row) ||
+      typeof row.netSales !== "number" ||
+      !Number.isFinite(row.netSales)
+    ) {
+      throw new PlumProxyError("Invalid product in Dunn xFormity report");
+    }
+    return {
+      code: row.code,
+      name: row.name,
+      quantity: row.quantity,
+      netSales: row.netSales,
+    };
   });
 }
 
@@ -582,6 +808,19 @@ export async function runDunnPlumDailyLaborReport(
 ): Promise<PlumSessionPayload> {
   return runPlumReport(
     "/dunn_plum_daily_labor_report",
+    busiDate,
+    storeIds,
+    options,
+  );
+}
+
+export async function runMooyahPlumDailySalesReport(
+  busiDate: string,
+  storeIds?: number[],
+  options?: PlumReportOptions,
+): Promise<PlumSessionPayload> {
+  return runPlumReport(
+    "/mooyah_plum_daily_sales_report",
     busiDate,
     storeIds,
     options,

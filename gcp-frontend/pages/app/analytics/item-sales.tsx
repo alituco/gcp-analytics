@@ -10,20 +10,22 @@ import type { AppPageComponent } from "@/src/lib/pages/createAuthenticatedPage";
 
 const ItemSalesPage: AppPageComponent = () => {
   const [brandOverride, setBrandOverride] = useState<ItemSalesBrand>();
-  const { checking, moduleAccess } = useRequireAnalyticsModule("item-sales", {
-    brandOverride,
-    requiredCapability: "analytics.read",
-    unauthorizedRedirect: "/app/analytics",
-  });
+  const { user, checking, moduleAccess } = useRequireAnalyticsModule(
+    "item-sales",
+    {
+      brandOverride,
+      requiredCapability: "analytics.read",
+      unauthorizedRedirect: "/app/analytics",
+    },
+  );
   const brand = moduleAccess.activeBrand;
-  if (checking || !isItemSalesBrand(brand)) return null;
-
-  // A brand change gets a fresh workspace; groups, drafts, catalog results and
-  // in-flight requests from the old brand cannot populate the new selection.
+  if (checking || !user || !isItemSalesBrand(brand)) return null;
+  const hasAdminTools = !user.access || user.access.canManagePlatform;
   return (
     <ItemSalesDashboard
-      key={brand}
+      key={`${user.id}:${brand}:${hasAdminTools}`}
       brand={brand}
+      hasAdminTools={hasAdminTools}
       availableBrands={moduleAccess.availableBrands.filter(isItemSalesBrand)}
       onBrandChange={(nextBrand) => {
         if (!moduleAccess.availableBrands.includes(nextBrand)) return;

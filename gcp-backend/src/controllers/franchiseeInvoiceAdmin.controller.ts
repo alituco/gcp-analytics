@@ -1,3 +1,4 @@
+import { auditUser } from "../services/auth/impersonation";
 import type { Request, Response } from "express";
 
 import {
@@ -330,7 +331,7 @@ export async function putFranchiseeInvoiceAdminStoreConfig(
       invoiceEmailEnabled,
       missingSalesThreshold,
       recipients,
-      updatedByUserId: authz.user.id,
+      updatedByUserId: auditUser(req, authz.user).id,
     });
 
     const dailyChecklistStoreIds = await loadDailyChecklistStoreIds();
@@ -396,7 +397,7 @@ export async function putFranchiseeInvoiceAdminSettings(
         req.body?.missingSalesThreshold ?? 100,
         "missingSalesThreshold",
       ),
-      updatedByUserId: authz.user.id,
+      updatedByUserId: auditUser(req, authz.user).id,
     });
     void refreshFranchiseeInvoiceScheduler("settings_update");
     return res.json({
@@ -461,7 +462,7 @@ export async function putFranchiseeInvoiceAccountingExportSettings(
       account: String(req.body?.account ?? "12100"),
       subsidiary: String(req.body?.subsidiary ?? "32"),
       customers,
-      updatedByUserId: authz.user.id,
+      updatedByUserId: auditUser(req, authz.user).id,
     });
     return res.json({
       ok: true,
@@ -542,7 +543,7 @@ export async function postFranchiseeInvoiceAdminGenerateRun(
     }
     const result = await generateWeeklyFranchiseeInvoices({
       asOf,
-      requestedByUserId: authz.user.id,
+      requestedByUserId: auditUser(req, authz.user).id,
       triggerType: "manual",
       sendEmails: req.body?.sendEmails !== false,
       forceExisting: req.body?.forceExisting === true,
@@ -582,6 +583,8 @@ export async function postFranchiseeInvoiceAdminTestEmail(
       asOf,
       recipientEmail: String(req.body?.recipientEmail ?? ""),
       idempotencyKey: String(req.body?.idempotencyKey ?? ""),
+      // This ID also owns the test run and gates status polling. Keep the
+      // effective account; the impersonation request audit records the admin.
       requestedByUserId: authz.user.id,
     });
     return res.status("status" in result ? 202 : 200).json(result);
@@ -613,6 +616,8 @@ export async function getFranchiseeInvoiceAdminTestEmailStatus(
   try {
     const result = await getWeeklyFranchiseeInvoiceTestEmailStatus({
       testRunId,
+      // This ID also owns the test run and gates status polling. Keep the
+      // effective account; the impersonation request audit records the admin.
       requestedByUserId: authz.user.id,
     });
     return res.status("status" in result ? 202 : 200).json(result);
@@ -648,7 +653,7 @@ export async function postFranchiseeInvoiceAdminStoreInvoiceSend(
         : new Date().toISOString().slice(0, 10);
     const result = await generateWeeklyFranchiseeInvoices({
       asOf,
-      requestedByUserId: authz.user.id,
+      requestedByUserId: auditUser(req, authz.user).id,
       triggerType: "manual",
       sendEmails: req.body?.sendEmails !== false,
       forceExisting: req.body?.forceExisting !== false,
@@ -742,7 +747,7 @@ export async function postFranchiseeInvoiceAdminStoreRate(
       effectiveStartDate,
       effectiveEndDate,
       rateBps,
-      changedByUserId: authz.user.id,
+      changedByUserId: auditUser(req, authz.user).id,
     });
 
     const dailyChecklistStoreIds = await loadDailyChecklistStoreIds();
@@ -812,7 +817,7 @@ export async function putFranchiseeInvoiceAdminStoreRate(
       effectiveStartDate,
       effectiveEndDate,
       rateBps,
-      changedByUserId: authz.user.id,
+      changedByUserId: auditUser(req, authz.user).id,
     });
 
     const dailyChecklistStoreIds = await loadDailyChecklistStoreIds();

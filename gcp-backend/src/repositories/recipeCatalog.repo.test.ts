@@ -273,6 +273,10 @@ test("only active cup-only fountain candidates wait for their validated count", 
 
 test("catalog responses exclude saved price snapshots and raw import records", async (t) => {
   t.mock.method(pool, "query", async (sql: string, values: unknown[]) => {
+    if (sql.includes("JOIN public.mooyah_plum_franchisees"))
+      return { rows: [] };
+    if (sql.includes("FROM recipe_catalog.purchase_store_aliases"))
+      return { rows: [] };
     assert.match(sql, /brand_key\s*=\s*\$1/);
     assert.deepEqual(values, ["mooyah"]);
     return { rows: sql.includes("WITH RECURSIVE") ? [] : [row] };
@@ -442,8 +446,10 @@ test("recipe detail replaces every saved monetary field with 2025 prices and kee
     base_unit: "oz",
   }));
   t.mock.method(pool, "query", async (sql: string, values: unknown[]) => {
-    if (sql.includes("FROM public.plum_discovered_store_rosters"))
-      return { rows: [{ stores: [{ storeKey: "141", storeName: "141" }] }] };
+    if (sql.includes("JOIN public.mooyah_plum_franchisees"))
+      return {
+        rows: [{ storeKey: "141", displayName: "141", included: true }],
+      };
     if (sql.includes("FROM recipe_catalog.purchase_store_aliases"))
       return { rows: [] };
     assert.equal(values[0], "mooyah");
@@ -667,8 +673,10 @@ test("cup-only drinks expose the same reviewed beverage row, count and price in 
       pool,
       "query",
       async (sql: string, params: unknown[]) => {
-        if (sql.includes("FROM public.plum_discovered_store_rosters"))
-          return { rows: [{ stores: [{ storeKey: "A", storeName: "A" }] }] };
+        if (sql.includes("JOIN public.mooyah_plum_franchisees"))
+          return {
+            rows: [{ storeKey: "A", displayName: "A", included: true }],
+          };
         if (sql.includes("FROM recipe_catalog.purchase_store_aliases"))
           return { rows: [] };
         assert.equal(params[0], "mooyah");

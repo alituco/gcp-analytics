@@ -2,10 +2,68 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { getAnalyticsModuleAccess } from "./moduleAccess";
+import { plumIngestionBrands } from "@/src/features/plumIngestionSettings/api/types";
 import { ANALYTICS_REGISTRY } from "@/src/config/analyticsRegistry";
 import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/navAccess";
 
 const VIEWER_CAPABILITIES = ["analytics.read", "dunn.lto.export"];
+
+test("Plum settings and the brand switcher follow ingestion capabilities even before a store opens", () => {
+  const operator = {
+    role: "admin",
+    accessibleBrands: ["rusty_taco", "dunn_brothers"],
+    capabilities: ["rusty.plum.admin", "dunn.plum.admin", "mooyah.plum.admin"],
+    selectedBrand: "dunn_brothers",
+    releaseChannel: "production" as const,
+  };
+  const feature = "plum-ingestion-settings";
+  assert.equal(getAnalyticsModuleAccess(feature, operator).allowed, true);
+  assert.deepEqual(plumIngestionBrands(operator.capabilities), [
+    "rusty_taco",
+    "dunn_brothers",
+    "mooyah",
+  ]);
+
+  const onboarding = {
+    ...operator,
+    accessibleBrands: [],
+    capabilities: ["mooyah.plum.admin"],
+  };
+  assert.equal(getAnalyticsModuleAccess(feature, onboarding).allowed, true);
+  assert.deepEqual(plumIngestionBrands(onboarding.capabilities), ["mooyah"]);
+  assert.equal(
+    getAnalyticsModuleAccess("daily-reports", onboarding).allowed,
+    false,
+  );
+
+  assert.deepEqual(plumIngestionBrands(["rusty.plum.admin"]), ["rusty_taco"]);
+  const viewer = {
+    ...operator,
+    accessibleBrands: ["mooyah"],
+    capabilities: ["analytics.read"],
+  };
+  assert.deepEqual(plumIngestionBrands(viewer.capabilities), []);
+  assert.equal(getAnalyticsModuleAccess(feature, viewer).allowed, false);
+});
+
+test("legacy SiteZeus navigation is restricted to administrators", () => {
+  const context = {
+    accessibleBrands: ["rusty_taco"],
+    selectedBrand: "rusty_taco",
+    capabilities: ["analytics.read"],
+    releaseChannel: "production" as const,
+  };
+  assert.equal(
+    getAnalyticsModuleAccess("site-zeus", { ...context, role: "viewer" })
+      .allowed,
+    false,
+  );
+  assert.equal(
+    getAnalyticsModuleAccess("site-zeus", { ...context, role: "admin" })
+      .allowed,
+    true,
+  );
+});
 
 test("Dunn Item Sales beta is available to standard Dunn viewers while Rusty stays disabled", () => {
   const context = {

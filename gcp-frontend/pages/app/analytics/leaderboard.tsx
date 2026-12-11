@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import React, { useEffect, useState, useMemo } from "react";
 import {
   Badge,
@@ -42,7 +43,7 @@ interface RankingsResponse {
 }
 
 async function fetchRankings(period: Period): Promise<RankingsResponse> {
-  const res = await fetch(
+  const res = await accessFetch(
     withBase(`/api/rusty/store-rankings?period=${period}`),
     {
       credentials: "include",

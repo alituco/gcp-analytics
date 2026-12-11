@@ -415,11 +415,15 @@ export function CatalogRecipeDetail({
               }}
             >
               <option value="all">All stores ({history.stores.length})</option>
-              {history.stores.map((s) => (
-                <option key={s} value={`store:${s}`}>
-                  {history.costLocations?.find(
-                    (location) => location.locationId === s,
-                  )?.name ?? s}
+              {(
+                history.costLocations ??
+                history.stores.map((locationId) => ({
+                  locationId,
+                  name: locationId,
+                }))
+              ).map(({ locationId, name }) => (
+                <option key={locationId} value={`store:${locationId}`}>
+                  {name}
                 </option>
               ))}
             </select>

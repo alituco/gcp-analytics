@@ -40,3 +40,6 @@ yarn-error.log*
 next-env.d.ts
 
 .codegpt
+# Local browser test reports
+/playwright-report/
+/test-results/

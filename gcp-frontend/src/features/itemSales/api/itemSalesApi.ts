@@ -1,5 +1,8 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 import { ITEM_SALES_BRANDS, type ItemSalesBrand } from "../brands";
+
+export type ItemSalesSource = "plum" | "xformity";
 
 export type ItemSelection = {
   itemId: string;
@@ -11,6 +14,8 @@ export type CatalogItem = ItemSelection & {
   firstSeen: string | null;
   lastSeen: string | null;
   storeCount?: number;
+  mappingStatus?: "mapped" | "candidate" | "unmapped";
+  mappingEvidence?: string;
 };
 
 export type ItemGroup = {
@@ -21,16 +26,21 @@ export type ItemGroup = {
   defaultStoreIds: number[];
   createdAt: string;
   updatedAt: string;
-  createdByEmail: string;
-  updatedByEmail: string;
+  createdByEmail?: string;
+  updatedByEmail?: string;
   archivedAt: string | null;
 };
 
 export type ItemSalesStore = { id: number; name: string };
 export type ItemSalesBootstrap = {
+  canManageGroups?: boolean;
+  canSearchCatalog?: boolean;
+  canExport?: boolean;
   groups: ItemGroup[];
   stores: ItemSalesStore[];
   availableThrough: string | null;
+  availableFrom?: string | null;
+  updatedAt?: string | null;
 };
 
 export type GroupSaveInput = {
@@ -59,6 +69,7 @@ export type GroupAuditResponse = {
 };
 
 export type ItemSalesExportInput = {
+  source?: ItemSalesSource;
   startDate: string;
   endDate: string;
   storeIds: number[];
@@ -105,6 +116,8 @@ export function csvDownloadName(
 
 export function createItemSalesApi(brand: ItemSalesBrand) {
   const config = ITEM_SALES_BRANDS[brand];
+  const groupQuery =
+    brand === "dunn_brothers" ? "?groupCodeSystem=xformity" : "";
   let pending = new AbortController();
   // Each client is fixed to one brand. Cancel old requests on unmount; renewing
   // the controller also supports React's development effect setup/cleanup cycle.
@@ -121,7 +134,7 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
       ? AbortSignal.any([pending.signal, init.signal])
       : pending.signal;
     signal.throwIfAborted();
-    const response = await fetch(withBase(`${config.apiRoot}${path}`), {
+    const response = await accessFetch(withBase(`${config.apiRoot}${path}`), {
       credentials: "include",
       ...init,
       signal,
@@ -154,16 +167,30 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
     return result;
   }
 
-  function fetchItemSalesBootstrap(): Promise<ItemSalesBootstrap> {
-    return json("/bootstrap");
+  function sourceQuery(source?: ItemSalesSource) {
+    return (
+      groupQuery +
+      (brand === "dunn_brothers" && source === "xformity"
+        ? "&source=xformity"
+        : "")
+    );
+  }
+
+  function fetchItemSalesBootstrap(
+    source?: ItemSalesSource,
+  ): Promise<ItemSalesBootstrap> {
+    return json(`/bootstrap${sourceQuery(source)}`);
   }
 
   async function saveItemGroup(
     input: GroupSaveInput,
     groupId?: number,
+    source?: ItemSalesSource,
   ): Promise<ItemGroup> {
     const response = await json<{ group: ItemGroup }>(
-      groupId == null ? "/groups" : `/groups/${groupId}`,
+      groupId == null
+        ? `/groups${sourceQuery(source)}`
+        : `/groups/${groupId}${sourceQuery(source)}`,
       { method: groupId == null ? "POST" : "PUT", body: JSON.stringify(input) },
     );
     return response.group;
@@ -173,25 +200,53 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
     groupId: number,
     version: number,
   ): Promise<void> {
-    await request(`/groups/${groupId}`, {
+    await request(`/groups/${groupId}${groupQuery}`, {
       method: "DELETE",
       body: JSON.stringify({ version }),
     });
   }
 
-  function searchItemSalesCatalog(
-    input: { storeIds: number[]; search?: string; ids?: string[] },
-    signal?: AbortSignal,
-  ): Promise<{
+  type CatalogResponse = {
     items: CatalogItem[];
     availableThrough: string | null;
     truncated: boolean;
-  }> {
-    return json("/catalog", {
-      method: "POST",
-      body: JSON.stringify(input),
-      signal,
-    });
+  };
+
+  async function searchItemSalesCatalog(
+    input: {
+      storeIds: number[];
+      search?: string;
+      ids?: string[];
+      codeSystem?: "xformity";
+      source?: ItemSalesSource;
+    },
+    signal?: AbortSignal,
+  ): Promise<CatalogResponse> {
+    const lookup = (ids?: string[]) =>
+      json<CatalogResponse>("/catalog", {
+        method: "POST",
+        body: JSON.stringify({ ...input, ids }),
+        signal,
+      });
+    // A mapped code has one record. Keep 250-code selections within the
+    // catalogue's 200-result page size when pasting or loading a group.
+    if (
+      input.codeSystem === "xformity" &&
+      input.ids &&
+      input.ids.length > 200 &&
+      input.ids.length <= 250
+    ) {
+      const [first, last] = await Promise.all([
+        lookup(input.ids.slice(0, 125)),
+        lookup(input.ids.slice(125)),
+      ]);
+      return {
+        items: [...first.items, ...last.items],
+        availableThrough: first.availableThrough,
+        truncated: first.truncated || last.truncated,
+      };
+    }
+    return lookup(input.ids);
   }
 
   function fetchItemGroupAudit(
@@ -202,17 +257,25 @@ export function createItemSalesApi(brand: ItemSalesBrand) {
     if (groupId != null) query.set("groupId", String(groupId));
     if (cursor) query.set("beforeId", String(cursor));
     query.set("limit", "25");
+    if (brand === "dunn_brothers") query.set("groupCodeSystem", "xformity");
     return json(`/audit?${query}`);
   }
 
-  async function downloadItemSalesCsv(input: ItemSalesExportInput): Promise<{
+  async function downloadItemSalesCsv(
+    input:
+      | ItemSalesExportInput
+      | (Omit<ItemSalesExportInput, "items" | "groupId" | "groupVersion"> & {
+          groupId: number;
+          groupVersion: number;
+        }),
+  ): Promise<{
     filename: string;
     rowCount: number | null;
     availableThrough: string | null;
     warnings: string[];
   }> {
     const signal = pending.signal;
-    const response = await request("/export", {
+    const response = await request(`/export${groupQuery}`, {
       method: "POST",
       body: JSON.stringify(input),
     });

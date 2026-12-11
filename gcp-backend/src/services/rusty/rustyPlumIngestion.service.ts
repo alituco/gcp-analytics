@@ -17,15 +17,18 @@ import {
   executePlumDryRun,
   executePlumIngestion,
 } from "./plumIngestionExecutor.service";
-import { executeDunnPlumIngestion } from "../dunn/dunnPlumIngestionExecutor.service";
+import {
+  chainedPlumBrands,
+  type ChainedPlumBrandKey,
+} from "../plum/chainedPlumIngestion";
 import { runManualPlumInvoiceIngestion } from "../../scripts/backfill_plum_invoices";
 import { sendRustyFailureAlert } from "./rustyOpsAlert.service";
 import { formatPlumError } from "../plum/rustyPlumProxy.service";
 
-export type PlumIngestionBrandKey = "rusty_taco" | "dunn_brothers";
+export type PlumIngestionBrandKey = "rusty_taco" | ChainedPlumBrandKey;
 
-const RUSTY_BRAND_KEY: PlumIngestionBrandKey = "rusty_taco";
-const DUNN_BRAND_KEY: PlumIngestionBrandKey = "dunn_brothers";
+const RUSTY_BRAND_KEY = "rusty_taco";
+const DUNN_BRAND_KEY = "dunn_brothers";
 const TIME_LOCAL_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MIN_TARGET_DATE = "2025-01-01";
@@ -154,9 +157,14 @@ export function parsePlumIngestionBrandKey(
   raw: unknown,
 ): PlumIngestionBrandKey {
   const value = String(raw ?? RUSTY_BRAND_KEY).trim();
-  if (value === RUSTY_BRAND_KEY || value === DUNN_BRAND_KEY) return value;
+  if (
+    value === RUSTY_BRAND_KEY ||
+    value === DUNN_BRAND_KEY ||
+    value === "mooyah"
+  )
+    return value;
   throw new RustyPlumIngestionValidationError(
-    "brandKey must be rusty_taco or dunn_brothers",
+    "brandKey must be rusty_taco, dunn_brothers or mooyah",
   );
 }
 
@@ -546,14 +554,15 @@ export async function queuePlumManualIngestion(input: {
   const targetDate = String(input.targetDate ?? "").trim();
   assertYmd(targetDate);
 
-  let dunnConfig: Awaited<ReturnType<typeof getPlumIngestionConfig>> = null;
-  if (input.brandKey === DUNN_BRAND_KEY) {
-    dunnConfig = await getPlumIngestionConfig(DUNN_BRAND_KEY);
-    if (!dunnConfig?.enabled) {
+  let alertRecipients: string[] | undefined;
+  if (input.brandKey !== RUSTY_BRAND_KEY) {
+    const config = await getPlumIngestionConfig(input.brandKey);
+    if (input.brandKey === DUNN_BRAND_KEY && !config?.enabled) {
       throw new RustyPlumIngestionValidationError(
-        "Dunn Brothers ingestion is currently disabled",
+        `${chainedPlumBrands[input.brandKey].label} ingestion is currently disabled`,
       );
     }
+    alertRecipients = config?.alert_recipients;
   }
 
   const row = await createPlumIngestionRun({
@@ -563,10 +572,10 @@ export async function queuePlumManualIngestion(input: {
     requestedByUserId: input.requestedByUserId,
   });
 
-  if (input.brandKey === DUNN_BRAND_KEY) {
-    void executeDunnPlumIngestion(row.id, targetDate, {
+  if (input.brandKey !== RUSTY_BRAND_KEY) {
+    void chainedPlumBrands[input.brandKey].execute(row.id, targetDate, {
       lookbackDays: 1,
-      alertRecipients: dunnConfig?.alert_recipients,
+      alertRecipients,
     });
     return mapRun(row);
   }

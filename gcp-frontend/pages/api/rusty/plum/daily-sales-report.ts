@@ -1,4 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import {
+  proxyAuthHeaders,
+  privateProxyResponse,
+} from "@/src/lib/api/proxyAuthHeaders";
 
 const BACKEND_ORIGIN =
   process.env.NEXT_PUBLIC_BACKEND_ORIGIN || "http://backend:4001";
@@ -7,6 +11,7 @@ export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
 ) {
+  privateProxyResponse(res);
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "method_not_allowed" });
@@ -17,8 +22,6 @@ export default async function handler(
     typeof req.headers["content-type"] === "string"
       ? req.headers["content-type"]
       : "application/json";
-  const cookieHeader =
-    typeof req.headers.cookie === "string" ? req.headers.cookie : "";
 
   const body =
     typeof req.body === "string" ? req.body : JSON.stringify(req.body ?? {});
@@ -28,7 +31,7 @@ export default async function handler(
       method: "POST",
       headers: {
         "Content-Type": contentType,
-        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+        ...proxyAuthHeaders(req.headers),
       },
       body,
       // Session refresh + multi-store scrape can run long.

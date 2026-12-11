@@ -6,6 +6,7 @@ import {
 import { sendPlumFailureAlert } from "../../rusty/rustyOpsAlert.service";
 import {
   DunnHotColdBatchRefreshError,
+  DunnHotColdError,
   refreshDunnHotColdWeeks,
 } from "./analysis.service";
 
@@ -17,13 +18,13 @@ const MINUTE = 0;
 // refresh WTD and the latest completed week in one bounded Athena query.
 const CORRECTION_WINDOW_WEEKS = 6;
 const POLL_MS = 30_000;
-const LOOKUP_RETRY_MS = 5 * 60_000;
-const REFRESH_RETRY_MS = 15 * 60_000;
+const IDLE_RECHECK_MS = 6 * 60 * 60_000;
+const RETRY_MS = 15 * 60_000;
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
 let activeScheduleDate: string | null = null;
-const attemptedAtByKey = new Map<string, number>();
+let nextLookupAt = 0;
 
 type LocalParts = {
   year: string;
@@ -132,109 +133,120 @@ async function alertScheduledRefreshFailure(input: {
   scheduleDate: string;
   weekStart?: string;
 }): Promise<void> {
-  await sendPlumFailureAlert({
-    brandKey: "dunn_brothers",
-    source: "dunn_hot_cold_refresh",
-    summary: input.summary,
-    detail: input.detail,
-    dedupeKey: [
-      "dunn_hot_cold_refresh",
-      input.scheduleDate,
-      input.weekStart ?? "lookup",
-      input.detail,
-    ].join("|"),
-    metadata: {
-      scheduleDate: input.scheduleDate,
-      weekStart: input.weekStart,
-      timezone: TIMEZONE,
-    },
-  });
+  try {
+    await sendPlumFailureAlert({
+      brandKey: "dunn_brothers",
+      source: "dunn_hot_cold_refresh",
+      summary: input.summary,
+      detail: input.detail,
+      dedupeKey: [
+        "dunn_hot_cold_refresh",
+        input.scheduleDate,
+        input.weekStart ?? "lookup",
+        input.detail,
+      ].join("|"),
+      metadata: {
+        scheduleDate: input.scheduleDate,
+        weekStart: input.weekStart,
+        timezone: TIMEZONE,
+      },
+    });
+  } catch (error) {
+    console.error("[dunn/hot-cold] scheduler alert failed:", error);
+  }
 }
 
-async function scheduledRefresh(now = new Date()): Promise<void> {
+export async function runDunnHotColdScheduledRefresh(
+  clock: () => Date = () => new Date(),
+): Promise<void> {
   if (running) return;
+  const now = clock();
   const plan = dunnHotColdSchedulePlan(now);
   if (activeScheduleDate !== plan.scheduleDate) {
     activeScheduleDate = plan.scheduleDate;
-    attemptedAtByKey.clear();
+    // This local boundary check preserves the 06:00 refresh even when a
+    // six-hour reconciliation deadline would fall later in the morning.
+    nextLookupAt = 0;
   }
-  const lookupKey = `${plan.scheduleDate}|lookup`;
-  const lookupAttemptedAt = attemptedAtByKey.get(lookupKey);
-  if (
-    lookupAttemptedAt !== undefined &&
-    now.getTime() - lookupAttemptedAt < LOOKUP_RETRY_MS
-  ) {
-    return;
-  }
+  if (now.getTime() < nextLookupAt) return;
   running = true;
+  let complete = false;
   try {
-    await withDunnHotColdScheduleLock(plan.scheduleDate, "batch", async () => {
-      let weekStarts: string[];
-      try {
+    const result = await withDunnHotColdScheduleLock(
+      plan.scheduleDate,
+      "batch",
+      async () => {
         // Recheck after acquiring the schedule-wide lock so two replicas never
         // split the weeks and perform duplicate Athena extractions.
-        weekStarts = await listDunnHotColdScheduledWeeksDue(plan);
-        attemptedAtByKey.set(lookupKey, now.getTime());
-      } catch (error) {
-        attemptedAtByKey.set(lookupKey, now.getTime());
-        const detail = error instanceof Error ? error.message : String(error);
-        await alertScheduledRefreshFailure({
-          scheduleDate: plan.scheduleDate,
-          summary: "Hot/cold scheduler could not determine pending weeks",
-          detail,
-        });
-        return;
-      }
+        const due = await listDunnHotColdScheduledWeeksDue(plan);
+        if (due.length === 0) return true;
 
-      const due = weekStarts.filter((weekStart) => {
-        const attemptedAt = attemptedAtByKey.get(
-          `${plan.scheduleDate}|${weekStart}`,
-        );
-        return (
-          attemptedAt === undefined ||
-          now.getTime() - attemptedAt >= REFRESH_RETRY_MS
-        );
-      });
-      if (due.length === 0) return;
-      for (const weekStart of due) {
-        attemptedAtByKey.set(
-          `${plan.scheduleDate}|${weekStart}`,
-          now.getTime(),
-        );
-      }
-
-      try {
-        await refreshDunnHotColdWeeks({
-          weekStarts: due,
-          triggerType: "scheduled",
-          dataThrough: plan.dataThrough,
-          now,
-        });
-      } catch (error) {
-        if (error instanceof DunnHotColdBatchRefreshError) {
-          for (const failure of error.failures) {
+        try {
+          await refreshDunnHotColdWeeks({
+            weekStarts: due,
+            triggerType: "scheduled",
+            dataThrough: plan.dataThrough,
+            now,
+          });
+        } catch (error) {
+          if (error instanceof DunnHotColdBatchRefreshError) {
+            for (const failure of error.failures) {
+              // The only acknowledged gap in this week is Thanksgiving Day.
+              // Keep retrying publication in case more source data arrives.
+              if (
+                failure.weekStart === "2026-11-23" &&
+                failure.error instanceof DunnHotColdError &&
+                failure.error.code === "source_incomplete" &&
+                failure.error.incompleteDates?.length === 1 &&
+                failure.error.incompleteDates[0] === "2026-11-26"
+              ) {
+                continue;
+              }
+              await alertScheduledRefreshFailure({
+                scheduleDate: plan.scheduleDate,
+                summary: `Hot/cold refresh failed for ${failure.weekStart}`,
+                detail: failure.error.message,
+                weekStart: failure.weekStart,
+              });
+            }
+            return false;
+          }
+          const detail = error instanceof Error ? error.message : String(error);
+          for (const weekStart of due) {
             await alertScheduledRefreshFailure({
               scheduleDate: plan.scheduleDate,
-              summary: `Hot/cold refresh failed for ${failure.weekStart}`,
-              detail: failure.error.message,
-              weekStart: failure.weekStart,
+              summary: `Hot/cold source extraction failed for ${weekStart}`,
+              detail,
+              weekStart,
             });
           }
-          return;
+          return false;
         }
-        const detail = error instanceof Error ? error.message : String(error);
-        for (const weekStart of due) {
-          await alertScheduledRefreshFailure({
-            scheduleDate: plan.scheduleDate,
-            summary: `Hot/cold source extraction failed for ${weekStart}`,
-            detail,
-            weekStart,
-          });
-        }
-      }
+
+        // A successful publication can still stop short of the requested WTD
+        // cutoff. Only persisted, complete coverage earns the idle interval.
+        return (await listDunnHotColdScheduledWeeksDue(plan)).length === 0;
+      },
+    );
+    complete = result.acquired && result.value;
+  } catch (error) {
+    // Connection, lookup and lock/unlock errors also need a cooldown, rather
+    // than an unhandled timer rejection or another database call in 30 seconds.
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("[dunn/hot-cold] scheduler check failed:", detail);
+    await alertScheduledRefreshFailure({
+      scheduleDate: plan.scheduleDate,
+      summary: "Hot/cold scheduler could not verify completed work",
+      detail,
     });
   } finally {
+    // Measure the wait after work and lock release, not before a long refresh.
+    const delay = complete ? IDLE_RECHECK_MS : RETRY_MS;
+    nextLookupAt = clock().getTime() + delay;
     running = false;
+    console.log(
+      `[dunn/hot-cold] scheduler ${complete ? "idle" : "retry"}; scheduleDate=${plan.scheduleDate}; recheckAfter=${new Date(nextLookupAt).toISOString()}; next 06:00 ${TIMEZONE} boundary takes precedence`,
+    );
   }
 }
 
@@ -245,10 +257,10 @@ export function startDunnHotColdScheduler(): void {
   }
   if (timer) return;
   console.log(
-    `[dunn/hot-cold] scheduler enabled with daily catch-up after 06:00 ${TIMEZONE}`,
+    `[dunn/hot-cold] scheduler enabled with daily catch-up after 06:00 ${TIMEZONE}, six-hour idle checks and 15-minute retries`,
   );
-  void scheduledRefresh();
-  timer = setInterval(() => void scheduledRefresh(), POLL_MS);
+  void runDunnHotColdScheduledRefresh();
+  timer = setInterval(() => void runDunnHotColdScheduledRefresh(), POLL_MS);
   timer.unref?.();
 }
 
@@ -257,5 +269,5 @@ export function stopDunnHotColdSchedulerForTests(): void {
   timer = null;
   running = false;
   activeScheduleDate = null;
-  attemptedAtByKey.clear();
+  nextLookupAt = 0;
 }

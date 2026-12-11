@@ -1,6 +1,8 @@
-import type { ItemSelection } from "./api/itemSalesApi";
+import type { CatalogItem, ItemSelection } from "./api/itemSalesApi";
 
 export function itemKey(item: ItemSelection): string {
+  if (item.itemId.startsWith("xf:") && item.buttonNames.length > 0)
+    return item.itemId;
   return JSON.stringify([item.itemId, [...item.buttonNames].sort()]);
 }
 
@@ -20,7 +22,10 @@ export function sameStores(left: number[], right: number[]): boolean {
   );
 }
 
-export function parsePastedIds(text: string): {
+export function parsePastedIds(
+  text: string,
+  xformity = false,
+): {
   ids: string[];
   invalid: string[];
   duplicates: number;
@@ -30,7 +35,10 @@ export function parsePastedIds(text: string): {
   let duplicates = 0;
   for (const raw of text.split(/[\s,;]+/).filter(Boolean)) {
     const id = raw.replace(/^["']+|["']+$/g, "");
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) invalid.push(raw);
+    const valid = xformity
+      ? /^\d{1,64}$/.test(id)
+      : /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id);
+    if (!valid) invalid.push(raw);
     else if (ids.has(id)) duplicates += 1;
     else ids.add(id);
   }
@@ -87,4 +95,24 @@ export function addSelection(
     ),
     incoming,
   ];
+}
+
+export function displayItemId(id: string, dunn: boolean): string {
+  if (!dunn) return id;
+  return id.startsWith("xf:") ? id.slice(3) : "Unmapped";
+}
+
+export function resolvePastedCodes(ids: string[], matches: CatalogItem[]) {
+  const byCode = new Map(matches.map((item) => [item.itemId, item]));
+  const additions: CatalogItem[] = [];
+  const unavailable: string[] = [];
+  for (const code of ids) {
+    const item = byCode.get(`xf:${code}`);
+    if (item && item.mappingStatus !== "unmapped" && item.buttonNames.length) {
+      additions.push(item);
+    } else {
+      unavailable.push(code);
+    }
+  }
+  return { additions, unavailable };
 }

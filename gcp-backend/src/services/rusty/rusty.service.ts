@@ -1,4 +1,13 @@
 import { hourlyDayCount } from "../../utils/hourlyWeekday";
+import {
+  postgresAccessPredicate,
+  queryWithAccessScope,
+} from "../accessV2/sqlScope";
+import { getAccessExecution } from "../accessV2/runtime";
+import {
+  momosCoversRequestedStores,
+  momosReadableStoreNumbers,
+} from "../accessV2/momosScope";
 /**
  * Rusty Taco service layer.
  *
@@ -230,6 +239,7 @@ SELECT
 FROM serving.fact_store_day d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND d.business_date BETWEEN $2::date AND $3::date
   AND (
     $4::int[] IS NULL
@@ -253,6 +263,7 @@ SELECT
 FROM serving.fact_store_day d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND d.business_date BETWEEN $2::date AND $3::date
   AND (
     $4::int[] IS NULL
@@ -277,6 +288,7 @@ SELECT
 FROM serving.fact_store_day_channel d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND d.business_date BETWEEN $2::date AND $3::date
   AND (
     $4::int[] IS NULL
@@ -295,7 +307,7 @@ async function queryPeriodAgg(
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(periodAggSql(), [
+  const { rows } = await queryWithAccessScope(pool, BRAND_KEY, periodAggSql(), [
     BRAND_KEY,
     startDate,
     endDate,
@@ -309,12 +321,12 @@ async function queryStorePeriodAgg(
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(storePeriodAggSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    startDate,
-    endDate,
-    storeIdsParam(storeIds),
-  ]);
+    storePeriodAggSql(),
+    [BRAND_KEY, startDate, endDate, storeIdsParam(storeIds)],
+  );
   return rows as Array<Record<string, string | number | null>>;
 }
 
@@ -323,12 +335,12 @@ async function queryChannelAgg(
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(channelAggSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    startDate,
-    endDate,
-    storeIdsParam(storeIds),
-  ]);
+    channelAggSql(),
+    [BRAND_KEY, startDate, endDate, storeIdsParam(storeIds)],
+  );
   return rows as Array<Record<string, string | number | null>>;
 }
 
@@ -518,10 +530,15 @@ SELECT DISTINCT
 FROM serving.fact_store_day d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND d.business_date BETWEEN $2::date AND $3::date
 ORDER BY store_id_num ASC NULLS LAST, store_id ASC
   `.trim();
-  const { rows } = await pool.query(sql, [BRAND_KEY, startDate, asOf]);
+  const { rows } = await queryWithAccessScope(pool, BRAND_KEY, sql, [
+    BRAND_KEY,
+    startDate,
+    asOf,
+  ]);
   return rows.map((r) => ({
     storeId: (r.store_id as string | null) ?? "",
     storeIdNum: num(r.store_id_num as string | number | null),
@@ -614,6 +631,7 @@ SELECT
 FROM serving.fact_store_day d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND d.business_date BETWEEN $2::date AND $3::date
   AND (
     $4::int[] IS NULL
@@ -630,12 +648,12 @@ async function queryAnnualTotals(input: {
   endDate: string;
   storeIds?: number[];
 }): Promise<AnnualTotalsRow> {
-  const { rows } = await pool.query(annualTotalsSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    input.startDate,
-    input.endDate,
-    storeIdsParam(input.storeIds),
-  ]);
+    annualTotalsSql(),
+    [BRAND_KEY, input.startDate, input.endDate, storeIdsParam(input.storeIds)],
+  );
   const row = (rows[0] ?? {}) as Record<string, string | number | null>;
   return {
     netSalesCents: num(row.net_sales_cents),
@@ -653,6 +671,7 @@ SELECT
 FROM serving.fact_store_day d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND d.business_date BETWEEN $2::date AND $3::date
   AND (
     $4::int[] IS NULL
@@ -671,12 +690,12 @@ async function queryAnnualMonthlyAgg(input: {
   endDate: string;
   storeIds?: number[];
 }): Promise<AnnualMonthAggRow[]> {
-  const { rows } = await pool.query(annualMonthlySql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    input.startDate,
-    input.endDate,
-    storeIdsParam(input.storeIds),
-  ]);
+    annualMonthlySql(),
+    [BRAND_KEY, input.startDate, input.endDate, storeIdsParam(input.storeIds)],
+  );
   return (rows as Array<Record<string, string | number | null>>).map((row) => ({
     monthStart: normalizedText(row.month_start, ""),
     netSalesCents: num(row.net_sales_cents),
@@ -701,6 +720,7 @@ FROM serving.fact_store_day d
 JOIN public.stores s ON s.id = d.store_id
 LEFT JOIN public.store_site_profile p ON p.store_id = s.id
 WHERE d.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND s.brand_key = $1
   AND d.business_date BETWEEN $2::date AND $3::date
   AND (
@@ -727,12 +747,12 @@ async function queryAnnualStoreAgg(input: {
   endDate: string;
   storeIds?: number[];
 }): Promise<AnnualStoreAggRow[]> {
-  const { rows } = await pool.query(annualStoreAggSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    input.startDate,
-    input.endDate,
-    storeIdsParam(input.storeIds),
-  ]);
+    annualStoreAggSql(),
+    [BRAND_KEY, input.startDate, input.endDate, storeIdsParam(input.storeIds)],
+  );
   return (rows as Array<Record<string, string | number | boolean | null>>).map(
     (row) => ({
       storeId: normalizedText(row.store_id as string | number | null, "0"),
@@ -1072,6 +1092,7 @@ LEFT JOIN public.store_site_profile p
 LEFT JOIN public.plum_daily_store_sales d
   ON d.store_id = s.id
  AND d.brand_key = $1
+ AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
  AND d.business_date BETWEEN $2::date AND $3::date
 LEFT JOIN LATERAL (
   SELECT r.royalty_rate_bps
@@ -1116,7 +1137,8 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) ar_asof ON true
 WHERE s.brand_key = $1
-  AND s.is_active = true
+  AND ${postgresAccessPredicate({ store: "s.id" })}
+  AND (s.is_active = true OR ${Boolean(getAccessExecution())})
   AND (
     $4::int[] IS NULL
     OR (
@@ -1141,13 +1163,18 @@ async function queryRoyaltyStoreAgg(input: {
   asOf: string;
   storeIds?: number[];
 }): Promise<RoyaltyStoreAggRow[]> {
-  const { rows } = await pool.query(royaltyStoreAggSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    input.startDate,
-    input.endDate,
-    storeIdsParam(input.storeIds),
-    input.asOf,
-  ]);
+    royaltyStoreAggSql(),
+    [
+      BRAND_KEY,
+      input.startDate,
+      input.endDate,
+      storeIdsParam(input.storeIds),
+      input.asOf,
+    ],
+  );
 
   return (rows as Array<Record<string, string | number | null>>).map((row) => ({
     storeId: normalizedText(row.store_id as string | number | null, "0"),
@@ -1351,6 +1378,7 @@ selected_hourly AS (
     ON s.id = h.store_id
    AND s.brand_key = h.brand_key
   WHERE h.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "h.store_id", date: "h.business_date" })}
     AND h.business_date BETWEEN $2::date AND $3::date
     AND (
       $4::int[] IS NULL
@@ -1394,6 +1422,7 @@ selected_hourly AS (
     ON s.id = h.store_id
    AND s.brand_key = h.brand_key
   WHERE h.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "h.store_id", date: "h.business_date" })}
     AND h.business_date BETWEEN $2::date AND $3::date
     AND (
       $4::int[] IS NULL
@@ -1468,7 +1497,7 @@ async function queryHourlyAgg(input: {
     };
   }
 
-  const { rows } = await pool.query(hourlyAggSql(), [
+  const { rows } = await queryWithAccessScope(pool, BRAND_KEY, hourlyAggSql(), [
     BRAND_KEY,
     input.startDate,
     input.endDate,
@@ -1503,13 +1532,18 @@ async function queryHourlyCoverage(input: {
 }): Promise<RustyHourlyCoverageRow[]> {
   if (input.allowedStoreIdNums.length === 0) return [];
 
-  const { rows } = await pool.query(hourlyCoverageSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    input.startDate,
-    input.endDate,
-    storeIdsParam(input.allowedStoreIdNums),
-    null,
-  ]);
+    hourlyCoverageSql(),
+    [
+      BRAND_KEY,
+      input.startDate,
+      input.endDate,
+      storeIdsParam(input.allowedStoreIdNums),
+      null,
+    ],
+  );
 
   return (rows as Array<Record<string, string | number | null>>).map((row) => ({
     storeId: normalizedText(row.store_id, ""),
@@ -2157,6 +2191,7 @@ SELECT MAX(d.business_date)::text AS as_of
 FROM serving.fact_store_day d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND (
     $2::int[] IS NULL
     OR (
@@ -2165,7 +2200,10 @@ WHERE d.brand_key = $1
     )
   )
   `.trim();
-  const { rows } = await pool.query(sql, [BRAND_KEY, storeIdsParam(storeIds)]);
+  const { rows } = await queryWithAccessScope(pool, BRAND_KEY, sql, [
+    BRAND_KEY,
+    storeIdsParam(storeIds),
+  ]);
   const asOf = rows[0]?.as_of as string | null | undefined;
   if (!asOf) {
     throw new Error("No Rusty daily data available to resolve asOf");
@@ -2196,6 +2234,7 @@ SELECT
 FROM serving.fact_store_day d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
+  AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
   AND d.business_date BETWEEN $2::date AND $3::date
   AND (
     $4::int[] IS NULL
@@ -2214,12 +2253,12 @@ async function queryDailyAggDetailed(
   endDate: string,
   storeIds?: number[],
 ) {
-  const { rows } = await pool.query(dailyAggDetailedSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    startDate,
-    endDate,
-    storeIdsParam(storeIds),
-  ]);
+    dailyAggDetailedSql(),
+    [BRAND_KEY, startDate, endDate, storeIdsParam(storeIds)],
+  );
   return rows as Array<Record<string, string | number | null>>;
 }
 
@@ -2266,9 +2305,11 @@ LEFT JOIN public.store_site_profile p
 LEFT JOIN serving.fact_store_day d
   ON d.store_id = s.id
  AND d.brand_key = $1
+ AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
  AND d.business_date BETWEEN $4::date AND $3::date
 WHERE s.brand_key = $1
-  AND s.is_active = true
+  AND ${postgresAccessPredicate({ store: "s.id" })}
+  AND (s.is_active = true OR ${Boolean(getAccessExecution())})
   AND (
     $6::int[] IS NULL
     OR (
@@ -2294,14 +2335,19 @@ async function queryWeeklyStoreAgg(input: {
   lyWeekEnd: string;
   storeIds?: number[];
 }): Promise<WeeklyStoreAggRow[]> {
-  const { rows } = await pool.query(weeklyStoreAggSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    input.weekStart,
-    input.weekEnd,
-    input.lyWeekStart,
-    input.lyWeekEnd,
-    storeIdsParam(input.storeIds),
-  ]);
+    weeklyStoreAggSql(),
+    [
+      BRAND_KEY,
+      input.weekStart,
+      input.weekEnd,
+      input.lyWeekStart,
+      input.lyWeekEnd,
+      storeIdsParam(input.storeIds),
+    ],
+  );
 
   return (rows as Array<Record<string, string | number | boolean | null>>).map(
     (row) => {
@@ -2584,6 +2630,9 @@ async function fetchKpis(
   systemStoreIds?: number[],
   showMomosRating = false,
 ): Promise<KpiResponse[]> {
+  const momosUnavailable =
+    showMomosRating && !momosCoversRequestedStores(storeIds);
+  if (momosUnavailable) showMomosRating = false;
   const { startDate, endDate } = resolveRange(asOf, range);
 
   // Last year equivalent — 52 weeks back so day-of-week aligns
@@ -2667,11 +2716,19 @@ async function fetchKpis(
     previousValue: lyNetSales,
     changePercent: reportComparablePctChange(systemNetSales, lyNetSales),
     format: "currency",
+    ...(momosUnavailable
+      ? {
+          supportingText:
+            "Momos ratings are unavailable for date-limited ownership.",
+        }
+      : {}),
   };
 
   let primaryKpi = systemSalesKpi;
   if (showMomosRating && momosRatings) {
-    const scopedIds = storeIdsParam(storeIds) ?? [...momosRatings.keys()];
+    const scopedIds = momosReadableStoreNumbers(storeIds) ?? [
+      ...momosRatings.keys(),
+    ];
     const scopedRatings = scopedIds
       .map((storeId) => momosRatings.get(storeId))
       .filter((rating) => rating && rating.rating > 0);
@@ -2882,7 +2939,11 @@ async function fetchLeaderboard(
     await Promise.all([
       fetchAuthoritativeDailyRows(startDate, endDate, storeIds),
       fetchAuthoritativeDailyRows(lyStart, lyEnd, storeIds),
-      getMomosRatingsMap(),
+      momosReadableStoreNumbers(storeIds)?.length === 0
+        ? Promise.resolve(
+            new Map() as Awaited<ReturnType<typeof getMomosRatingsMap>>,
+          )
+        : getMomosRatingsMap(),
       getBrandStoreMetadata(BRAND_KEY),
     ]);
 
@@ -2923,18 +2984,22 @@ async function fetchLeaderboard(
 
   const toResponse = (s: (typeof ranked)[number]): StorePerformanceResponse => {
     const storeIdNum = Number(s.storeId);
-    const rating = Number.isFinite(storeIdNum)
-      ? momosRatings.get(storeIdNum)
-      : undefined;
+    const readable = momosReadableStoreNumbers([storeIdNum]);
+    const ratingAvailable =
+      !getAccessExecution() || readable?.includes(storeIdNum) === true;
+    const rating =
+      Number.isFinite(storeIdNum) && ratingAvailable
+        ? momosRatings.get(storeIdNum)
+        : undefined;
     return {
       storeId: s.storeId,
       storeName: s.storeName,
       location: "",
       compSalesPercent: s.compPct,
       sales: c2d(s.netSalesCur),
-      customerServiceRating: rating?.rating ?? 0,
+      customerServiceRating: ratingAvailable ? (rating?.rating ?? 0) : null,
       rankChange: 0, // requires historical rank snapshots
-      reviewCount: rating?.reviewCount ?? 0,
+      reviewCount: ratingAvailable ? (rating?.reviewCount ?? 0) : undefined,
       reviewPeriodStart: rating?.periodStart,
       reviewPeriodEnd: rating?.periodEnd,
     };

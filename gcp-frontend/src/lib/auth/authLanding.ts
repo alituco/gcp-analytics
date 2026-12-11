@@ -1,3 +1,4 @@
+import type { AccessView } from "../access/client";
 import { isAnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 
 export type AuthLandingUser = {
@@ -5,28 +6,50 @@ export type AuthLandingUser = {
   accessProfile?: string;
   accessibleBrands?: unknown;
   capabilities?: unknown;
+  access?: AccessView;
 };
+
+function franchiseeHourlyBrands(user: AuthLandingUser) {
+  const access = user.access;
+  if (
+    !access?.contexts.length ||
+    !access.contexts.every((context) => context.kind === "organization") ||
+    !Array.isArray(user.accessibleBrands)
+  )
+    return [];
+  return user.accessibleBrands
+    .filter(isAnalyticsBrand)
+    .filter((brand) =>
+      access.effectiveModulesByBrand[brand]?.includes("hourly-sales"),
+    );
+}
 
 export function selectAuthenticationBrand(
   user: AuthLandingUser,
   storedBrand: string | null,
+  atSignIn = false,
 ): string | null {
-  const brands = Array.isArray(user.accessibleBrands)
-    ? user.accessibleBrands
-        .filter(isAnalyticsBrand)
-        .filter(
-          (brand) =>
-            user.role === "admin" ||
-            user.accessProfile !== "dbac_reporting" ||
-            brand === "dunn_brothers",
-        )
-    : [];
+  const hourly = atSignIn ? franchiseeHourlyBrands(user) : [];
+  const brands = hourly.length
+    ? hourly
+    : Array.isArray(user.accessibleBrands)
+      ? user.accessibleBrands
+          .filter(isAnalyticsBrand)
+          .filter(
+            (brand) =>
+              user.access?.version === 2 ||
+              user.role === "admin" ||
+              user.accessProfile !== "dbac_reporting" ||
+              brand === "dunn_brothers",
+          )
+      : [];
   return storedBrand && brands.includes(storedBrand as (typeof brands)[number])
     ? storedBrand
     : (brands[0] ?? null);
 }
 
 export function getAuthLandingPath(user: AuthLandingUser): string {
+  if (franchiseeHourlyBrands(user).length) return "/app/analytics/hourly-sales";
   const canReadDbac =
     Array.isArray(user.capabilities) &&
     user.capabilities.some(
@@ -35,14 +58,20 @@ export function getAuthLandingPath(user: AuthLandingUser): string {
     );
   return !selectAuthenticationBrand(user, null) && canReadDbac
     ? "/app/analytics/shopify-sales"
-    : "/app/analytics/daily-sales";
+    : user.access?.version === 2
+      ? "/app/analytics"
+      : "/app/analytics/daily-sales";
 }
 
 export function isAuthProfileRouteAllowed(
   user: AuthLandingUser,
   pathname: string,
 ): boolean {
-  if (user.role === "admin" || user.accessProfile !== "dbac_reporting")
+  if (
+    user.access?.version === 2 ||
+    user.role === "admin" ||
+    user.accessProfile !== "dbac_reporting"
+  )
     return true;
   return [
     "/app",

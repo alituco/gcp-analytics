@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 
@@ -25,7 +26,7 @@ export async function runPlumDailyLaborReport(
   storeIds?: number[],
 ): Promise<PlumDailyLaborReportResponse> {
   const path = `/api/${laborNamespace(brandKey)}/plum/daily-labor-report`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -54,7 +55,7 @@ export async function getPlumLaborTrend(
     windowDays: String(windowDays),
   });
   const path = `/api/${laborNamespace(brandKey)}/plum/labor-trend?${params.toString()}`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -74,7 +75,7 @@ export async function getPlumLaborTrends(
   windowDays = 180,
 ): Promise<PlumLaborTrendBatchResponse> {
   const path = `/api/${laborNamespace(brandKey)}/plum/labor-trends`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {

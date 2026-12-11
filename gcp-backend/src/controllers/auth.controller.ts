@@ -1,7 +1,6 @@
-import {
-  getUserRecipeCatalogBrands,
-  isRecipePlatformAdmin,
-} from "../repositories/recipeCatalogAccess.repo";
+import { isPlatformAdmin } from "../repositories/platformAdmin.repo";
+import type { RequestAuthContext } from "../services/auth/authorization.service";
+import { hasPlatformAccess } from "../services/accessV2/policy";
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
@@ -11,6 +10,17 @@ import {
 } from "../repositories/users.repo";
 import { verifyPassword } from "../services/auth/passwords";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
+import type { ActingRequest } from "../services/auth/impersonation";
+import { canCreateNativePassword } from "../services/accessV2/enrollment.service";
+import {
+  authCookieOptions,
+  legacyCredentialsAllowed,
+} from "../services/auth/authHttp";
+import {
+  getAuthMode,
+  isOpaqueSession,
+  revokeSession,
+} from "../services/auth/cognito";
 
 type AuthedRequest = Request & {
   auth?: {
@@ -18,6 +28,7 @@ type AuthedRequest = Request & {
     email?: string;
     role?: string;
   };
+  authSession?: { provider: "cognito" | "google"; googleLinked: boolean };
 };
 
 function toTitleCaseWord(value: string): string {
@@ -62,14 +73,17 @@ function buildUserDisplayName(user: {
 
 function cookieOpts() {
   return {
-    httpOnly: true,
-    sameSite: "lax" as const,
-    secure: env.COOKIE_SECURE,
+    ...authCookieOptions(),
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   };
 }
 
-export async function login(req: Request, res: Response) {
+async function passwordLogin(req: Request, res: Response) {
+  if (getAuthMode() === "cognito")
+    return res.status(403).json({
+      error: "Please use the new sign-in method",
+      code: "COGNITO_REQUIRED",
+    });
   const email = String(req.body?.email || "")
     .trim()
     .toLowerCase();
@@ -79,8 +93,18 @@ export async function login(req: Request, res: Response) {
     return res.status(400).json({ error: "email and password required" });
   }
 
-  const user = await findUserByEmail(email);
-  if (!user || !user.is_active) {
+  let user;
+  try {
+    user = await findUserByEmail(email);
+  } catch {
+    return res.status(503).json({ error: "Sign-in temporarily unavailable" });
+  }
+  if (
+    !user ||
+    !user.is_active ||
+    !user.password_hash ||
+    !legacyCredentialsAllowed(user)
+  ) {
     return res.status(401).json({ error: "invalid credentials" });
   }
 
@@ -115,17 +139,16 @@ export async function login(req: Request, res: Response) {
   });
 }
 
-async function getGrantedCatalogAccess(userId: number) {
-  const [grants, platformAdmin] = await Promise.all([
-    getUserRecipeCatalogBrands(userId),
-    isRecipePlatformAdmin(userId),
-  ]);
-  const brands = grants.filter((brand) => brand !== "mooyah");
-  if (platformAdmin) brands.push("mooyah");
-  return { brands, platformAdmin };
+async function canUseMooyahPilot(auth: RequestAuthContext) {
+  return (
+    auth.accessProfile === "standard" &&
+    (!auth.accessV2 || hasPlatformAccess(auth.accessV2.context)) &&
+    (await isPlatformAdmin(auth.user.id))
+  );
 }
 
-export async function me(req: Request, res: Response) {
+async function currentUser(req: Request, res: Response) {
+  const acting = req as ActingRequest;
   // requireAuth already verified token, but we can return a fresh user record
   const userId = (req as AuthedRequest).auth?.userId;
   if (!userId) return res.status(401).json({ error: "unauthorized" });
@@ -133,19 +156,14 @@ export async function me(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
   const { user } = authz;
-  const { brands: catalogBrands, platformAdmin } =
-    authz.accessProfile === "standard"
-      ? await getGrantedCatalogAccess(user.id)
-      : { brands: [], platformAdmin: false };
-  const capabilities = new Set<string>(authz.capabilities);
-  if (catalogBrands.length) capabilities.add("analytics.read");
-  if (platformAdmin) {
-    capabilities.add("mooyah.recipes.manage");
-    capabilities.add("itrade.import");
-  }
-  const organization = user.franchisee_id
-    ? await getFranchiseeNameById(user.franchisee_id)
-    : null;
+  const pilot = await canUseMooyahPilot(authz);
+  const organization = authz.accessView
+    ? (authz.accessView.contexts.find(
+        (context) => context.key === authz.accessView?.selectedContext,
+      )?.label ?? null)
+    : user.franchisee_id
+      ? await getFranchiseeNameById(user.franchisee_id)
+      : null;
   const displayName = buildUserDisplayName(user);
 
   return res.json({
@@ -156,21 +174,48 @@ export async function me(req: Request, res: Response) {
       franchisee_id: user.franchisee_id,
       organization,
       display_name: displayName,
-      accessibleBrands: [
-        ...new Set([...authz.accessibleBrands, ...catalogBrands]),
-      ],
-      recipeCatalogBrands: catalogBrands,
-      capabilities: [...capabilities],
+      accessibleBrands: pilot
+        ? [...new Set([...authz.accessibleBrands, "mooyah"])]
+        : authz.accessibleBrands,
+      recipeCatalogBrands: pilot ? ["mooyah"] : [],
+      capabilities: pilot
+        ? [...authz.capabilities, "mooyah.recipes.manage", "itrade.import"]
+        : authz.capabilities,
       accessProfile: authz.accessProfile,
+      authProvider: acting.impersonation
+        ? "impersonation"
+        : ((req as AuthedRequest).authSession?.provider ?? "legacy"),
+      googleLinked: acting.impersonation
+        ? false
+        : ((req as AuthedRequest).authSession?.googleLinked ?? false),
+      canSwitchAccounts: acting.canSwitchAccounts === true,
+      ...(acting.impersonation ? { impersonation: acting.impersonation } : {}),
+      canCreatePassword:
+        !acting.impersonation &&
+        (await canCreateNativePassword(
+          user.id,
+          (req as AuthedRequest).authSession?.provider,
+        )),
+      ...(authz.accessView ? { access: authz.accessView } : {}),
     },
   });
 }
 
-export async function logout(_req: Request, res: Response) {
+export async function logout(req: Request, res: Response) {
+  const token = req.cookies?.[env.COOKIE_NAME];
+  let logoutUrl: string | undefined;
+  if (token && isOpaqueSession(token) && getAuthMode() !== "legacy") {
+    try {
+      ({ logoutUrl } = await revokeSession(token));
+    } catch {
+      return res
+        .status(503)
+        .json({ error: "Sign-out temporarily unavailable. Please retry." });
+    }
+  }
   // Match cookie options so clear works reliably across environments
-  const { httpOnly, sameSite, secure } = cookieOpts();
-  res.clearCookie(env.COOKIE_NAME, { httpOnly, sameSite, secure });
-  return res.json({ ok: true });
+  res.clearCookie(env.COOKIE_NAME, authCookieOptions());
+  return res.json({ ok: true, ...(logoutUrl ? { logoutUrl } : {}) });
 }
 
 export async function getBrands(req: Request, res: Response) {
@@ -182,12 +227,33 @@ export async function getBrands(req: Request, res: Response) {
   const brands =
     authz.accessProfile === "dbac_reporting"
       ? authz.accessibleBrands.filter((brand) => brand === "dunn_brothers")
-      : [
-          ...new Set([
-            ...authz.accessibleBrands,
-            ...(await getGrantedCatalogAccess(authz.user.id)).brands,
-          ]),
-        ];
+      : authz.accessibleBrands;
 
-  return res.json({ brands });
+  return res.json({
+    brands: (await canUseMooyahPilot(authz))
+      ? [...new Set([...brands, "mooyah"])]
+      : brands,
+  });
+}
+
+export async function login(req: Request, res: Response) {
+  try {
+    return await passwordLogin(req, res);
+  } catch {
+    return res.status(503).json({
+      error: "Sign-in temporarily unavailable",
+      code: "TEMPORARILY_UNAVAILABLE",
+    });
+  }
+}
+
+export async function me(req: Request, res: Response) {
+  try {
+    return await currentUser(req, res);
+  } catch {
+    return res.status(503).json({
+      error: "Authentication temporarily unavailable",
+      code: "TEMPORARILY_UNAVAILABLE",
+    });
+  }
 }

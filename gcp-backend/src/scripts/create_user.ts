@@ -10,9 +10,9 @@ function arg(name: string) {
 async function main() {
   const email = (arg("--email") || "").toLowerCase();
   const password = arg("--password") || "";
-  const role = arg("--role") || "admin";
+  const role = arg("--role") || "";
 
-  if (!email || !password) {
+  if (!email || !password || !role) {
     console.log(
       "Usage: tsx src/scripts/create_user.ts --email you@x.com --password secret --role admin",
     );

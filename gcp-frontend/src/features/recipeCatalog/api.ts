@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { ApiError, apiGet, withBase } from "@/src/lib/api/client";
 
 import { parseCatalogId } from "./catalogDisplay";
@@ -106,7 +107,7 @@ export async function saveCatalogProductMatchReview(
   if (!ingredient || !product)
     throw new Error("This product match link is invalid.");
   const path = `${ROOT}/product-matches/${ingredient}/${product}`;
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },

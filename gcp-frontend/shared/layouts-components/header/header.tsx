@@ -1,4 +1,21 @@
+import {
+  SwitchAccountControl,
+  useAccountAuthority,
+} from "@/src/features/accountSwitching/AccountSwitching";
+import accountStyles from "@/src/features/accountSwitching/AccountSwitching.module.css";
+import {
+  accessFetch,
+  BRAND_CHANGE_EVENT,
+  AUTH_ME_EVENT,
+  enterAccountAccess,
+  storeSelectedBrand,
+  accessRoleLabel,
+  readSelectedBrand,
+  parseAccessView,
+  type AccessView,
+} from "@/src/lib/access/client";
 import Link from "next/link";
+import { useRouter } from "next/router";
 import React, { Fragment, useEffect, useRef, useState, useMemo } from "react";
 import { basePath } from "@/next.config";
 import { Dropdown, Form, ListGroup, Modal } from "react-bootstrap";
@@ -12,11 +29,17 @@ import SpkBadge from "@/shared/@spk-reusable-components/reusable-uielements/spk-
 import SpkButton from "@/shared/@spk-reusable-components/reusable-uielements/spk-button";
 import SpkDropdown from "@/shared/@spk-reusable-components/reusable-uielements/spk-dropdown";
 import SpkListgroup from "@/shared/@spk-reusable-components/reusable-uielements/spk-listgroup";
-import { useRouter } from "next/router";
-import { clearSelectedBrand } from "@/src/lib/auth/brandSelection";
+import {
+  clearSelectedBrand,
+  getBrandName,
+} from "@/src/lib/auth/brandSelection";
 import { withBase } from "@/src/lib/api/client";
+import { selectAuthenticationBrand } from "@/src/lib/auth/authLanding";
+import { isAnalyticsBrand } from "@/src/lib/api/analyticsBrands";
+import { logoutRedirect } from "@/src/lib/auth/authClient";
 import {
   EMPTY_MODULE_ACCESS_CONTEXT,
+  type ModuleAccessContext,
   LOCAL_PREVIEW_ACCESS_CONTEXT,
 } from "@/src/lib/auth/moduleAccess";
 import * as switcherdata from "../../data/switcherdata/switcherdata";
@@ -28,6 +51,7 @@ type AuthMeHeaderResponse = {
     email?: string;
     role?: string;
     accessProfile?: string;
+    access?: unknown;
     display_name?: string | null;
     organization?: string | null;
     accessibleBrands?: unknown;
@@ -44,7 +68,16 @@ const BYPASS_AUTH =
 const HEADER_THEME_SELECTOR_ENABLED = false;
 
 const Header = ({ local_varaiable, ThemeChanger }: any) => {
-  const router = useRouter();
+  const { pathname } = useRouter();
+  const acting = useAccountAuthority();
+  const [logoutError, setLogoutError] = useState(false);
+  const [accessView, setAccessView] = useState<AccessView>();
+  const [brandOptions, setBrandOptions] = useState<string[]>([]);
+  const [headerBrand, setHeaderBrand] = useState("");
+  const navigationAccess = useRef<ModuleAccessContext>(
+    EMPTY_MODULE_ACCESS_CONTEXT,
+  );
+  const [loggingOut, setLoggingOut] = useState(false);
   const [organizationName, setOrganizationName] = useState<string | null>(null);
   const [userDisplayName, setUserDisplayName] = useState<string>("User");
   const [userRole, setUserRole] = useState<string>("member");
@@ -54,6 +87,20 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
       BYPASS_AUTH ? LOCAL_PREVIEW_ACCESS_CONTEXT : EMPTY_MODULE_ACCESS_CONTEXT,
     ),
   );
+
+  useEffect(() => {
+    const changed = () => {
+      setHeaderBrand(readSelectedBrand() ?? "");
+      setSearchMenuItems(
+        filterMenuItemsForAccess(MENUITEMS, {
+          ...navigationAccess.current,
+          selectedBrand: readSelectedBrand(),
+        }),
+      );
+    };
+    window.addEventListener(BRAND_CHANGE_EVENT, changed);
+    return () => window.removeEventListener(BRAND_CHANGE_EVENT, changed);
+  }, []);
 
   // Load user organization on mount
   useEffect(() => {
@@ -65,13 +112,9 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
     }
 
     let cancelled = false;
-    (async () => {
+    const apply = (data: AuthMeHeaderResponse) => {
       try {
-        const res = await fetch(withBase("/api/auth/me"), {
-          credentials: "include",
-        });
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as AuthMeHeaderResponse;
+        const access = parseAccessView(data.user?.access);
         const rawDisplayName = data?.user?.display_name;
         const rawEmail = data?.user?.email;
         const rawRole = data?.user?.role;
@@ -98,21 +141,39 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
             ? rawOrg.trim()
             : null;
         if (!cancelled) {
+          if (access?.selectedContext === "account") enterAccountAccess();
+          setAccessView(access);
+          setBrandOptions(accessibleBrands.filter(isAnalyticsBrand));
+          setHeaderBrand(
+            selectAuthenticationBrand(
+              {
+                role: normalizedRole,
+                accessProfile: data.user?.accessProfile,
+                accessibleBrands,
+                capabilities,
+                access,
+              },
+              readSelectedBrand(),
+            ) ?? "",
+          );
           setUserDisplayName(normalizedDisplayName);
           setUserRole(normalizedRole);
           setOrganizationName(normalizedOrg);
+          navigationAccess.current = {
+            role: normalizedRole,
+            accessProfile: data.user?.accessProfile,
+            access,
+            accessibleBrands,
+            capabilities,
+            selectedBrand: readSelectedBrand(),
+          };
           setSearchMenuItems(
-            filterMenuItemsForAccess(MENUITEMS, {
-              role: normalizedRole,
-              accessProfile: data.user?.accessProfile,
-              accessibleBrands,
-              capabilities,
-              selectedBrand: localStorage.getItem("selectedBrand"),
-            }),
+            filterMenuItemsForAccess(MENUITEMS, navigationAccess.current),
           );
         }
       } catch (_err) {
         if (!cancelled) {
+          navigationAccess.current = EMPTY_MODULE_ACCESS_CONTEXT;
           setUserDisplayName("User");
           setUserRole("member");
           setOrganizationName(null);
@@ -121,25 +182,34 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
           );
         }
       }
-    })();
+    };
 
+    const received = (event: Event) =>
+      apply((event as CustomEvent<AuthMeHeaderResponse>).detail);
+    window.addEventListener(AUTH_ME_EVENT, received);
+    // The validated response/failure event is the sole writer. Re-parsing an
+    // older response here could restore menus after a newer auth check fails.
+    void accessFetch(withBase("/api/auth/me"), {
+      credentials: "include",
+    }).catch(() => {});
     return () => {
       cancelled = true;
+      window.removeEventListener(AUTH_ME_EVENT, received);
     };
   }, []);
 
-  // Handle logout
+  // The top-level navigation also clears Cognito's managed-login session.
   const handleLogout = async () => {
+    setLoggingOut(true);
+    setLogoutError(false);
     try {
-      await fetch(withBase("/api/auth/logout"), {
-        method: "POST",
-        credentials: "include",
-      });
-
+      const destination = await logoutRedirect(window.location.origin);
       clearSelectedBrand();
-      router.push("/");
-    } catch (err) {
-      console.error("Logout failed:", err);
+      window.location.assign(destination);
+    } catch {
+      setLogoutError(true);
+    } finally {
+      setLoggingOut(false);
     }
   };
 
@@ -836,6 +906,67 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
 
           {/* <!-- Start::header-content-right --> */}
           <ul className="header-content-right">
+            <li className="header-element align-items-center px-2">
+              <SwitchAccountControl />
+            </li>
+            {pathname !== "/app/analytics" &&
+              !pathname.startsWith("/app/analytics/") &&
+              accessView &&
+              brandOptions.length > 0 && (
+                <li className="header-element d-none d-lg-flex align-items-center px-2">
+                  {brandOptions.length > 1 ? (
+                    <>
+                      <label
+                        className="visually-hidden"
+                        htmlFor="reporting-brand-selector"
+                      >
+                        Reporting brand
+                      </label>
+                      <select
+                        id="reporting-brand-selector"
+                        className="form-select form-select-sm"
+                        value={headerBrand}
+                        onChange={(event) => {
+                          const brand = event.target.value;
+                          if (!brandOptions.includes(brand)) return;
+                          storeSelectedBrand(brand);
+                          window.location.assign("/app/analytics");
+                        }}
+                      >
+                        {brandOptions.map((brand) => (
+                          <option key={brand} value={brand}>
+                            {getBrandName(brand)}
+                          </option>
+                        ))}
+                      </select>
+                    </>
+                  ) : (
+                    <span className="small text-nowrap">
+                      {getBrandName(brandOptions[0])}
+                    </span>
+                  )}
+                </li>
+              )}
+            {accessView && (
+              <li className="header-element d-flex align-items-center gap-2 px-2">
+                {accessView.canManagePlatform && (
+                  <Link
+                    href="/app/access"
+                    className={`${accountStyles.headerButton} ${accountStyles.accessButton}`}
+                  >
+                    Access
+                  </Link>
+                )}
+                {!accessView.canManagePlatform && accessView.canManageTeam && (
+                  <Link
+                    href="/app/team"
+                    className={`${accountStyles.headerButton} ${accountStyles.accessButton}`}
+                  >
+                    Manage team
+                  </Link>
+                )}
+              </li>
+            )}
             {/* <!-- Start::header-element --> */}
             <li className="header-element d-md-none d-block">
               <Link href="#!" className="header-link" onClick={handleShow}>
@@ -980,7 +1111,9 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
               <Dropdown.Item className="text-center border-bottom">
                 <div>
                   <span>{userDisplayName}</span>
-                  <span className="d-block fs-12 text-muted">{userRole}</span>
+                  <span className="d-block fs-12 text-muted">
+                    {accessRoleLabel(accessView) ?? userRole}
+                  </span>
                 </div>
               </Dropdown.Item>
               {organizationName && (
@@ -993,21 +1126,24 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
                   </div>
                 </Dropdown.Item>
               )}
-              <li>
-                <button
-                  className="dropdown-item d-flex align-items-center"
-                  onClick={handleLogout}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    width: "100%",
-                    textAlign: "left",
-                  }}
-                >
-                  <i className="fe fe-lock p-1 rounded-circle bg-primary-transparent me-2 fs-16"></i>
-                  Log Out
-                </button>
-              </li>
+              {acting.ready && acting.target === null && (
+                <li>
+                  <button
+                    className="dropdown-item d-flex align-items-center"
+                    onClick={handleLogout}
+                    disabled={loggingOut}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      width: "100%",
+                      textAlign: "left",
+                    }}
+                  >
+                    <i className="fe fe-lock p-1 rounded-circle bg-primary-transparent me-2 fs-16"></i>
+                    {loggingOut ? "Logging out..." : "Log Out"}
+                  </button>
+                </li>
+              )}
             </SpkDropdown>
             {/* <!-- End::header-element --> */}
 
@@ -1019,6 +1155,24 @@ const Header = ({ local_varaiable, ThemeChanger }: any) => {
         </div>
         {/* <!-- End::main-header-container --> */}
       </header>
+      <Modal show={logoutError} onHide={() => setLogoutError(false)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title>Unable to sign out</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          We couldn&apos;t complete sign-out. Please try again.
+        </Modal.Body>
+        <Modal.Footer>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={loggingOut}
+            onClick={() => void handleLogout()}
+          >
+            Try again
+          </button>
+        </Modal.Footer>
+      </Modal>
       <Modal
         show={show}
         onHide={handleClose}

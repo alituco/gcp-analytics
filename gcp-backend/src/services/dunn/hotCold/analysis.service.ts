@@ -1,3 +1,9 @@
+import {
+  hotColdAccessCoverage,
+  hotColdAccessNotice,
+  requireHotColdCompleteWeeks,
+  HotColdScopeUnavailableError,
+} from "../../accessV2/hotColdScope";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
@@ -52,6 +58,7 @@ export class DunnHotColdError extends Error {
       | "backfill_confirmation_required"
       | "not_published",
     message: string,
+    public readonly incompleteDates?: readonly string[],
   ) {
     super(message);
     this.name = "DunnHotColdError";
@@ -105,6 +112,7 @@ export function validateDunnHotColdPublicationReadiness(input: {
     throw new DunnHotColdError(
       "source_incomplete",
       `Source failed Dunn daily completeness checks for: ${detail}`,
+      incompleteDates,
     );
   }
 
@@ -875,6 +883,7 @@ export type DunnHotColdWeek = DunnHotColdAggregateRow & {
 };
 
 export type DunnHotColdAnalysisResponse = Readonly<{
+  accessCoverage?: ReturnType<typeof hotColdAccessNotice>;
   brandKey: typeof BRAND_KEY;
   generatedAt: string;
   sourceThrough: string;
@@ -911,13 +920,52 @@ export async function getDunnHotColdAnalysis(input: {
 }): Promise<DunnHotColdAnalysisResponse> {
   // Pin immutable refresh-run IDs before reading aggregates or period coverage.
   // A concurrent publication then cannot mix new totals with older WTD labels.
-  const available = await listDunnHotColdAvailableWeeks();
-  const [fiscalPeriods, stores] = await Promise.all([
+  if (input.weekStart)
+    requireHotColdCompleteWeeks(
+      input.storeIds,
+      input.weekStart,
+      input.weekStart,
+    );
+  const rawAvailable = await listDunnHotColdAvailableWeeks();
+  const available = rawAvailable.filter(
+    (week) =>
+      hotColdAccessCoverage(input.storeIds, week.weekStart, week.weekStart)
+        ?.status !== "unavailable",
+  );
+  const [rawFiscalPeriods, stores] = await Promise.all([
     listDunnHotColdFiscalPeriods(available),
     listDunnHotColdStores(input.availableStoreIds),
   ]);
+  const requestedPeriod = rawFiscalPeriods.find(
+    (period) => period.startDate === input.periodStart,
+  );
+  if (requestedPeriod)
+    requireHotColdCompleteWeeks(
+      input.storeIds,
+      requestedPeriod.startDate,
+      addDays(requestedPeriod.endDate, -6),
+    );
+  const fiscalPeriods = rawFiscalPeriods.filter(
+    (period) =>
+      hotColdAccessCoverage(
+        input.storeIds,
+        period.startDate,
+        addDays(period.endDate, -6),
+      )?.status !== "unavailable",
+  );
   const latest = available[0];
   if (!latest) {
+    if (hotColdAccessNotice())
+      throw new HotColdScopeUnavailableError(
+        {
+          policy: "complete_store_weeks",
+          status: "unavailable",
+          expectedStoreWeeks: 0,
+          coveredStoreWeeks: 0,
+          withheldStoreWeeks: 0,
+        },
+        "No published complete authorized store-weeks are available for this selection.",
+      );
     const fallback = addDays(currentMonday(), -7);
     return {
       brandKey: BRAND_KEY,
@@ -990,6 +1038,11 @@ export async function getDunnHotColdAnalysis(input: {
     trendWeek,
     input.weeks,
   );
+  requireHotColdCompleteWeeks(
+    input.storeIds,
+    selectionStartWeek,
+    selectionEndWeek,
+  );
   const data = await getDunnHotColdAnalysisData({
     publications: available,
     storeIds: input.storeIds,
@@ -999,18 +1052,24 @@ export async function getDunnHotColdAnalysis(input: {
     windowStart,
     windowEnd,
   });
-  const weeks = data.weeks.map((week) => ({
-    ...week,
-    weekStart: week.key,
-    weekEnd: addDays(week.key, 6),
-    dataThrough:
-      available.find((entry) => entry.weekStart === week.key)?.dataThrough ??
-      addDays(week.key, 6),
-    isPartial:
-      available.find((entry) => entry.weekStart === week.key)?.isPartial ??
-      false,
-    ...weekPeriod(week.key, fiscalPeriods),
-  }));
+  const weeks = data.weeks
+    .filter(
+      (week) =>
+        hotColdAccessCoverage(input.storeIds, week.key, week.key)?.status !==
+        "unavailable",
+    )
+    .map((week) => ({
+      ...week,
+      weekStart: week.key,
+      weekEnd: addDays(week.key, 6),
+      dataThrough:
+        available.find((entry) => entry.weekStart === week.key)?.dataThrough ??
+        addDays(week.key, 6),
+      isPartial:
+        available.find((entry) => entry.weekStart === week.key)?.isPartial ??
+        false,
+      ...weekPeriod(week.key, fiscalPeriods),
+    }));
   const selectedWeekAggregate = selectedFiscalPeriod
     ? weeks.find((week) => week.weekStart === trendWeek)
     : undefined;
@@ -1089,6 +1148,7 @@ export async function getDunnHotColdAnalysis(input: {
     );
   return {
     brandKey: BRAND_KEY,
+    ...(hotColdAccessNotice() ? { accessCoverage: hotColdAccessNotice() } : {}),
     generatedAt:
       selectedFiscalPeriod?.generatedAt ??
       available.find((entry) => entry.weekStart === selectedWeek)

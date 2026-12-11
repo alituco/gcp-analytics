@@ -1,3 +1,8 @@
+import { getAccessExecution } from "../accessV2/runtime";
+import {
+  postgresAccessPredicate,
+  queryWithAccessScope,
+} from "../accessV2/sqlScope";
 import { pool } from "../../config/db";
 
 const BRAND_KEY = "dunn_brothers";
@@ -232,7 +237,9 @@ function shouldIncludeWeeklyStore(
 }
 
 async function resolveLatestBusinessDate(storeIds?: number[]): Promise<string> {
-  const { rows } = await pool.query(
+  const { rows } = await queryWithAccessScope(
+    pool,
+    BRAND_KEY,
     `
       SELECT max(d.business_date)::text AS as_of
       FROM public.dunn_daily_store_sales d
@@ -240,6 +247,7 @@ async function resolveLatestBusinessDate(storeIds?: number[]): Promise<string> {
         ON s.id = d.store_id
        AND s.brand_key = d.brand_key
       WHERE d.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
         AND d.business_date <= (
           (now() AT TIME ZONE $2)::date - INTERVAL '1 day'
         )::date
@@ -268,7 +276,9 @@ async function queryDailyMetrics(
   endDate: string,
   storeIds?: number[],
 ): Promise<Array<Record<string, unknown>>> {
-  const { rows } = await pool.query(
+  const { rows } = await queryWithAccessScope(
+    pool,
+    BRAND_KEY,
     `
       SELECT
         d.business_date::text AS busi_date,
@@ -281,6 +291,7 @@ async function queryDailyMetrics(
         ON s.id = d.store_id
        AND s.brand_key = d.brand_key
       WHERE d.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
         AND d.business_date BETWEEN $2::date AND $3::date
         AND (
           $4::int[] IS NULL
@@ -371,7 +382,9 @@ async function queryWeeklyStoreAgg(input: {
   lyWeekEnd: string;
   storeIds?: number[];
 }): Promise<WeeklyStoreAggRow[]> {
-  const { rows } = await pool.query(
+  const { rows } = await queryWithAccessScope(
+    pool,
+    BRAND_KEY,
     `
       SELECT
         COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_id,
@@ -409,12 +422,14 @@ async function queryWeeklyStoreAgg(input: {
       LEFT JOIN public.dunn_daily_store_sales d
         ON d.store_id = s.id
        AND d.brand_key = s.brand_key
+       AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
        AND (
          d.business_date BETWEEN $2::date AND $3::date
          OR d.business_date BETWEEN $4::date AND $5::date
        )
       WHERE s.brand_key = $1
-        AND s.is_active = true
+        AND ${postgresAccessPredicate({ store: "s.id" })}
+        AND (s.is_active = true OR ${Boolean(getAccessExecution())})
         AND s.store_key ~ '^[0-9]+$'
         AND (
           $6::int[] IS NULL
@@ -580,6 +595,7 @@ function weeklyChannelMixSql(): string {
         ON s.id = channel.store_id
        AND s.brand_key = channel.brand_key
       WHERE channel.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "channel.store_id", date: "channel.business_date" })}
         AND channel.business_date BETWEEN $2::date AND $3::date
         AND (
           $4::int[] IS NULL
@@ -615,6 +631,7 @@ function weeklyChannelMixSql(): string {
         ON s.id = qu.store_id
        AND s.brand_key = qu.brand_key
       WHERE qu.brand_key = $1
+    AND ${postgresAccessPredicate({ store: "qu.store_id", date: "qu.business_date" })}
         AND qu.business_date BETWEEN $2::date AND $3::date
         AND (
           $4::int[] IS NULL
@@ -668,12 +685,12 @@ export async function getDunnWeeklyChannelMix(input: {
     return { brand: BRAND_KEY, asOf, weeks, start, channels: [] };
   }
 
-  const { rows } = await pool.query(weeklyChannelMixSql(), [
+  const { rows } = await queryWithAccessScope(
+    pool,
     BRAND_KEY,
-    start,
-    asOf,
-    storeIdsParam(input.storeIds),
-  ]);
+    weeklyChannelMixSql(),
+    [BRAND_KEY, start, asOf, storeIdsParam(input.storeIds)],
+  );
   const channels = mapWeeklyChannelRows(rows as Array<Record<string, unknown>>);
   return { brand: BRAND_KEY, asOf, weeks, start, channels };
 }

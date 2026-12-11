@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { useState } from "react";
 
 import Seo from "@/shared/layouts-components/seo/seo";
@@ -42,7 +43,7 @@ export function ItradeImports() {
     setBusy(action);
     setError("");
     try {
-      const response = await fetch(
+      const response = await accessFetch(
         withBase("/api/admin/itrade/" + action + "?" + query),
         {
           method: "POST",
@@ -54,11 +55,13 @@ export function ItradeImports() {
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.status) {
         if (action === "import" && response.status === 409) setResult(null);
-        throw new Error(
-          typeof data?.error === "string"
-            ? data.error
-            : "Could not complete the upload. Please try again.",
-        );
+        if (typeof data?.error === "string") throw new Error(data.error);
+        if (response.status === 413) {
+          throw new Error(
+            "The server rejected the file because of its size. Try exporting a shorter date range.",
+          );
+        }
+        throw new Error("Could not complete the upload. Please try again.");
       }
       setResult(data);
       if (data.status === "imported" || data.status === "already_imported") {

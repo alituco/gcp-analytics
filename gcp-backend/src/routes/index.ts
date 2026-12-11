@@ -1,5 +1,11 @@
 import { Router } from "express";
+import { blockImpersonatedSecurityActions } from "../services/auth/impersonation";
+import { accessManagementRoutes } from "./access.routes";
+import { enrollmentRoutes } from "./enrollment.routes";
 import { healthRoutes } from "./health.routes";
+import { mooyahSalesRoutes } from "./mooyahSales.routes";
+import { recipeCatalogRoutes } from "./recipeCatalog.routes";
+import { itradeRoutes } from "./itrade.routes";
 import { dunnRoutes } from "./dunn.routes";
 import { dunnItemSalesRoutes } from "./dunnItemSales.routes";
 import { authRoutes } from "./auth.routes";
@@ -17,12 +23,16 @@ import { shopifyCustomerOrderReviewRoutes } from "./shopifyCustomerOrderReview.r
 import { shopifyCustomerOrderRoutingRoutes } from "./shopifyCustomerOrderRouting.routes";
 import { shopifyOrderShippingRoutes } from "./shopifyOrderShipping.routes";
 
-import { recipeCatalogRoutes } from "./recipeCatalog.routes";
-import { itradeRoutes } from "./itrade.routes";
-
 export const routes = Router();
+routes.use(blockImpersonatedSecurityActions);
+
+routes.use(enrollmentRoutes);
+routes.use(accessManagementRoutes);
 
 routes.use(healthRoutes);
+routes.use(mooyahSalesRoutes);
+routes.use("/admin/itrade", itradeRoutes);
+routes.use(recipeCatalogRoutes);
 routes.use(dunnRoutes);
 routes.use(dunnItemSalesRoutes);
 routes.use(authRoutes);
@@ -39,5 +49,3 @@ routes.use(shopifyChannelsRoutes);
 routes.use(shopifyCustomerOrderReviewRoutes);
 routes.use(shopifyCustomerOrderRoutingRoutes);
 routes.use(shopifyOrderShippingRoutes);
-routes.use(recipeCatalogRoutes);
-routes.use("/admin/itrade", itradeRoutes);

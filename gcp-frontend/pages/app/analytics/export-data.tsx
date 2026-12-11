@@ -4,7 +4,7 @@ import { createAuthenticatedPage } from "@/src/lib/pages/createAuthenticatedPage
 export default createAuthenticatedPage(DataExportDashboard, {
   moduleId: "export-data",
   auth: {
-    requiredAnyCapabilities: ["analytics.read", "dunn.lto.export"],
+    requiredCapability: "analytics.read",
     unauthorizedRedirect: "/app/analytics",
   },
   displayName: "ExportDataPage",

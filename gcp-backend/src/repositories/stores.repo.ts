@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { pool } from "../config/db";
+import { getAccessScope } from "../services/accessV2/runtime";
 
 export type DbStore = {
   id: number;
@@ -67,8 +68,24 @@ export async function getUserAccessibleStores(
   franchiseeId: number,
   brandKey: string,
   includeInactive = false,
+  db: Queryable = pool,
 ): Promise<DbStore[]> {
-  const { rows } = await pool.query(
+  const v2 = getAccessScope(brandKey);
+  if (v2) {
+    const ids = [...new Set(v2.windows.map((window) => window.storeId))];
+    if (!ids.length) return [];
+    const { rows } = await db.query<DbStore>(
+      `SELECT s.id,s.store_key,s.brand_key,s.display_name,s.owner_franchisee_id,
+              f.name AS franchisee_name,s.is_active,s.comp,COALESCE(p.tags,ARRAY[]::text[]) AS tags
+       FROM public.stores s LEFT JOIN public.franchisees f ON f.id=s.owner_franchisee_id
+       LEFT JOIN public.store_site_profile p ON p.store_id=s.id
+       WHERE s.brand_key=$1 AND s.id=ANY($2::bigint[]) AND ($3::boolean OR s.is_active)
+       ORDER BY s.display_name`,
+      [brandKey, ids, includeInactive],
+    );
+    return rows;
+  }
+  const { rows } = await db.query(
     `
     SELECT
       base.id,
@@ -106,6 +123,54 @@ export async function getUserAccessibleStores(
   );
 
   return rows;
+}
+
+export async function listMooyahPlumReportStores() {
+  const { rows } = await pool.query<{
+    storeKey: string;
+    displayName: string;
+    comp: boolean;
+    included: boolean;
+  }>(`SELECT s.store_key AS "storeKey",
+      s.display_name AS "displayName", s.comp, p.dsr_included AS included
+    FROM public.stores s
+    JOIN public.mooyah_plum_franchisees p ON p.store_key = s.store_key
+    WHERE s.brand_key = 'mooyah'
+    ORDER BY s.store_key::numeric`);
+  return rows.map((store) => ({
+    ...store,
+    storeIdNum: Number(store.storeKey),
+  }));
+}
+
+export type MooyahReportStoreUpdate = {
+  storeKey: string;
+  comp?: boolean;
+  included?: boolean;
+};
+
+export async function updateMooyahPlumReportStores(
+  updates: MooyahReportStoreUpdate[],
+) {
+  await pool.query(
+    `WITH changes AS MATERIALIZED (
+      SELECT roster.store_key, input.comp, input.included
+      FROM jsonb_to_recordset($1::jsonb) AS input("storeKey" text, comp boolean, included boolean)
+      JOIN public.mooyah_plum_franchisees roster ON roster.store_key = input."storeKey"
+      ORDER BY roster.store_key
+      FOR UPDATE OF roster
+    ), saved_comp AS (
+      UPDATE public.stores s
+      SET comp = c.comp, updated_at = now()
+      FROM changes c
+      WHERE s.brand_key = 'mooyah' AND s.store_key = c.store_key AND c.comp IS NOT NULL
+    )
+    UPDATE public.mooyah_plum_franchisees roster
+    SET dsr_included = c.included
+    FROM changes c
+    WHERE roster.store_key = c.store_key AND c.included IS NOT NULL`,
+    [JSON.stringify(updates)],
+  );
 }
 
 export async function updateStoreCompFlags(input: {
@@ -157,6 +222,12 @@ export type DbBrandStoreMetadata = {
 export async function getBrandStoreDisplayNames(
   brandKey: string,
 ): Promise<DbBrandStoreDisplayName[]> {
+  const scope = getAccessScope(brandKey);
+  if (scope)
+    return (await getUserAccessibleStores(0, brandKey, true)).map((s) => ({
+      store_key: s.store_key,
+      display_name: s.display_name,
+    }));
   const { rows } = await pool.query<DbBrandStoreDisplayName>(
     `
     SELECT store_key, display_name
@@ -172,6 +243,15 @@ export async function getBrandStoreDisplayNames(
 export async function getBrandStoreMetadata(
   brandKey: string,
 ): Promise<DbBrandStoreMetadata[]> {
+  const scope = getAccessScope(brandKey);
+  if (scope)
+    return (await getUserAccessibleStores(0, brandKey, true)).map((s) => ({
+      store_key: s.store_key,
+      display_name: s.display_name,
+      owner_franchisee_id: s.owner_franchisee_id,
+      franchisee_name: s.franchisee_name ?? null,
+      comp: s.comp,
+    }));
   const { rows } = await pool.query<DbBrandStoreMetadata>(
     `
     SELECT

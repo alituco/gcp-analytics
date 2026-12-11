@@ -1,0 +1,19 @@
+{
+  "name": "dashboard360-test-user-migration",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "node --check production/handler.mjs && node --check src/migration.mjs && node --check src/admission.mjs && node --check src/handler.mjs && node --check src/access-test-target.mjs && node --check deploy-test.mjs && node --check deploy-admission-test.mjs && node --check validate-admission-test.mjs && node --check validate-public-signup-test.mjs && node --check validate-managed-signup-test.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-secrets-manager": "3.1167.0",
+    "@smithy/node-http-handler": "4.14.2",
+    "bcryptjs": "3.0.3",
+    "pg": "8.23.1"
+  }
+}

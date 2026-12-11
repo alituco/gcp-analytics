@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { ApiError, withBase } from "@/src/lib/api/client";
 import type { CatalogRecipeType, RecipeReviewPointer } from "./types";
 
@@ -90,7 +91,7 @@ async function editorRequest<T>(
   path: string,
   options?: RequestInit,
 ): Promise<T> {
-  const response = await fetch(withBase(root + path), {
+  const response = await accessFetch(withBase(root + path), {
     credentials: "include",
     ...options,
   });

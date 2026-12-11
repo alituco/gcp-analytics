@@ -5,9 +5,16 @@ import { Alert, Button, ButtonGroup } from "react-bootstrap";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { DunnDailyReportsDashboard } from "@/src/features/dunnDailyReports";
 import { RustyPlumDailySalesDashboard } from "@/src/features/rustyPlumDailySales";
+import {
+  analyticsBrandLabel,
+  isAnalyticsBrand,
+  type AnalyticsBrand,
+} from "@/src/lib/api/analyticsBrands";
+import { canManageMooyahComp } from "@/src/lib/auth/moduleAccess";
 import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import MooyahCompSettings from "./MooyahCompSettings";
 
-export type DailyReportBrand = "rusty_taco" | "dunn_brothers";
+export type DailyReportBrand = AnalyticsBrand;
 
 type DailyReportsDashboardProps = {
   initialBrand?: DailyReportBrand;
@@ -17,25 +24,29 @@ function queryBrand(
   value: string | string[] | undefined,
 ): DailyReportBrand | null {
   const normalized = Array.isArray(value) ? value[0] : value;
-  return normalized === "rusty_taco" || normalized === "dunn_brothers"
-    ? normalized
-    : null;
+  return isAnalyticsBrand(normalized) ? normalized : null;
 }
 
 export default function DailyReportsDashboard({
   initialBrand = "rusty_taco",
 }: DailyReportsDashboardProps) {
   const router = useRouter();
-  const { checking, capabilities } = useRequireAuth({
+  const { user, checking, capabilities } = useRequireAuth({
     redirectIfNoBrand: false,
   });
   const availableBrands = useMemo<DailyReportBrand[]>(() => {
     const brands: DailyReportBrand[] = [];
     if (capabilities.includes("rusty.plum.admin")) brands.push("rusty_taco");
     if (capabilities.includes("dunn.plum.admin")) brands.push("dunn_brothers");
+    if (canManageMooyahComp(user?.access, capabilities)) brands.push("mooyah");
     return brands;
-  }, [capabilities]);
-  const [brand, setBrand] = useState<DailyReportBrand>(initialBrand);
+  }, [capabilities, user?.access]);
+  const [brand, setBrand] = useState<DailyReportBrand>(
+    () => queryBrand(router.query.brand) ?? initialBrand,
+  );
+  const activeBrand = availableBrands.includes(brand)
+    ? brand
+    : availableBrands[0];
 
   useEffect(() => {
     if (checking || availableBrands.length === 0) return;
@@ -70,32 +81,26 @@ export default function DailyReportsDashboard({
           <div className="text-muted fs-13">Sales and traffic reporting</div>
         </div>
         <ButtonGroup aria-label="Report brand">
-          {availableBrands.includes("rusty_taco") ? (
+          {availableBrands.map((item) => (
             <Button
-              variant={brand === "rusty_taco" ? "primary" : "outline-secondary"}
-              onClick={() => selectBrand("rusty_taco")}
+              key={item}
+              variant={activeBrand === item ? "primary" : "outline-secondary"}
+              aria-pressed={activeBrand === item}
+              onClick={() => selectBrand(item)}
             >
-              Rusty Taco
+              {analyticsBrandLabel(item)}
             </Button>
-          ) : null}
-          {availableBrands.includes("dunn_brothers") ? (
-            <Button
-              variant={
-                brand === "dunn_brothers" ? "primary" : "outline-secondary"
-              }
-              onClick={() => selectBrand("dunn_brothers")}
-            >
-              Dunn Brothers
-            </Button>
-          ) : null}
+          ))}
         </ButtonGroup>
       </div>
 
-      {availableBrands.length === 0 ? (
+      {!activeBrand ? (
         <Alert variant="warning">
           You do not have access to daily reports.
         </Alert>
-      ) : brand === "dunn_brothers" ? (
+      ) : activeBrand === "mooyah" ? (
+        <MooyahCompSettings />
+      ) : activeBrand === "dunn_brothers" ? (
         <DunnDailyReportsDashboard embedded />
       ) : (
         <RustyPlumDailySalesDashboard embedded />

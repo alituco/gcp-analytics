@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { ApiError, withBase } from "@/src/lib/api/client";
 
 import type {
@@ -14,7 +15,7 @@ export const HISTORICAL_CHECK_SUMMARY_PATH = `${HISTORICAL_CHECKS_PATH}/summary`
 export const HISTORICAL_CHECKS_PAGE_SIZE = 50;
 
 async function requestJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     credentials: "include",
     signal,
   });

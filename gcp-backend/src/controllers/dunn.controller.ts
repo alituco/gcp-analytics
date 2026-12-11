@@ -1,4 +1,8 @@
 import { validHourlyWeekday } from "../utils/hourlyWeekday";
+import { auditUser } from "../services/auth/impersonation";
+import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
+import { hasPlatformAccess } from "../services/accessV2/policy";
+import { getAccessExecution } from "../services/accessV2/runtime";
 import type { Request, Response } from "express";
 import { pool } from "../config/db";
 import {
@@ -28,6 +32,7 @@ import {
 import {
   buildDunnLtoDailyFrequencyCsv,
   type DunnLtoExportDefinition,
+  type DunnLtoStoreScope,
 } from "../services/dunn/dunnLtoExport.service";
 import {
   DUNN_DAILY_SALES_TRAFFIC_EXPORT_COLUMNS,
@@ -156,9 +161,25 @@ export async function exportDunnLtoDailyFrequencyCsv(
   req: Request,
   res: Response,
 ) {
+  const canDeliver = createAccessDeliveryGuard(req);
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
   if (!requireDunnLtoExportAccess(authz, res)) return;
+
+  let storeScope: DunnLtoStoreScope;
+  if (authz.accessV2 || authz.user.authorization_version === 2) {
+    storeScope = hasPlatformAccess(authz.accessV2?.context) ? "all" : "v2";
+  } else if (authz.hasCapability("dunn.lto.manage")) {
+    storeScope = "all";
+  } else {
+    const scoped = resolveScopedStoreIdNums(authz, DUNN_BRAND_KEY);
+    if (!scoped.ok) {
+      return res
+        .status(scoped.status)
+        .json({ error: scoped.error, detail: scoped.detail });
+    }
+    storeScope = scoped.storeIds;
+  }
 
   const body = (req.body ?? {}) as {
     campaign?: unknown;
@@ -270,8 +291,8 @@ export async function exportDunnLtoDailyFrequencyCsv(
   try {
     const exportRun = await recordDunnLtoExportRun({
       revisionId: publishedCampaign.revisionId,
-      requestedByUserId: authz.user.id,
-      requestedByEmail: authz.user.email,
+      requestedByUserId: auditUser(req, authz.user).id,
+      requestedByEmail: auditUser(req, authz.user).email,
       startDate,
       endDate,
       metadata: { campaignKey: campaign },
@@ -287,6 +308,7 @@ export async function exportDunnLtoDailyFrequencyCsv(
 
   try {
     const result = await buildDunnLtoDailyFrequencyCsv({
+      storeScope,
       definition,
       startDate,
       endDate,
@@ -298,6 +320,7 @@ export async function exportDunnLtoDailyFrequencyCsv(
     });
     const filename = `${publishedCampaign.filenamePrefix}_${startDate}_to_${endDate}.csv`;
 
+    if (!(await canDeliver(res))) return;
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("X-Export-Row-Count", String(result.rowCount));
@@ -372,6 +395,7 @@ export async function exportDunnDailySalesTrafficCsv(
   req: Request,
   res: Response,
 ) {
+  const canDeliver = createAccessDeliveryGuard(req);
   const body = (req.body ?? {}) as {
     startDate?: unknown;
     endDate?: unknown;
@@ -447,6 +471,7 @@ export async function exportDunnDailySalesTrafficCsv(
     });
     const filename = `Dunn_Brothers_Daily_Sales_Traffic_${startDate}_to_${endDate}.csv`;
 
+    if (!(await canDeliver(res))) return;
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("X-Export-Row-Count", String(result.rowCount));
@@ -651,6 +676,24 @@ export async function listStores(req: Request, res: Response) {
   if (!allowedStoreIds) return;
 
   const brand = DUNN_BRAND_KEY;
+  const execution = getAccessExecution();
+  if (execution) {
+    const allowed = new Set(allowedStoreIds);
+    return res.json({
+      brand,
+      stores: [
+        "ALL",
+        ...execution.loaded.stores
+          .filter(
+            (store) =>
+              store.brandKey === brand &&
+              /^\d+$/.test(store.storeKey) &&
+              allowed.has(Number(store.storeKey)),
+          )
+          .map((store) => `${Number(store.storeKey)} ${store.displayName}`),
+      ],
+    });
+  }
   const { rows } = await pool.query(
     `
     SELECT DISTINCT store_name

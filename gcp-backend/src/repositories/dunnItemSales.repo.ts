@@ -1,5 +1,10 @@
+import { loadSelectionRegistry } from "../services/dunn/itemSales/publishedXformityRules";
 import type { PoolClient } from "pg";
 import { pool } from "../config/db";
+import {
+  getXformityRule,
+  type XformityRegistry,
+} from "../services/dunn/itemSales/xformityRegistry";
 import { listDunnDailyReportStores } from "./dunnDailyReport.repo";
 import { getReportDeliveryConfig } from "./reportDelivery.repo";
 import {
@@ -83,6 +88,7 @@ function text(value: unknown, label: string, max: number, trim = true): string {
 
 export function normalizeDunnItemSelections(
   value: unknown,
+  rules?: XformityRegistry,
 ): DunnItemSelection[] {
   if (!Array.isArray(value) || value.length > 250) {
     badRequest("Select no more than 250 items.");
@@ -97,7 +103,8 @@ export function normalizeDunnItemSelections(
       );
     }
     const itemId = text(raw.itemId, "Item ID", 64);
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(itemId)) {
+    const isXformity = /^xf:[0-9]+$/.test(itemId);
+    if (!isXformity && !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(itemId)) {
       badRequest(
         "Item IDs can contain letters, numbers, periods, underscores and hyphens.",
       );
@@ -113,6 +120,17 @@ export function normalizeDunnItemSelections(
         ),
       ),
     ].sort();
+    const rule = isXformity ? getXformityRule(itemId, rules) : undefined;
+    if (
+      isXformity &&
+      buttonNames.length &&
+      (!rule ||
+        rule.mode === "withheld" ||
+        buttonNames.length !== 1 ||
+        buttonNames[0] !== rule.name)
+    ) {
+      badRequest("Choose the matching xFormity product from the item catalog.");
+    }
     if (buttonNames.length === 0) {
       if (pending.has(itemId) || observedIds.has(itemId)) {
         badRequest(`Item ${itemId} has overlapping selections.`);
@@ -129,19 +147,20 @@ export function normalizeDunnItemSelections(
         pairs.add(key);
       }
     }
-    return { itemId, itemName, buttonNames };
+    return { itemId, itemName: rule?.name ?? itemName, buttonNames };
   });
 }
 
 export function normalizeDunnItemSalesGroupInput(
   value: unknown,
+  rules?: XformityRegistry,
 ): DunnItemSalesGroupInput {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     badRequest("A group name, items and default stores are required.");
   }
   const raw = value as Row;
   const name = text(raw.name, "Group name", 100);
-  const items = normalizeDunnItemSelections(raw.items);
+  const items = normalizeDunnItemSelections(raw.items, rules);
   if (!Array.isArray(raw.defaultStoreIds) || raw.defaultStoreIds.length > 500) {
     badRequest(
       "Default stores must be a list of no more than 500 store numbers.",
@@ -163,6 +182,11 @@ export function normalizeDunnItemSalesGroupInput(
     ),
   ].sort((a, b) => a - b);
   return { name, items, defaultStoreIds };
+}
+
+async function normalizeGroupForSave(input: unknown) {
+  const rules = await loadSelectionRegistry((input as Row | null)?.items);
+  return normalizeDunnItemSalesGroupInput(input, rules);
 }
 
 function iso(value: unknown): string {
@@ -296,10 +320,22 @@ function databaseError(error: unknown): never {
   throw error;
 }
 
-export async function listDunnItemSalesGroups(): Promise<DunnItemSalesGroup[]> {
+// Filter before pagination so historical groups cannot displace the visible audit entries.
+function mappedItemsSql(
+  items: "items" | "after_snapshot->'items'" | "before_snapshot->'items'",
+) {
+  return `(jsonb_array_length(${items}) > 0 AND NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(${items}) AS entry
+    WHERE COALESCE(entry->>'itemId', '') !~ '^xf:[0-9]+$'))`;
+}
+
+export async function listDunnItemSalesGroups(
+  xformityOnly = false,
+): Promise<DunnItemSalesGroup[]> {
   const { rows } = await pool.query(
     `SELECT ${GROUP_COLUMNS} FROM public.dunn_item_sales_groups
      WHERE brand_key = 'dunn_brothers' AND archived_at IS NULL
+     ${xformityOnly ? `AND ${mappedItemsSql("items")}` : ""}
      ORDER BY lower(name), id`,
   );
   return rows.map(groupFromRow);
@@ -322,7 +358,7 @@ export async function createDunnItemSalesGroup(
   input: unknown,
   actor: DunnItemSalesActor,
 ): Promise<DunnItemSalesGroup> {
-  const group = normalizeDunnItemSalesGroupInput(input);
+  const group = await normalizeGroupForSave(input);
   validateActor(actor);
   const client = await pool.connect();
   try {
@@ -363,7 +399,7 @@ export async function updateDunnItemSalesGroup(
   return mutateGroup(
     id,
     expectedVersion,
-    normalizeDunnItemSalesGroupInput(input),
+    await normalizeGroupForSave(input),
     actor,
   );
 }
@@ -403,7 +439,12 @@ async function mutateGroup(
       );
     }
     if (input) {
-      await validateStoreDefaults(client, input.defaultStoreIds);
+      await validateStoreDefaults(
+        client,
+        input.defaultStoreIds.filter(
+          (id) => !before.defaultStoreIds.includes(id),
+        ),
+      );
       if (describeChanges(before, { ...before, ...input }).length === 0) {
         await client.query("COMMIT");
         return before;
@@ -450,7 +491,7 @@ async function mutateGroup(
 
 export async function listDunnItemSalesAudit(
   groupId: number | null,
-  options: { beforeId?: number; limit?: number } = {},
+  options: { beforeId?: number; limit?: number; xformityOnly?: boolean } = {},
 ): Promise<{ entries: DunnItemSalesAuditEntry[]; nextCursor: number | null }> {
   if (groupId !== null) await getDunnItemSalesGroup(groupId);
   const limit = Math.min(Math.max(options.limit ?? 25, 1), 100);
@@ -458,6 +499,12 @@ export async function listDunnItemSalesAudit(
     `SELECT id, group_id, version, action, actor_email, created_at, changes,
        before_snapshot, after_snapshot FROM public.dunn_item_sales_group_audit
      WHERE ($1::bigint IS NULL OR group_id = $1) AND ($2::bigint IS NULL OR id < $2)
+     ${
+       options.xformityOnly
+         ? `AND ${mappedItemsSql("after_snapshot->'items'")}
+       AND (before_snapshot IS NULL OR before_snapshot='null'::jsonb OR ${mappedItemsSql("before_snapshot->'items'")})`
+         : ""
+     }
      ORDER BY id DESC LIMIT $3`,
     [groupId, options.beforeId ?? null, limit + 1],
   );

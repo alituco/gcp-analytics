@@ -711,6 +711,8 @@ async function harness(t: TestContext) {
   const runner: typeof import("../jobs/scrapeWorker.service") = require("../jobs/scrapeWorker.service");
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const jobs: typeof import("../jobs/portalOperations.service") = require("../jobs/portalOperations.service");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const validation: typeof import("../financials/snapshotValidation.service") = require("../financials/snapshotValidation.service");
   async function checkpoint(
     paymentId = "102",
     manifestPaymentId = paymentId,
@@ -741,6 +743,7 @@ async function harness(t: TestContext) {
     directory,
     runner,
     jobs,
+    validation,
     checkpoint,
     freshDirectory,
   };
@@ -821,6 +824,55 @@ test(
     );
     assert.equal(h.db.run.completed_payments, 2);
     assert.equal(h.db.run.order_count, 10);
+  },
+);
+
+test(
+  "missing food-item detail shows a safe count and still pauses without importing",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [
+      payment("101", "imported", null, 7),
+      payment("102", "downloaded", folder, 99),
+    ];
+    h.db.payments[1].source_snapshot_id = SOURCE_SNAPSHOT_ID;
+    h.state.importFailure = new h.validation.MissingFoodItemDetailsError(13);
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "needs_review");
+    assert.equal(h.db.payments[1].status, "needs_review");
+    assert.equal(h.db.payments[1].snapshot_path, folder);
+    assert.equal(h.db.sourceValidation.get(SOURCE_SNAPSHOT_ID), "needs_review");
+    assert.equal(h.db.run.completed_payments, 1);
+    assert.equal(h.db.run.order_count, 7);
+    assert.equal(
+      h.db.run.error,
+      "Payment 102: the saved capture reports missing food-item details for 13 paid orders. Import is paused; previously verified data was retained.",
+    );
+    assert.equal(h.db.alerts.length, 1);
+    assert.deepEqual(h.portalCalls, []);
+  },
+);
+
+test(
+  "untyped validation errors never expose vendor payloads or guess a food-detail diagnosis",
+  { concurrency: false },
+  async (t) => {
+    const h = await harness(t);
+    const folder = await h.checkpoint();
+    h.db.payments = [payment("102", "downloaded", folder)];
+    h.state.importFailure = new Error(
+      "Invalid ezCater financial snapshot: missing food-item details; private-vendor-payload",
+    );
+    await h.runner.processRun(RUN_ID);
+    assert.equal(h.db.run.status, "needs_review");
+    assert.equal(h.db.run.completed_payments, 0);
+    assert.equal(
+      h.db.run.error,
+      "Payment 102: saved snapshot is invalid or older than the imported data. Resume to fetch a fresh snapshot; verified data was retained.",
+    );
+    assert.doesNotMatch(h.db.run.error ?? "", /private-vendor-payload/);
   },
 );
 

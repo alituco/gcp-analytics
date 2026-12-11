@@ -42,8 +42,11 @@ except ImportError:  # pragma: no cover - optional outside the repo virtualenv
 
 # ─── EDIT ME ────────────────────────────────────────────────────────────────
 USER_DATA_DIR = str(Path.home() / "chrome-profiles" / "plumpos")  # <― ①
+CAPTURE_MOOYAH_CONTEXT = False
 PROFILE_DIR = "Default"  # <― ②
 SSO_URL = "https://growthsso.altametrics.com/hwsso/#/login"
+MOOYAH_SSO_URL = "https://sso.plumpos.com/hwsso/#/login"
+MOOYAH_HOSTS = ("pmooyahu1.plumpos.com", "pmooyahu2.plumpos.com")
 DEFAULT_LAUNCH_URL = (
     "https://gcpu2.plumpos.com/hwot007/#/hw/en/"
     "eyJpc1NTT011bHRpcGxlT3JnRXhpc3RzIjp0cnVlLCJzaG93UHN3ZEV4cGlyeU1zZyI6ZmFsc2Us"
@@ -61,14 +64,15 @@ COOKIES_OUT = DATA_DIR / "cookies.json"
 HEADERS_OUT = DATA_DIR / "headers.json"
 PROBE_ACTION_ID = "EOCustUser_custAppStoreList"
 VALID_HOSTS = {
+    *MOOYAH_HOSTS,
     "gcpu1.plumpos.com",
     "gcpu2.plumpos.com",
     "dbcu1.plumpos.com",
     "dbcu2.plumpos.com",
 }
-HOST_RE = re.compile(r"https://((?:gcpu|dbcu)[0-9]+\.plumpos\.com)(?:/|$)", re.I)
+HOST_RE = re.compile(r"https://((?:gcpu|dbcu|pmooyahu)[0-9]+\.plumpos\.com)(?:/|$)", re.I)
 HW_CONTEXT_RE = re.compile(
-    r"https://((?:gcpu|dbcu)[0-9]+\.plumpos\.com)/(hwot007|dbc1?)/#/hw/en/([^/?#]+)/",
+    r"https://((?:gcpu|dbcu|pmooyahu)[0-9]+\.plumpos\.com)/(hwot007|dbc1?|mooyah01)/#/hw/en/([^/?#]+)/",
     re.I,
 )
 PLUMPOS_HOME_RE = re.compile(r"^https://(www\.)?plumpos\.com/?", re.I)
@@ -151,7 +155,8 @@ def release_browser_profile_lock(handle: TextIO, lock_path: Path) -> None:
     print(f"[browser-lock] released lock={lock_path} pid={os.getpid()}")
 
 
-def active_profile_processes(user_data_dir: str = USER_DATA_DIR) -> List[Tuple[int, str]]:
+def active_profile_processes(user_data_dir: str | None = None) -> List[Tuple[int, str]]:
+    user_data_dir = user_data_dir or USER_DATA_DIR
     try:
         result = subprocess.run(
             ["ps", "-eo", "pid=,args="],
@@ -290,12 +295,13 @@ def start_driver(
     window_height: int,
     debugger_address: str | None = None,
     driver_log_path: Path | None = None,
+    user_data_dir: str | None = None,
 ) -> webdriver.Chrome:
     opts = Options()
     if debugger_address:
         opts.add_experimental_option("debuggerAddress", debugger_address)
     else:
-        opts.add_argument(f"--user-data-dir={USER_DATA_DIR}")
+        opts.add_argument(f"--user-data-dir={user_data_dir or USER_DATA_DIR}")
         opts.add_argument(f"--profile-directory={PROFILE_DIR}")
         opts.add_argument(f"--window-size={window_width},{window_height}")
         opts.add_argument("--force-device-scale-factor=1")
@@ -303,9 +309,12 @@ def start_driver(
             opts.add_argument("--headless=new")  # Chrome 118+
         else:
             opts.add_argument("--start-maximized")
-    opts.set_capability("goog:loggingPrefs", {"browser": "ALL"})
+    log_prefs = {"browser": "ALL"}
+    if CAPTURE_MOOYAH_CONTEXT:
+        log_prefs["performance"] = "ALL"
+    opts.set_capability("goog:loggingPrefs", log_prefs)
     service_kwargs: Dict[str, Any] = {}
-    if driver_log_path is not None:
+    if driver_log_path is not None and not CAPTURE_MOOYAH_CONTEXT:
         service_kwargs = {
             "log_output": str(driver_log_path),
             "service_args": ["--verbose"],
@@ -414,6 +423,8 @@ def normalize_gcpu_host(host: Optional[str]) -> Optional[str]:
 
 def expected_host_prefix_for_org(org: str) -> Optional[str]:
     normalized = str(org or "").strip().lower()
+    if normalized == "mooyah":
+        return "pmooyahu"
     if normalized == "rusty":
         return "gcpu"
     if normalized == "dunn":
@@ -431,15 +442,17 @@ def host_matches_org(host: Optional[str], org: str) -> bool:
 
 def fallback_host(host: Optional[str]) -> Optional[str]:
     h = normalize_gcpu_host(host)
-    if h in {"gcpu1.plumpos.com", "dbcu1.plumpos.com"}:
+    if h and h.endswith("1.plumpos.com"):
         return h.replace("1.plumpos.com", "2.plumpos.com")
-    if h in {"gcpu2.plumpos.com", "dbcu2.plumpos.com"}:
+    if h and h.endswith("2.plumpos.com"):
         return h.replace("2.plumpos.com", "1.plumpos.com")
     return None
 
 
 def app_root_for_host(host: str) -> str:
     normalized = host.lower()
+    if normalized in MOOYAH_HOSTS:
+        return "mooyah01"
     if normalized == "dbcu2.plumpos.com":
         return "dbc1"
     if normalized.startswith("dbcu"):
@@ -498,6 +511,25 @@ def extract_selected_object_hash_from_url(
     host = normalize_gcpu_host(m.group(1))
     blob = m.group(3)
     return host, blob, decode_hw_context_blob(blob)
+
+
+def mooyah_browser_context(driver: webdriver.Chrome, host: str) -> Dict[str, Any]:
+    # The initial SSO redirect may contain an opaque handoff. The signed-in
+    # portal then sends its selected account context on its own AJAX requests.
+    for item in reversed(driver.get_log("performance")):
+        event = json.loads(item["message"])["message"]
+        if event["method"] != "Network.requestWillBeSent":
+            continue
+        request = event["params"]["request"]
+        if not request["url"].startswith(f"https://{host}/mooyah01/rest/auth/"):
+            continue
+        try:
+            context = json.loads(request.get("postData", "{}")).get("selectedObjectHash", {})
+        except (ValueError, AttributeError):
+            continue
+        if all(context.get(key) for key in ("sauPK", "scuPK", "scPK", "sccPK")):
+            return context
+    return {}
 
 
 def xpath_literal(text: str) -> str:
@@ -790,19 +822,31 @@ def maybe_click_plumpos_login(driver: webdriver.Chrome, timeout: int = 8) -> boo
 def maybe_submit_sso_login(
     driver: webdriver.Chrome,
     timeout: float = 2.0,
+    org: str = "",
 ) -> bool:
     """Fill from environment when needed, then submit the SSO login form."""
-    username = str(os.getenv("PLUM_ALTAMETRICS_USERNAME") or "").strip()
-    password = str(os.getenv("PLUM_ALTAMETRICS_PASSWORD") or "").strip()
+    credential_prefix = "MOOYAH_PLUM" if org == "mooyah" else "PLUM_ALTAMETRICS"
+    username = str(os.getenv(credential_prefix + "_USERNAME") or "").strip()
+    password = str(os.getenv(credential_prefix + "_PASSWORD") or "").strip()
+    if org == "mooyah" and bool(username) != bool(password):
+        raise ValueError("Both Mooyah credential settings must be set")
+    allowed_origins = ["https://sso.plumpos.com"]
+    if org != "mooyah":
+        allowed_origins.append("https://growthsso.altametrics.com")
     end = time.time() + max(timeout, 0.1)
     while time.time() < end:
         switch_to_latest_window(driver)
-        if not is_login_url(driver.current_url or ""):
+        current_url = driver.current_url or ""
+        if not is_login_url(current_url):
+            return False
+        parsed = urlsplit(current_url)
+        if f"{parsed.scheme}://{parsed.netloc}" not in allowed_origins:
             return False
         try:
             clicked = bool(
                 driver.execute_script(
                     """
+                    if (!arguments[2].includes(window.location.origin)) return false;
                     const suppliedUsername = String(arguments[0] || '');
                     const suppliedPassword = String(arguments[1] || '');
                     const username = document.querySelector(
@@ -812,7 +856,7 @@ def maybe_submit_sso_login(
                       '#sso-cust-pwd,input[name="rpass"],input[name="password"],input[type="password"],input[autocomplete="current-password"]'
                     );
                     const setValue = (node, value) => {
-                      if (!node || !value || node.value) return;
+                      if (!node || !value || node.value === value) return;
                       const setter = Object.getOwnPropertyDescriptor(
                         HTMLInputElement.prototype,
                         'value'
@@ -845,6 +889,7 @@ def maybe_submit_sso_login(
                     """,
                     username,
                     password,
+                    allowed_origins,
                 )
             )
             if clicked:
@@ -1061,6 +1106,8 @@ def collect_org_debug_state(driver: webdriver.Chrome) -> Dict[str, Any]:
 
 
 def log_org_debug_state(driver: webdriver.Chrome, reason: str) -> None:
+    if CAPTURE_MOOYAH_CONTEXT:
+        return
     try:
         payload = collect_org_debug_state(driver)
         payload["reason"] = reason
@@ -1070,6 +1117,8 @@ def log_org_debug_state(driver: webdriver.Chrome, reason: str) -> None:
 
 
 def log_browser_console(driver: webdriver.Chrome, reason: str, limit: int = 20) -> None:
+    if CAPTURE_MOOYAH_CONTEXT:
+        return
     try:
         entries = driver.get_log("browser")
     except Exception as exc:
@@ -1226,7 +1275,7 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                     navigation_deadline = time.time() + 5.0
                     while time.time() < navigation_deadline:
                         switch_to_latest_window(driver)
-                        if is_post_org_app_context(driver.current_url or ""):
+                        if is_target_org_app_context(driver.current_url or "", "rusty"):
                             print("[•] org selection confirmed by app navigation")
                             return True
                         time.sleep(0.25)
@@ -1236,7 +1285,7 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
                         navigation_deadline = time.time() + 10.0
                         while time.time() < navigation_deadline:
                             switch_to_latest_window(driver)
-                            if is_post_org_app_context(driver.current_url or ""):
+                            if is_target_org_app_context(driver.current_url or "", "rusty"):
                                 print("[•] org selection confirmed by app navigation")
                                 return True
                             time.sleep(0.25)
@@ -1259,9 +1308,40 @@ def maybe_click_rusty_org_card(driver: webdriver.Chrome, timeout: int = 10) -> b
     return False
 
 
+def maybe_click_mooyah_org_card(driver: webdriver.Chrome) -> bool:
+    """Click the named SSO card once and wait for the MOOYAH tenant."""
+    chooser = urlsplit(driver.current_url or "")
+    if (chooser.scheme, chooser.netloc) != ("https", "sso.plumpos.com"):
+        return False
+    if "custlangpage" not in chooser.fragment.lower():
+        return False
+
+    for card in driver.find_elements(By.CSS_SELECTOR, ".org_wrap"):
+        if not card.is_displayed():
+            continue
+        labels = [line.strip().lower().replace("’", "'") for line in card.text.splitlines()]
+        if "mooyah's organization" not in labels:
+            continue
+
+        card.click()
+        # The chooser navigates on this click. Clicking Continue or selecting
+        # again during the redirect can send the browser back to SSO.
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            switch_to_latest_window(driver)
+            if is_target_org_app_context(driver.current_url or "", "mooyah"):
+                print("[•] MOOYAH organization confirmed by tenant navigation")
+                return True
+            time.sleep(0.25)
+        raise SystemExit("MOOYAH organization card did not open the MOOYAH tenant within 20 seconds.")
+    return False
+
+
 def maybe_click_dunn_franchise_group(
     driver: webdriver.Chrome,
     timeout: int = 10,
+    *,
+    corporate_only: bool = False,
 ) -> bool:
     """Enter Dunn through the first accessible franchise-group card.
 
@@ -1310,9 +1390,10 @@ def maybe_click_dunn_franchise_group(
                   (node.innerText || node.textContent || '')
                     .toLowerCase()
                     .includes('corporate')
-                ) || cards[0];
-                return { kind: 'franchise_group', element: groupCard };
-                """
+                ) || (arguments[0] ? null : cards[0]);
+                return groupCard ? { kind: 'franchise_group', element: groupCard } : null;
+                """,
+                corporate_only,
             )
             if selection and selection.get("element"):
                 card = selection["element"]
@@ -1395,6 +1476,8 @@ def wait_for_org_chooser_page(driver: webdriver.Chrome, timeout: int = 15) -> bo
 
 def save_debug_screenshot(driver: webdriver.Chrome, label: str) -> Optional[Path]:
     """Save the visible browser state without persisting cookies or page HTML."""
+    if CAPTURE_MOOYAH_CONTEXT:
+        return None
     try:
         debug_dir = DATA_DIR / "debug"
         debug_dir.mkdir(parents=True, exist_ok=True)
@@ -1411,6 +1494,8 @@ def save_debug_screenshot(driver: webdriver.Chrome, label: str) -> Optional[Path
 
 def save_debug_page_html(driver: webdriver.Chrome, label: str) -> Optional[Path]:
     """Save the current rendered DOM beside screenshots for failed chooser runs."""
+    if CAPTURE_MOOYAH_CONTEXT:
+        return None
     try:
         debug_dir = DATA_DIR / "debug"
         debug_dir.mkdir(parents=True, exist_ok=True)
@@ -1438,7 +1523,7 @@ def maybe_accept_browser_alert(driver: webdriver.Chrome) -> bool:
         alert = driver.switch_to.alert
         text = (alert.text or "").strip()
         alert.accept()
-        if text:
+        if text and not CAPTURE_MOOYAH_CONTEXT:
             print(f"[•] accepted browser alert popup: {text[:120]}")
         else:
             print("[•] accepted browser alert popup")
@@ -1645,7 +1730,7 @@ def force_gcpu_host(url: str, host: str) -> str:
     if not target:
         return url
     return re.sub(
-        r"(?:gcpu|dbcu)[0-9]+\.plumpos\.com",
+        r"(?:gcpu|dbcu|pmooyahu)[0-9]+\.plumpos\.com",
         target,
         url,
         flags=re.I,
@@ -1694,6 +1779,7 @@ def is_post_org_app_context(url: str) -> bool:
     if any(
         route in lower
         for route in (
+            "/mooyah01/hwposdashboard/",
             "/hwot007/hwposdashboard/",
             "/dbc/hwposdashboard/",
             "/dbc1/hwposdashboard/",
@@ -1707,6 +1793,10 @@ def is_post_org_app_context(url: str) -> bool:
 
 
 def is_target_org_app_context(url: str, org: str) -> bool:
+    if org == "mooyah":
+        parsed = urlsplit(url)
+        return (parsed.scheme == "https" and parsed.netloc in MOOYAH_HOSTS
+                and parsed.path.startswith("/mooyah01/"))
     if not is_post_org_app_context(url):
         return False
     expected_prefix = expected_host_prefix_for_org(org)
@@ -1872,6 +1962,19 @@ def run_validation_probe(
         tokens.append("")
 
     for host in unique_hosts:
+        if host in MOOYAH_HOSTS:
+            from fetch_mooyah_daily_sales import MooyahClient, SESSION_PROBE_ERRORS
+            for token in tokens:
+                client = MooyahClient({"host": host, "app_root": "mooyah01", "csrf": token,
+                                       "selected_object_hash": selected_object_hash}, cookie_dict)
+                try:
+                    client.identity(selected_object_hash)
+                    return host, token, "mooyah01"
+                except SESSION_PROBE_ERRORS:
+                    continue
+                finally:
+                    client.http.close()
+            continue
         for app_root in app_roots_for_host(host):
             probe_path = (
                 f"/{app_root}/rest/auth/ajax/"
@@ -1912,6 +2015,7 @@ def run_validation_probe(
 
 
 def main() -> None:
+    global USER_DATA_DIR, CAPTURE_MOOYAH_CONTEXT
     import argparse
     import textwrap
 
@@ -1936,11 +2040,11 @@ def main() -> None:
     ap.add_argument(
         "--host",
         default=None,
-        help="prefer a supported gcpu/dbcu Plum app host; probe will fallback if needed",
+        help="prefer a supported Plum app host; probe will fallback if needed",
     )
     ap.add_argument(
         "--launch-url",
-        default=SSO_URL,
+        default=None,
         help="starting URL (default: SSO login); launch-app URL is also accepted",
     )
     ap.add_argument(
@@ -1981,7 +2085,7 @@ def main() -> None:
     ap.add_argument(
         "--profile-lock-file",
         type=Path,
-        default=Path(os.getenv("PLUM_BROWSER_LOCK_FILE", PROFILE_LOCK_FILE)),
+        default=None,
         help="cross-process lock used to serialize the shared Chrome profile",
     )
     ap.add_argument(
@@ -2019,9 +2123,24 @@ def main() -> None:
         load_dotenv(SCRIPT_DIR.parents[1] / "gcp-backend" / ".env", override=False)
 
     target_org = (ns.org or "").strip().lower()
+    sso_url = MOOYAH_SSO_URL if target_org == "mooyah" else SSO_URL
+    password_setting = "MOOYAH_PLUM_PASSWORD" if target_org == "mooyah" else "PLUM_ALTAMETRICS_PASSWORD"
+    if target_org == "mooyah":
+        # Separate the browser identity and cached files from the other tenants.
+        USER_DATA_DIR = str(Path.home() / "chrome-profiles" / "mooyah-plum")
+        CAPTURE_MOOYAH_CONTEXT = True
+        os.umask(0o077)
+        if not ns.profile_lock_file:
+            ns.profile_lock_file = Path(USER_DATA_DIR + ".automation.lock")
+        if ns.cookies_file == COOKIES_OUT:
+            ns.cookies_file = DATA_DIR / "mooyah_session" / "cookies.json"
+        if ns.headers_file == HEADERS_OUT:
+            ns.headers_file = DATA_DIR / "mooyah_session" / "headers.json"
+    elif not ns.profile_lock_file:
+        ns.profile_lock_file = Path(os.getenv("PLUM_BROWSER_LOCK_FILE", PROFILE_LOCK_FILE))
     pinned_host = normalize_gcpu_host(ns.host)
     if ns.host and not pinned_host:
-        raise SystemExit("--host must be a supported gcpu/dbcu Plum host")
+        raise SystemExit("--host must be a supported Plum host")
     if pinned_host and not host_matches_org(pinned_host, target_org):
         print(
             "[WARN] ignoring stale host from a different Plum organization; "
@@ -2050,9 +2169,9 @@ def main() -> None:
                 0.0, float(ns.profile_release_wait_seconds)
             ),
         )
-        start_url = (ns.launch_url or SSO_URL).strip() or SSO_URL
+        start_url = (ns.launch_url or sso_url).strip() or sso_url
         active_launch_url = (
-            start_url if "/launch-app" in start_url.lower() else DEFAULT_LAUNCH_URL
+            start_url if target_org == "mooyah" or "/launch-app" in start_url.lower() else DEFAULT_LAUNCH_URL
         )
         if pinned_host:
             start_url = force_gcpu_host(start_url, pinned_host)
@@ -2078,7 +2197,12 @@ def main() -> None:
         refresh_count = 0
         next_login_submit_at = 0.0
         login_submit_attempted = False
-        wrong_org_resets = 0
+        recovered_wrong_org = False
+        # An unattended helper shares the report queue with the other brands.
+        # Bound browser selection itself, including repeated unchanged login pages.
+        selection_deadline = time.monotonic() + _positive_float_env(
+            "PLUM_ORG_SELECTION_TIMEOUT_SEC", 120.0
+        )
 
         for _ in range(180):
             switch_to_latest_window(drv)
@@ -2087,82 +2211,61 @@ def main() -> None:
             if login_failure:
                 raise SystemExit(
                     f"SSO authentication failed: {login_failure}. "
-                    "Unlock the account or update PLUM_ALTAMETRICS_PASSWORD before retrying."
+                    f"Unlock the account or update {password_setting} before retrying."
                 )
-            if is_wrong_org_app_context(pre_cur, target_org):
-                wrong_org_resets += 1
-                wrong_host = extract_host_from_url(pre_cur) or "unknown"
-                print(
-                    "[WARN] current Plum context does not match requested org; "
-                    f"org={target_org} host={wrong_host} reset={wrong_org_resets}"
-                )
-                try:
-                    drv.delete_all_cookies()
-                    drv.get(DEFAULT_LAUNCH_URL if target_org == "rusty" else SSO_URL)
-                    time.sleep(1.0)
-                except Exception as exc:
-                    print(f"[WARN] failed to reset wrong-org browser context: {exc}")
-                latest_context = {}
-                latest_blob = None
-                latest_host_from_context = None
-                org_selection_done = False
-                next_org_click_at = 0.0
-                last_progress_at = time.time()
-                if wrong_org_resets >= 3:
-                    raise SystemExit(
-                        f"Could not leave wrong Plum organization context for {target_org}."
-                    )
-                continue
-            if is_on_org_chooser_page(drv):
-                if org_selection_done:
-                    print("[•] org chooser appeared; resuming org selection")
-                    next_org_click_at = 0.0
-                org_selection_done = False
-            elif is_target_org_app_context(pre_cur, target_org):
-                org_selection_done = True
+            if not is_wrong_org_app_context(pre_cur, target_org):
+                if is_on_org_chooser_page(drv):
+                    if org_selection_done:
+                        print("[•] org chooser appeared; resuming org selection")
+                        next_org_click_at = 0.0
+                    org_selection_done = False
+                elif is_target_org_app_context(pre_cur, target_org):
+                    org_selection_done = True
 
-            _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(
-                drv,
-                active_launch_url,
-                plumpos_hits,
-                pinned_host,
-                force_launch_redirect=not org_selection_done,
-            )
-            maybe_dismiss_interstitial_popup(drv, timeout=0.5)
-            maybe_accept_resolution_warning(drv, timeout=0.6)
+                _, active_launch_url, plumpos_hits = redirect_if_plumpos_home(
+                    drv,
+                    active_launch_url,
+                    plumpos_hits,
+                    pinned_host,
+                    force_launch_redirect=not org_selection_done,
+                )
+                maybe_dismiss_interstitial_popup(drv, timeout=0.5)
+                maybe_accept_resolution_warning(drv, timeout=0.6)
 
             switch_to_latest_window(drv)
             mid_cur = (drv.current_url or "").strip()
-            if is_wrong_org_app_context(mid_cur, target_org):
-                wrong_org_resets += 1
-                wrong_host = extract_host_from_url(mid_cur) or "unknown"
-                print(
-                    "[WARN] browser entered the wrong Plum organization; "
-                    f"org={target_org} host={wrong_host} reset={wrong_org_resets}"
+            if not ns.use_current_page and time.monotonic() >= selection_deadline:
+                raise SystemExit(
+                    f"Timed out waiting for the {target_org} Plum session "
+                    f"at {_summarize_browser_url(mid_cur)}."
                 )
-                try:
-                    drv.delete_all_cookies()
-                    drv.get(DEFAULT_LAUNCH_URL if target_org == "rusty" else SSO_URL)
-                    time.sleep(1.0)
-                except Exception as exc:
-                    print(f"[WARN] failed to reset wrong-org browser context: {exc}")
+            if is_wrong_org_app_context(mid_cur, target_org):
+                wrong_host = extract_host_from_url(mid_cur) or "unknown"
+                if recovered_wrong_org:
+                    raise SystemExit(
+                        f"Plum returned {wrong_host} again after signing in for {target_org}."
+                    )
+                print(f"[WARN] reached {wrong_host} while selecting {target_org}; restarting SSO")
+                recovered_wrong_org = True
+                drv.delete_all_cookies()
+                # Start with SSO, without replaying the rejected tenant's app context.
+                drv.get(sso_url)
+                login_submit_attempted = False
+                next_login_submit_at = 0.0
+                org_click_attempts = 0
                 latest_context = {}
                 latest_blob = None
                 latest_host_from_context = None
                 org_selection_done = False
                 next_org_click_at = 0.0
                 last_progress_at = time.time()
-                if wrong_org_resets >= 3:
-                    raise SystemExit(
-                        f"Could not leave wrong Plum organization context for {target_org}."
-                    )
                 continue
             if (
                 is_login_url(mid_cur)
                 and not login_submit_attempted
                 and time.time() >= next_login_submit_at
             ):
-                login_submit_attempted = maybe_submit_sso_login(drv, timeout=0.6)
+                login_submit_attempted = maybe_submit_sso_login(drv, timeout=0.6, org=target_org)
                 next_login_submit_at = time.time() + 3.0
                 switch_to_latest_window(drv)
                 mid_cur = (drv.current_url or "").strip()
@@ -2170,8 +2273,10 @@ def main() -> None:
                 if login_failure:
                     raise SystemExit(
                         f"SSO authentication failed: {login_failure}. "
-                        "Unlock the account or update PLUM_ALTAMETRICS_PASSWORD before retrying."
+                        f"Unlock the account or update {password_setting} before retrying."
                     )
+                if is_wrong_org_app_context(mid_cur, target_org):
+                    continue
             if is_on_org_chooser_page(drv):
                 if org_selection_done:
                     print("[•] org chooser appeared; resuming org selection")
@@ -2180,13 +2285,12 @@ def main() -> None:
             elif is_target_org_app_context(mid_cur, target_org):
                 org_selection_done = True
 
-            if not org_selection_done and time.time() >= next_org_click_at:
+            if not org_selection_done and not is_login_url(mid_cur) and time.time() >= next_org_click_at:
                 # On first attempt, wait for org chooser page to render after login
                 if org_click_attempts == 0:
-                    if not is_login_url(mid_cur):
-                        print("[•] waiting for org chooser page to appear...")
-                        wait_for_org_chooser_page(drv, timeout=10)
-                        time.sleep(1.0)  # extra settle time for JS rendering
+                    print("[•] waiting for org chooser page to appear...")
+                    wait_for_org_chooser_page(drv, timeout=10)
+                    time.sleep(1.0)  # extra settle time for JS rendering
 
                 org_selection_submitted = False
                 if target_org == "rusty":
@@ -2202,6 +2306,8 @@ def main() -> None:
                         drv,
                         timeout=click_timeout,
                     )
+                elif target_org == "mooyah":
+                    org_selection_submitted = maybe_click_mooyah_org_card(drv)
                 else:
                     org_selection_submitted = maybe_pick_org(drv, ns.org, timeout=2)
                 org_click_attempts += 1
@@ -2230,6 +2336,10 @@ def main() -> None:
             cur = (drv.current_url or "").strip()
             host_from_cur, blob, selected_obj = extract_selected_object_hash_from_url(cur)
             context_matches_org = is_target_org_app_context(cur, target_org)
+            if target_org == "mooyah" and context_matches_org:
+                host_from_cur = urlsplit(cur).netloc
+                if not all(selected_obj.get(k) for k in ("sauPK", "scuPK", "scPK", "sccPK")):
+                    selected_obj = mooyah_browser_context(drv, host_from_cur) or latest_context
             if host_from_cur and context_matches_org:
                 latest_host_from_context = host_from_cur
             if blob and context_matches_org:
@@ -2250,7 +2360,7 @@ def main() -> None:
                 print(
                     "[WARN] browser appears stuck "
                     f"(no progress for {int(stalled_for)}s); refreshing page "
-                    f"(count={refresh_count}, url={cur or '<empty>'})"
+                    f"(count={refresh_count}, url={_summarize_browser_url(cur)})"
                 )
                 if refresh_count == 1 and is_on_org_chooser_page(drv):
                     log_org_debug_state(drv, "chooser-stalled-before-first-refresh")
@@ -2284,9 +2394,9 @@ def main() -> None:
             if login_failure:
                 raise SystemExit(
                     f"SSO authentication failed: {login_failure}. "
-                    "Unlock the account or update PLUM_ALTAMETRICS_PASSWORD before retrying."
+                    f"Unlock the account or update {password_setting} before retrying."
                 )
-            print(f"[!] still on login page after flow: {final_url}")
+            print(f"[!] still on login page after flow: {_summarize_browser_url(final_url)}")
             raise SystemExit(
                 "Session is not authenticated. Sign in with this Chrome profile, then rerun helper."
             )
@@ -2332,7 +2442,9 @@ def main() -> None:
             for host in (primary_host, secondary_host)
             if host and host_matches_org(host, target_org)
         ]
-        if not hosts_to_try:
+        if target_org == "mooyah":
+            hosts_to_try = [live_host] if live_host in MOOYAH_HOSTS else []
+        elif not hosts_to_try:
             hosts_to_try = (
                 ["dbcu1.plumpos.com", "dbcu2.plumpos.com"]
                 if target_org == "dunn"
@@ -2360,8 +2472,8 @@ def main() -> None:
         token = validated_token
         app_root = validated_app_root or app_root_for_host(host)
 
-        ns.cookies_file.parent.mkdir(parents=True, exist_ok=True)
-        ns.headers_file.parent.mkdir(parents=True, exist_ok=True)
+        ns.cookies_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        ns.headers_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         ns.cookies_file.write_text(json.dumps(jar, indent=2))
         ns.headers_file.write_text(
             json.dumps(
@@ -2374,10 +2486,13 @@ def main() -> None:
                 indent=2,
             )
         )
+        if target_org == "mooyah":
+            ns.cookies_file.chmod(0o600)
+            ns.headers_file.chmod(0o600)
         print(f"✔ cookies saved to {ns.cookies_file}")
-        print(f"✔ csrf  = {token or '<empty>'}")
+        print(f"✔ csrf present = {bool(token)}")
         print(f"✔ host  = {host}")
-        print(f"✔ final_url = {final_url or '<empty>'}")
+        print(f"✔ final_url = {_summarize_browser_url(final_url)}")
         session_completed = True
     finally:
         if drv is not None:

@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  dailyWidgets,
+  directory,
+  mooyahDayparts,
+  mooyahRevenueCenters,
+} from "./sharedSales";
+import { fetchWeeklyVisuals } from "../weeklySales/api/weeklySalesApi";
+import type { SalesReport } from "./report";
+
+const date = "2026-12-03";
+const report: SalesReport = {
+  date,
+  start: date,
+  end: date,
+  stores: [
+    { id: 41, storeKey: "101", name: "North" },
+    { id: 67, storeKey: "102", name: "South" },
+  ],
+  expected: [
+    { storeId: 41, date },
+    { storeId: 67, date },
+  ],
+  days: [
+    {
+      storeId: 41,
+      date,
+      netCents: 1295,
+      grossCents: 1395,
+      taxCents: 100,
+      checks: 2,
+    },
+  ],
+  hourly: [],
+  history: [],
+  comparison: null,
+};
+
+test("shared Daily Sales uses Plum cents and the selected stores", () => {
+  const all = dailyWidgets(report, undefined, "1D", "1W", "1W");
+  assert.equal(all.kpis[0].value, 12.95);
+  assert.equal(all.kpis[1].value, 2);
+  assert.equal(all.kpis[0].changePercent, null);
+  assert.equal(all.top[0].storeId, "101");
+  assert.equal(directory(report).length, 2);
+  const empty = dailyWidgets(report, [102], "1D", "1D", "1D");
+  assert.equal(empty.trend.length, 0);
+  assert.equal(empty.top.length, 0);
+});
+
+test("partial history compares the same stores while preserving the current sales total", () => {
+  const priorDate = "2025-12-04";
+  const north = report.days[0];
+  const prior = { ...north, date: priorDate, netCents: 1000 };
+  const south = { ...north, storeId: 67, netCents: 10000 };
+  const expanded = {
+    ...report,
+    days: [north, south],
+    comparison: {
+      start: priorDate,
+      end: priorDate,
+      expected: [prior],
+      days: [prior],
+    },
+  };
+  const sales = dailyWidgets(expanded, undefined, "1D", "1D", "1D").kpis[0];
+  assert.equal(sales.value, 112.95);
+  assert.equal(sales.previousValue, 10);
+  assert.equal(sales.changePercent?.toFixed(1), "29.5");
+  assert.equal(sales.comparisonLabel, "vs LY · 1 matched store");
+});
+
+test("dayparts use native hourly totals and label sales coverage gaps", () => {
+  const facts = {
+    ...report,
+    days: [...report.days, { ...report.days[0], storeId: 67 }],
+    daypartProfile: [{ daypart: "Lunch", window: "10:00am - 2:00pm" }],
+    dayparts: [{ storeId: 41, date, part: 0, netCents: 1200, checks: 2 }],
+  };
+  const result = mooyahDayparts(facts, undefined, "1D");
+  assert.equal(result.data[0].sales, 12);
+  assert.equal(result.data[0].traffic, 2);
+  assert.equal(result.data[0].salesChangePercent, null);
+  assert.equal(result.coverage.excludedStores[0].storeId, "102");
+});
+
+test("revenue center cards use scoped Plum names under the shared drilldown groups", () => {
+  const facts = {
+    ...report,
+    revenue_centers: [
+      {
+        storeId: 41,
+        date,
+        centers: [
+          { name: "Dine In", netCents: 1000, checks: 2 },
+          { name: "Call In", netCents: 500, checks: 1 },
+          { name: "FUNDRAISER", netCents: 1000, checks: 2 },
+          { name: "Fundraiser  ToGo", netCents: 2000, checks: 3 },
+          { name: "Kiosk Any", netCents: 100, checks: 1 },
+        ],
+      },
+      {
+        storeId: 67,
+        date,
+        centers: [{ name: "Drive Thru", netCents: 4000, checks: 4 }],
+      },
+    ],
+  };
+  const model = mooyahRevenueCenters(facts, [101], "1D");
+  assert.deepEqual(
+    model.channels.map((row) => row.channel),
+    ["Dine In", "Call In"],
+  );
+  assert.deepEqual(
+    model.segments.map((row) => row.revCenterId),
+    ["Dine In", "Call In"],
+  );
+  assert.deepEqual(
+    model.hierarchy.rootNodes.map((group) => [
+      group.label,
+      group.childIds?.filter((id) =>
+        model.channels.some((row) => row.revCenterId === id),
+      ),
+    ]),
+    [
+      ["On-Premise", ["Dine In"]],
+      ["Off-Premise", ["Call In"]],
+      ["Catering", []],
+    ],
+  );
+  assert.equal(model.segments[0].avgCheck, 5);
+  assert.equal(model.segments[0].traffic, 2);
+  assert.equal(
+    model.channels.reduce((total, row) => total + row.value, 0),
+    100,
+  );
+});
+
+test("MOOYAH Weekly Sales gets trend and scoped Channel Mix from one weekly request", async (t) => {
+  const scope = new AbortController();
+  const earlier = "2026-11-03";
+  const missing = "2026-11-19";
+  const closed = "2026-11-20";
+  const facts = {
+    ...report,
+    days: [
+      report.days[0],
+      { ...report.days[0], date: missing },
+      {
+        storeId: 41,
+        date: closed,
+        netCents: 0,
+        grossCents: 0,
+        taxCents: 0,
+        checks: 0,
+      },
+      { ...report.days[0], storeId: 67 },
+    ],
+    revenue_centers: [
+      {
+        storeId: 41,
+        date,
+        centers: [
+          { name: "Dine In", netCents: 1000, checks: 2 },
+          { name: "Kiosk Any", netCents: 9000, checks: 5 },
+        ],
+      },
+      {
+        storeId: 41,
+        date: earlier,
+        centers: [{ name: "To Go", netCents: 2500, checks: 5 }],
+      },
+      {
+        storeId: 67,
+        date,
+        centers: [{ name: "Catering", netCents: 9000, checks: 3 }],
+      },
+    ],
+  };
+  const request = t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: string, init: RequestInit) => {
+      assert.match(
+        url,
+        /\/api\/mooyah\/sales\/weekly\?lookback=28&date=2026-12-03&includeRevenueCenters=1$/,
+      );
+      assert.equal(init.signal, scope.signal);
+      return Response.json(facts);
+    },
+  );
+  const { summary, channelMix } = await fetchWeeklyVisuals(
+    "mooyah",
+    4,
+    date,
+    [101],
+    scope.signal,
+  );
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(summary.asOf, date);
+  assert.ok(summary.weeklyData.length > 0);
+  assert.equal(channelMix.start, "2026-11-06");
+  assert.equal(channelMix.missingStoreDays, 1);
+  assert.deepEqual(channelMix.channels, [
+    {
+      channel: "Dine In",
+      revCenterId: "Dine In",
+      netSales: 10,
+      checkCount: 2,
+      pct: 100,
+    },
+  ]);
+});

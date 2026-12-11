@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assembleItemSalesRows, itemSalesRowsToCsv } from "./itemSales.service";
+import {
+  AthenaClient,
+  StartQueryExecutionCommand,
+  GetQueryExecutionCommand,
+  GetQueryResultsCommand,
+} from "@aws-sdk/client-athena";
+import { pool } from "../../../config/db";
+import {
+  assembleItemSalesRows,
+  buildDunnItemSalesCsv,
+  itemSalesRowsToCsv,
+} from "./itemSales.service";
 import { buildItemSalesCatalogSql, buildItemSalesExportSql } from "./queries";
 import { centralToday, validateExport, validateItems } from "./validation";
 import type { ItemSalesExportInput, ItemSelection } from "./types";
@@ -82,7 +93,7 @@ test("physical line dedup retains distinct JNs and excludes JN0 shadows, without
     sql.slice(0, sql.indexOf(" void_entries AS")),
     /WHERE[^;]*\b(?:qty|amount|quantity)\s*>\s*0/,
   );
-  assert.doesNotMatch(sql, /parent_jn IS NULL/);
+  assert.doesNotMatch(sql, /WHERE\s+(?:\w+\.)?parent_jn IS NULL/i);
   assert.match(sql, /ticketDiscount/);
   assert.match(sql, /itemDiscount/);
   assert.match(sql, /JSON_EXTRACT\(d\.check_json,'\$\.voids'\)/);
@@ -122,6 +133,25 @@ test("exact source aliases preserve whitespace and apostrophes; IDs alone never 
     ]).length,
     2,
   );
+});
+
+test("only the exact Croissant bread selection requests receipt defaults", () => {
+  function sql(itemId: string, buttonNames: string[]) {
+    return buildItemSalesExportSql({
+      ...source,
+      items: [{ itemId, itemName: "Croissant", buttonNames }],
+    });
+  }
+  assert.match(sql("4128", ["Croissant"]), /\$\.tacitItems/);
+  for (const [id, names] of [
+    ["2778", []],
+    ["2778", ["Croissant"]],
+    ["4128", []],
+    ["4128", ["NoCroissant"]],
+    ["3940", ["CroissantButter"]],
+  ] as const) {
+    assert.doesNotMatch(sql(id, [...names]), /\$\.tacitItems/);
+  }
 });
 
 test("catalog includes exact ID and name variants, bounded results and escaped search text", () => {
@@ -299,6 +329,93 @@ test("bad or unexpected source results fail the entire export", () => {
   );
 });
 
+test("receipt review keeps confirmed quantity and net sales independently in the CSV", () => {
+  for (const [quantity, cents, quantityChecks, netChecks, status] of [
+    [8, 5117, 1, 1, "unresolved_adjustment"],
+    [9, 5117, 0, 1, "unresolved_adjustment"],
+    [8, 5634, 1, 0, "unresolved_adjustment"],
+    [0, 0, 1, 1, "unresolved_adjustment"],
+    [9, 5634, 0, 0, "available"],
+  ] as const) {
+    const scopedTotal = {
+      ...total,
+      quantity: String(quantity),
+      net_sales_cents: String(cents),
+      quantity_review_checks: String(quantityChecks),
+      net_review_checks: String(netChecks),
+    };
+    const row = assembleItemSalesRows(
+      input,
+      [coverage, scopedTotal],
+      daily,
+      input.endDate,
+    )[0]!;
+    assert.equal(row.dataStatus, status);
+    assert.deepEqual(
+      [
+        row.quantity,
+        row.netSalesCents,
+        row.quantityReviewChecks,
+        row.netReviewChecks,
+      ],
+      [quantity, cents, quantityChecks, netChecks],
+    );
+    const [header, line] = itemSalesRowsToCsv([row]).trimEnd().split("\r\n");
+    assert.equal(
+      header,
+      "business_date,store_number,store_name,item_id,item_name,quantity_sold,net_item_sales,data_status,quantity_review_checks,net_review_checks",
+    );
+    assert.deepEqual(line!.split(",").slice(-5), [
+      String(quantity),
+      (cents / 100).toFixed(2),
+      status,
+      String(quantityChecks),
+      String(netChecks),
+    ]);
+  }
+});
+
+test("missing item coverage still blanks both totals and review counts", () => {
+  const [row] = assembleItemSalesRows(
+    input,
+    [
+      { ...coverage, item_check_count: "11" },
+      { ...total, quantity_review_checks: "0", net_review_checks: "1" },
+    ],
+    daily,
+    input.endDate,
+  );
+  assert.equal(row!.dataStatus, "incomplete_item_data");
+  assert.deepEqual(
+    [
+      row!.quantity,
+      row!.netSalesCents,
+      row!.quantityReviewChecks,
+      row!.netReviewChecks,
+    ],
+    [null, null, null, null],
+  );
+});
+
+test("incomplete or invalid receipt review counts cannot masquerade as complete", () => {
+  for (const counts of [
+    { quantity_review_checks: "0" },
+    { quantity_review_checks: "1.5", net_review_checks: "0" },
+    { quantity_review_checks: "0", net_review_checks: "-1" },
+  ] as Record<string, string>[]) {
+    assert.throws(
+      () =>
+        assembleItemSalesRows(
+          input,
+          [coverage, { ...total, ...counts }],
+          daily,
+          input.endDate,
+        ),
+      /receipt review count/,
+    );
+  }
+});
+
 test("CSV handles commas, quotes, formula text, negative numeric values and missing numbers", () => {
   const row = assembleItemSalesRows(
     input,
@@ -312,13 +429,15 @@ test("CSV handles commas, quotes, formula text, negative numeric values and miss
       ...row,
       quantity: null,
       netSalesCents: null,
+      quantityReviewChecks: null,
+      netReviewChecks: null,
       dataStatus: "missing_store_data",
     },
   ]);
   assert.match(csv, /"A, ""B"""/);
   assert.match(csv, /"'=HYPERLINK\(""x""\)"/);
-  assert.match(csv, /,-0\.5,-2\.00,available\r\n/);
-  assert.match(csv, /,,,missing_store_data\r\n/);
+  assert.match(csv, /,-0\.5,-2\.00,available,0,0\r\n/);
+  assert.match(csv, /,,,missing_store_data,,\r\n/);
 });
 
 test("date, size and store bounds stop malformed and unbounded requests", () => {
@@ -370,21 +489,27 @@ test("selected item voids subtract units and amount once; unrelated void IDs nev
     sql,
     /selected_check_totals AS \([\s\S]*SUM\(l\.quantity\) AS quantity/,
   );
-  assert.match(sql, /l\.quantity-COALESCE\(v\.void_quantity,0\)/);
-  assert.match(sql, /l\.net_sales_cents-COALESCE\(v\.void_cents,0\)/);
-  assert.match(sql, /LEFT JOIN void_by_item v[\s\S]*AND v\.item_id=l\.item_id/);
+  assert.match(sql, /quantity-COALESCE\(void_quantity,0\)/);
+  assert.match(
+    sql,
+    /net_sales_cents-COALESCE\(reconciled_net_void,void_cents,0\)/,
+  );
+  assert.match(sql, /LEFT JOIN void_by_item v[\s\S]*AND v\.item_id=n\.item_id/);
   assert.match(sql, /JSON_FORMAT\(JSON_EXTRACT\(d\.check_json,'\$\.voids'\)\)/);
 });
 
-test("discounted, invalid, oversized, ambiguous and already-signed voids remain unresolved", () => {
+test("unreconciled discounts, invalid amounts and ambiguous voids remain unresolved", () => {
   const sql = buildItemSalesExportSql(source);
-  assert.match(sql, /v\.invalid_void>0/);
-  assert.match(sql, /n\.name_count<>1/);
-  assert.match(sql, /l\.quantity<v\.void_quantity/);
-  assert.match(sql, /l\.quantity<0/);
-  assert.match(sql, /l\.gross_sales_cents<v\.void_cents/);
-  assert.match(sql, /l\.net_sales_cents<>l\.gross_sales_cents/);
-  assert.match(sql, /COALESCE\(vs\.unknown_item_void,0\)>0/);
+  assert.match(sql, /invalid_void>0/);
+  assert.match(sql, /name_count<>1/);
+  assert.match(sql, /quantity<void_quantity/);
+  assert.match(sql, /quantity<0/);
+  assert.match(sql, /gross_sales_cents<void_cents/);
+  assert.match(
+    sql,
+    /net_sales_cents<>gross_sales_cents[^\n]*reconciled_net_void IS NULL/,
+  );
+  assert.match(sql, /unknown_item_void>0/);
   assert.match(
     sql,
     /void_quantity IS NULL OR NOT IS_FINITE\(void_quantity\) OR void_quantity<0 OR void_cents IS NULL OR void_cents<0/,
@@ -406,4 +531,46 @@ test("explicitly empty zero-value check documents count toward coverage without 
     sql,
     /CAST\(c\.checks_accounted_for AS varchar\) AS item_check_count/,
   );
+});
+
+test("Dunn exports use a 210-second query deadline and log scope and stages under the same request ID", async (t) => {
+  const timeouts = t.mock.method(AbortSignal, "timeout");
+  t.mock.method(pool, "query", async () => ({ rows: [] }));
+  t.mock.method(AthenaClient.prototype, "send", async (command: unknown) => {
+    if (command instanceof StartQueryExecutionCommand)
+      return { QueryExecutionId: "export-id" };
+    if (command instanceof GetQueryExecutionCommand)
+      return { QueryExecution: { Status: { State: "SUCCEEDED" } } };
+    assert.ok(command instanceof GetQueryResultsCommand);
+    return {};
+  });
+  const logs = t.mock.method(console, "info", () => {});
+  const result = await buildDunnItemSalesCsv(input, {
+    requestId: "scope-test",
+    savedGroup: { id: 5, version: 2 },
+    signal: new AbortController().signal,
+  });
+  assert.equal(result.rowCount, 1);
+  assert.ok(timeouts.mock.calls.some((call) => call.arguments[0] === 210_000));
+  const events = logs.mock.calls.map((call) => JSON.parse(call.arguments[1]));
+  assert.deepEqual(
+    events.map((event) => event.stage),
+    [
+      "start",
+      "coverage_complete",
+      "athena_submitted",
+      "athena_succeeded",
+      "result_pages_complete",
+      "csv_complete",
+    ],
+  );
+  assert.ok(
+    events.every(
+      (event) => event.requestId === "scope-test" && event.stageMs >= 0,
+    ),
+  );
+  assert.deepEqual(events[0].itemIds, ["123"]);
+  assert.deepEqual(events[0].storeIds, [42]);
+  assert.deepEqual(events[0].group, { id: 5, version: 2 });
+  assert.equal(events[2].queryExecutionId, "export-id");
 });

@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import type {
   DbacFilters,
   DbacOrdersResponse,
@@ -47,7 +48,7 @@ export function getWorkbookExclusions(
 }
 
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(path, { credentials: "include", signal });
+  const response = await accessFetch(path, { credentials: "include", signal });
   const body = await response.json().catch(() => null);
   if (!response.ok)
     throw new Error(
@@ -111,7 +112,7 @@ export async function saveMissingPrice(
   amount: string,
   source: string,
 ) {
-  const response = await fetch("/api/dbac/channels/missing-prices", {
+  const response = await accessFetch("/api/dbac/channels/missing-prices", {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },

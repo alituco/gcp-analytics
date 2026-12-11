@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { ApiError, apiGet, withBase } from "@/src/lib/api/client";
 
 import type {
@@ -45,7 +46,7 @@ export async function putReciprofityRecipeTags(
   tags: ReciprofityRecipeTag[],
 ): Promise<ReciprofityRecipeTagsResponse> {
   const path = `${RECIPES_PATH}/${encodeURIComponent(String(recipeId))}/tags`;
-  const response = await fetch(withBase(path), {
+  const response = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },

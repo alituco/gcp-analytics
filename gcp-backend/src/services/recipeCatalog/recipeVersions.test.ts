@@ -335,11 +335,11 @@ test(
       );
       // The roster migration reads Plum's existing sales audit and store directory.
       await db.query(`
-        CREATE TABLE public.stores (brand_key text,store_key text,display_name text);
+        CREATE TABLE public.stores (brand_key text,store_key text,display_name text,comp boolean DEFAULT false);
         CREATE TABLE public.plum_ingestion_runs (
           id bigint PRIMARY KEY,brand_key text,finished_at timestamptz,rows_attempted integer,
           upserted_rows jsonb,failed_rows jsonb);
-        INSERT INTO public.stores VALUES ('mooyah','0101','Fixture West'),('mooyah','102','Fixture East');
+        INSERT INTO public.stores(brand_key,store_key,display_name) VALUES ('mooyah','0101','Fixture West'),('mooyah','102','Fixture East');
         INSERT INTO public.plum_ingestion_runs VALUES
           (1,'mooyah',now(),2,'[{"storeKey":"101","businessDate":"2026-01-01","source":"plum_pos"}]',
             '[{"storeKey":"102","reason":"2026-01-01:missing_row"}]'),
@@ -366,6 +366,8 @@ test(
         "0090_itrade_format_reviews.sql",
         "0091_plum_recipe_store_roster.sql",
         "0092_itrade_ignored_invoice_warnings.sql",
+        "0095_mooyah_plum_franchisees.sql",
+        "0098_mooyah_dsr_store_inclusion.sql",
       ]) {
         await db.query(
           readFileSync(
@@ -398,6 +400,9 @@ test(
         ).rows[0].run_id,
         3,
       );
+      await db.query(`UPDATE public.stores SET store_key='101' WHERE store_key='0101';
+        INSERT INTO public.mooyah_plum_franchisees(store_key,groups,observed_at) VALUES
+          ('101','[{"id":"1","name":"Test"}]',now()),('102','[{"id":"1","name":"Test"}]',now());`);
       const imp = randomUUID(),
         ingredient = randomUUID(),
         prep = randomUUID(),

@@ -10,6 +10,7 @@ import {
   triggerManualDryIngestion,
 } from "../api/plumIngestionSettingsApi";
 import type {
+  DunnItemMappingRun,
   DunnLaborIngestionSummary,
   PlumInvoiceIngestionRun,
   PlumIngestionBrandKey,
@@ -48,10 +49,12 @@ function isActiveStatus(status: string): boolean {
 function hasAnyActiveRuns(
   runs: PlumIngestionRun[],
   invoiceRuns: PlumInvoiceIngestionRun[],
+  itemMappingRuns: DunnItemMappingRun[],
 ): boolean {
   return (
     runs.some((r) => isActiveStatus(r.status)) ||
-    invoiceRuns.some((r) => isActiveStatus(r.status))
+    invoiceRuns.some((r) => isActiveStatus(r.status)) ||
+    itemMappingRuns.some((r) => r.status === "running")
   );
 }
 
@@ -63,6 +66,9 @@ export function usePlumIngestionSettings(
     defaultSettings(brandKey),
   );
   const [runs, setRuns] = useState<PlumIngestionRun[]>([]);
+  const [itemMappingRuns, setItemMappingRuns] = useState<DunnItemMappingRun[]>(
+    [],
+  );
   const [invoiceRuns, setInvoiceRuns] = useState<PlumInvoiceIngestionRun[]>([]);
   const [salesAnomalies, setSalesAnomalies] = useState<
     PlumIngestionSalesAnomaly[]
@@ -119,6 +125,8 @@ export function usePlumIngestionSettings(
         const newSourceSteps = Array.isArray(payload.sourceSteps)
           ? payload.sourceSteps
           : [];
+        const newItemMappingRuns = payload.itemMappingRuns ?? [];
+        setItemMappingRuns(newItemMappingRuns);
         setRuns(newRuns);
         setInvoiceRuns(newInvoiceRuns);
         setSalesAnomalies(newSalesAnomalies);
@@ -155,12 +163,14 @@ export function usePlumIngestionSettings(
         const newSourceSteps = Array.isArray(payload.sourceSteps)
           ? payload.sourceSteps
           : [];
+        const newItemMappingRuns = payload.itemMappingRuns ?? [];
+        setItemMappingRuns(newItemMappingRuns);
         setRuns(newRuns);
         setInvoiceRuns(newInvoiceRuns);
         setSalesAnomalies(newSalesAnomalies);
         setLaborSummaries(newLaborSummaries);
         setSourceSteps(newSourceSteps);
-        if (!hasAnyActiveRuns(newRuns, newInvoiceRuns)) {
+        if (!hasAnyActiveRuns(newRuns, newInvoiceRuns, newItemMappingRuns)) {
           if (brandKey === "rusty_taco") {
             try {
               const routingPayload = await getRustyPosSourceRouting();
@@ -199,10 +209,10 @@ export function usePlumIngestionSettings(
 
   // After initial load or any refresh, start polling if there's an active run
   useEffect(() => {
-    if (hasAnyActiveRuns(runs, invoiceRuns)) {
+    if (hasAnyActiveRuns(runs, invoiceRuns, itemMappingRuns)) {
       startPolling();
     }
-  }, [runs, invoiceRuns, startPolling]);
+  }, [runs, invoiceRuns, itemMappingRuns, startPolling]);
 
   const saveSettings = useCallback(
     async (
@@ -313,6 +323,7 @@ export function usePlumIngestionSettings(
     setSettings(defaultSettings(brandKey));
     setRuns([]);
     setInvoiceRuns([]);
+    setItemMappingRuns([]);
     setSalesAnomalies([]);
     setLaborSummaries([]);
     setSourceSteps([]);
@@ -333,6 +344,7 @@ export function usePlumIngestionSettings(
   return {
     settings,
     runs,
+    itemMappingRuns,
     invoiceRuns,
     salesAnomalies,
     laborSummaries,

@@ -25,6 +25,10 @@ import {
 } from "../controllers/recipeEditor.controller";
 
 export const recipeCatalogRoutes = Router();
+recipeCatalogRoutes.param("brandKey", (_req, _res, next, brandKey) => {
+  if (brandKey !== "mooyah") return next("router");
+  next();
+});
 const privateResponse: RequestHandler = (_req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   next();

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
+import os
 import sys
 import tempfile
 import threading
@@ -91,7 +94,191 @@ class HostRequestQueueTests(unittest.TestCase):
         queue.release(label="next")
 
 
+class MooyahHostTests(unittest.TestCase):
+    def test_http_requires_mapped_store_selection_before_entering_queue(self) -> None:
+        for selection in (None, [], ["other-356"], [-356], [999999]):
+            with self.subTest(selection=selection):
+                body = {"busi_date": "2026-03-06"}
+                if selection is not None:
+                    body["store_ids"] = selection
+                request = json.dumps(body).encode()
+                handler = mock.Mock()
+                handler.path = "/mooyah_plum_daily_sales_report"
+                handler.headers = {"Content-Length": str(len(request))}
+                handler.rfile = io.BytesIO(request)
+                with mock.patch.object(host_service._request_queue, "acquire") as acquire:
+                    host_service.Handler.do_POST(handler)
+                self.assertEqual(handler._write_json.call_args.args[0], 400)
+                acquire.assert_not_called()
+
+    def test_mooyah_all_stores_passes_live_discovery_flag_without_static_mapping(self) -> None:
+        def finish(cmd, **kwargs):
+            self.assertIn("--all-stores", cmd)
+            self.assertNotIn("--mapping", cmd)
+            self.assertNotIn("--stores", cmd)
+            Path(cmd[cmd.index("--output") + 1]).write_text('{"stores":[]}')
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(host_service, "MOOYAH_SESSION_DIR", Path(tmp)),
+            mock.patch.object(host_service, "MOOYAH_MAPPING_FILE", Path(tmp) / "absent"),
+            mock.patch.object(host_service, "_run_cmd", side_effect=finish),
+            mock.patch.object(host_service, "_run_session_helper"),
+        ):
+            self.assertEqual(host_service._run_mooyah_daily_sales_fetch(
+                "03/06/2026", None, 1, all_stores=True), {"stores":[]})
+
+    def test_all_stores_and_explicit_scope_are_mutually_exclusive(self) -> None:
+        for body in ({"all_stores": True, "store_ids": [356]},
+                     {"all_stores": True, "store_ids": []}, {"all_stores": "true"}):
+            with self.subTest(body=body):
+                request = json.dumps({**body, "busi_date": "2026-03-06"}).encode()
+                handler = mock.Mock()
+                handler.path = "/mooyah_plum_daily_sales_report"
+                handler.headers = {"Content-Length": str(len(request))}
+                handler.rfile = io.BytesIO(request)
+                with mock.patch.object(host_service._request_queue, "acquire") as acquire:
+                    host_service.Handler.do_POST(handler)
+                self.assertEqual(handler._write_json.call_args.args[0], 400)
+                acquire.assert_not_called()
+
+    def test_expired_session_refreshes_only_mooyah_once(self) -> None:
+        def expire(cmd, **kwargs):
+            Path(cmd[cmd.index("--output") + 1]).write_text('{"sessionExpired":true}')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for name in ("cookies.json", "headers.json"):
+                (base / name).touch()
+            with (
+                mock.patch.object(host_service, "MOOYAH_SESSION_DIR", base),
+                mock.patch.object(host_service, "_run_cmd", side_effect=expire) as fetch,
+                mock.patch.object(host_service, "_run_session_helper") as refresh,
+                self.assertRaisesRegex(RuntimeError, "one refresh"),
+            ):
+                host_service._run_mooyah_daily_sales_fetch("03/06/2026", [356], 1)
+            self.assertEqual(fetch.call_count, 2)
+            refresh.assert_called_once_with(
+                org="mooyah", cookies_file=base / "cookies.json", headers_file=base / "headers.json"
+            )
+
+    def test_credentials_are_scoped_to_mooyah_after_window_switch(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = "https://sso.plumpos.com/hwsso/#/login"
+        driver.execute_script.return_value = True
+        with (
+            mock.patch.dict(os.environ, {"PLUM_ALTAMETRICS_USERNAME": "other",
+                                         "PLUM_ALTAMETRICS_PASSWORD": "other"}, clear=True),
+            mock.patch.object(session_helper.time, "sleep"),
+        ):
+            self.assertTrue(session_helper.maybe_submit_sso_login(driver, org="mooyah"))
+            self.assertEqual(driver.execute_script.call_args.args[1:], ("", "", ["https://sso.plumpos.com"]))
+            for url in ("https://elsewhere.example/login", "http://sso.plumpos.com/hwsso/#/login"):
+                driver.current_url = "https://sso.plumpos.com/hwsso/#/login"
+                driver.execute_script.reset_mock()
+                with mock.patch.object(session_helper, "switch_to_latest_window",
+                                       side_effect=lambda d: setattr(d, "current_url", url)):
+                    self.assertFalse(session_helper.maybe_submit_sso_login(driver, org="mooyah"))
+                driver.execute_script.assert_not_called()
+
+    def test_mooyah_chooser_clicks_only_named_card_and_waits_for_its_tenant(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = "https://sso.plumpos.com/hwsso/#/context/custLangPage"
+        cards = [mock.MagicMock() for _ in range(3)]
+        for card, label in zip(cards, ["Dunn Brothers Coffee", "Mooyah’s Organization", "Rusty Taco"]):
+            card.text = label
+            card.is_displayed.return_value = True
+        driver.find_elements.return_value = cards
+        def finish_redirect(_):
+            driver.current_url = "https://pmooyahu2.plumpos.com/mooyah01/#/launch-app"
+
+        with mock.patch.object(session_helper.time, "sleep", side_effect=finish_redirect):
+            self.assertTrue(session_helper.maybe_click_mooyah_org_card(driver))
+        driver.find_elements.assert_called_once_with(session_helper.By.CSS_SELECTOR, ".org_wrap")
+        cards[1].click.assert_called_once_with()
+        cards[0].click.assert_not_called()
+        cards[2].click.assert_not_called()
+
+    def test_mooyah_chooser_rejects_redirect_to_other_brand_without_clicking_again(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = "https://sso.plumpos.com/hwsso/#/context/custLangPage"
+        card = mock.MagicMock()
+        card.text = "Mooyah's Organization"
+        driver.find_elements.return_value = [card]
+        card.click.side_effect = lambda: setattr(driver, "current_url", "https://dbcu1.plumpos.com/dbc/")
+        with (
+            mock.patch.object(session_helper.time, "monotonic", side_effect=[0, 1, 21]),
+            mock.patch.object(session_helper.time, "sleep"),
+            self.assertRaisesRegex(SystemExit, "did not open the MOOYAH tenant"),
+        ):
+            session_helper.maybe_click_mooyah_org_card(driver)
+        card.click.assert_called_once_with()
+
+    def test_app_context_requires_mooyah_origin_and_root(self) -> None:
+        for host in ("pmooyahu1.plumpos.com", "pmooyahu2.plumpos.com"):
+            self.assertTrue(session_helper.is_target_org_app_context(f"https://{host}/mooyah01/", "mooyah"))
+            self.assertFalse(session_helper.is_target_org_app_context(f"https://{host}/hwot007/", "mooyah"))
+        self.assertFalse(session_helper.is_target_org_app_context(
+            "https://gcpu1.plumpos.com/#/appRedirection?next=https://pmooyahu2.plumpos.com/mooyah01/", "mooyah"
+        ))
+
+
 class BrowserProfileGuardTests(unittest.TestCase):
+    def test_rusty_login_recovers_once_after_landing_in_dunn(self) -> None:
+        wrong_url = "https://dbcu1.plumpos.com/dbc/hwposdashboard/"
+        for recovered in (True, False):
+            with self.subTest(recovered=recovered), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                driver = mock.MagicMock()
+                driver.get.side_effect = lambda url: setattr(driver, "current_url", url)
+                driver.get_cookies.return_value = [{"name": "JSESSIONID", "value": "fixture"}]
+                login_destinations = iter([
+                    wrong_url, session_helper.DEFAULT_LAUNCH_URL if recovered else wrong_url
+                ])
+
+                def submit(driver, **kwargs):
+                    driver.current_url = next(login_destinations)
+                    return True
+
+                args = ["session", "--org", "rusty", "--profile-lock-file", str(directory / "lock"),
+                        "--cookies-file", str(directory / "cookies"), "--headers-file", str(directory / "headers")]
+                host = "gcpu2.plumpos.com"
+                with (
+                    mock.patch.object(sys, "argv", args),
+                    mock.patch.object(session_helper, "start_driver_with_retries", return_value=(driver, None)),
+                    mock.patch.object(session_helper, "wait_for_profile_processes_to_exit", return_value=[]),
+                    mock.patch.object(session_helper, "load_dotenv", None),
+                    mock.patch.object(session_helper.time, "sleep"),
+                    mock.patch.object(session_helper, "detect_sso_auth_failure", return_value=None),
+                    mock.patch.object(session_helper, "is_on_org_chooser_page", return_value=False),
+                    mock.patch.object(session_helper, "wait_for_org_chooser_page"),
+                    mock.patch.object(session_helper, "maybe_dismiss_interstitial_popup"),
+                    mock.patch.object(session_helper, "maybe_accept_resolution_warning"),
+                    mock.patch.object(session_helper, "maybe_click_rusty_org_card", return_value=False),
+                    mock.patch.object(session_helper, "maybe_submit_sso_login", side_effect=submit) as login,
+                    mock.patch.object(session_helper, "collect_csrf_candidates", return_value=["fixture"]),
+                    mock.patch.object(session_helper, "read_user_agent", return_value="test"),
+                    mock.patch.object(session_helper, "run_validation_probe", return_value=(host, "fixture", "hwot007")),
+                ):
+                    if recovered:
+                        session_helper.main()
+                        self.assertEqual(json.loads((directory / "headers").read_text())["host"], host)
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "returned dbcu1.plumpos.com again"):
+                            session_helper.main()
+                        self.assertFalse((directory / "headers").exists())
+                self.assertEqual(login.call_count, 2)
+                driver.delete_all_cookies.assert_called_once()
+                self.assertEqual(driver.get.call_args.args, (session_helper.SSO_URL,))
+
+    def test_shared_credentials_are_only_used_on_recognized_sso_origins(self) -> None:
+        driver = mock.MagicMock()
+        for org in ("rusty", "dunn"):
+            for url in ("https://another.example/#/login", "http://growthsso.altametrics.com/#/login"):
+                driver.current_url = url
+                self.assertFalse(session_helper.maybe_submit_sso_login(driver, org=org))
+        driver.execute_script.assert_not_called()
+
     def test_detects_locked_sso_account(self) -> None:
         driver = mock.MagicMock()
         driver.current_url = "https://growthsso.altametrics.com/hwsso/#/login"
@@ -435,6 +622,70 @@ class BatchRefreshTests(unittest.TestCase):
             self.assertTrue(first)
             self.assertFalse(second)
             self.assertEqual(run.call_count, 1)
+
+    def test_new_session_is_used_for_retry_and_remaining_stores(self) -> None:
+        for module in (sales_scraper, labor_scraper):
+            with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                cookie_file = directory / "cookies"
+                header_file = directory / "headers"
+                cookie_file.write_text('{"JSESSIONID":"old","selectedApp":"null"}')
+                primary = "gcpu1.plumpos.com"
+                refreshed = "gcpu2.plumpos.com"
+                header_file.write_text(json.dumps({"host": primary, "selected_object_hash": {"scuPK": 4}}))
+
+                def renew(**kwargs):
+                    cookie_file.write_text('{"JSESSIONID":"new","selectedApp":"null"}')
+                    header_file.write_text(json.dumps({"host": refreshed, "selected_object_hash": {"scuPK": 9}}))
+                    return True
+
+                calls = []
+
+                def report(**kwargs):
+                    context = (kwargs["payload"]["selectedObjectHash"]
+                               if module is sales_scraper else kwargs["sel_hash"])
+                    calls.append((kwargs["store_id"], kwargs["primary_host"],
+                                  context["scuPK"], kwargs["cookie_header"]))
+                    response = mock.Mock(status_code=401 if len(calls) == 1 else 200,
+                                         headers={}, text="")
+                    response.json.return_value = {}
+                    return response, kwargs["primary_host"], "url", {}
+
+                args = ["report", "--busi-date", "12/04/2026", "--stores", "11,12",
+                        "--cookies-file", str(cookie_file), "--headers-file", str(header_file),
+                        "--out-dir", tmp]
+                if module is sales_scraper:
+                    args += ["--report-source", "weekly"]
+                with (mock.patch.object(sys, "argv", args),
+                      mock.patch.object(module, "maybe_refresh_session", side_effect=renew),
+                      mock.patch.object(module, "post_with_host_fallback", side_effect=report)):
+                    module.main()
+
+                self.assertEqual([(site, host, user) for site, host, user, _ in calls],
+                                 [(11, primary, 4), (11, refreshed, 9), (12, refreshed, 9)])
+                self.assertIn("JSESSIONID=old", calls[0][3])
+                self.assertTrue(all("JSESSIONID=new" in call[3] for call in calls[1:]))
+
+    def test_modern_context_omits_unvalidated_legacy_account_ids(self) -> None:
+        legacy = {"scuPK": 91, "frnchGrpPk": 22}
+        current = {"scuPK": 32, "saPK": 0, "wIndex": 4, "isSSOMultipleOrgExists": False}
+        selection = sales_scraper.build_sel_hash(11, legacy, None, "report", None, current)
+        self.assertEqual(selection, {**current, "ssPK": 11, "mid": "report"})
+        legacy_selection = sales_scraper.build_sel_hash(11, legacy, None, "report", None)
+        self.assertEqual(legacy_selection["scuPK"], 91)
+        self.assertEqual(legacy_selection["frnchGrpPk"], 22)
+        self.assertEqual(legacy_selection["wIndex"], 0)
+        self.assertTrue(legacy_selection["isSSOMultipleOrgExists"])
+        override = sales_scraper.build_sel_hash(11, legacy, 2, "report", True, current)
+        self.assertEqual(override["wIndex"], 2)
+        self.assertTrue(override["isSSOMultipleOrgExists"])
+
+    def test_explicit_cluster_overrides_refreshed_session_host(self) -> None:
+        _, primary, fallback = sales_scraper.report_session_context(
+            {}, {"host": "gcpu1.plumpos.com"}, "gcpu2.plumpos.com", False
+        )
+        self.assertEqual(primary, "gcpu2.plumpos.com")
+        self.assertIsNone(fallback)
 
     def test_sales_refreshes_once(self) -> None:
         self.assert_single_refresh(sales_scraper)

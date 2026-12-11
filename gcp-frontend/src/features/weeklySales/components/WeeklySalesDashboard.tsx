@@ -1,3 +1,4 @@
+import type { ExistingSalesProps } from "@/src/features/mooyahSales/createSalesPage";
 import React, { Fragment, useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -17,9 +18,8 @@ import StoreTable from "./StoreTable";
 
 import { getStoreGroups, calculateKPIs } from "../data/placeholderData";
 import {
-  fetchWeeklyChannelMix,
   fetchWeeklyStores,
-  fetchWeeklySummary,
+  fetchWeeklyVisuals,
   type WeeklyStore,
   type WeeklyPoint,
   type WeeklyChannelDatum,
@@ -30,6 +30,7 @@ import {
 } from "../../dailySales/revCenters";
 import {
   DUNN_REV_CENTER_HIERARCHY,
+  MOOYAH_REV_CENTER_HIERARCHY,
   getHierarchyLabel,
   getHierarchyLeafColor,
 } from "../../dailySales/data/revCenterHierarchy";
@@ -42,14 +43,8 @@ import {
 } from "../../cateringDashboard/api/cateringApi";
 import {
   analyticsBrandLabel,
-  fetchAccessibleAnalyticsBrands,
-  isAnalyticsBrand,
   type AnalyticsBrand,
 } from "@/src/lib/api/analyticsBrands";
-import {
-  getSelectedBrand,
-  setSelectedBrand,
-} from "@/src/lib/auth/brandSelection";
 
 // Dynamic imports for chart components to avoid SSR issues
 const SalesCashFlowChart = dynamic(() => import("./SalesCashFlowChart"), {
@@ -186,6 +181,10 @@ function mapWeeklyPoint(w: WeeklyPoint): WeeklyDataPoint {
   };
 }
 
+function storeFranchisees(store: Store): string[] {
+  return store.plumFranchisees ?? (store.franchisee ? [store.franchisee] : []);
+}
+
 function uniqueSorted(values: string[]): string[] {
   return Array.from(new Set(values.filter(Boolean))).sort();
 }
@@ -211,6 +210,11 @@ function applyLastYearSalesQuartiles(stores: Store[]): Store[] {
       index,
       lastYearSales: estimateLastYearWeeklySales(store),
     }))
+    .filter(
+      (row) =>
+        stores[row.index].reported === undefined ||
+        stores[row.index].lastYearWeeklySales !== undefined,
+    )
     .sort((a, b) => b.lastYearSales - a.lastYearSales);
 
   const quartileByIndex = new Map<number, string>();
@@ -228,11 +232,13 @@ function applyLastYearSalesQuartiles(stores: Store[]): Store[] {
   }));
 }
 
-export default function WeeklySalesDashboard() {
-  const [brands, setBrands] = useState<AnalyticsBrand[]>([]);
-  const [selectedBrandKey, setSelectedBrandKey] =
+export default function WeeklySalesDashboard({
+  brand: selectedBrandKey,
+  brands,
+  onBrandChange,
+}: ExistingSalesProps) {
+  const [loadedStoresBrand, setLoadedStoresBrand] =
     useState<AnalyticsBrand | null>(null);
-  const [brandError, setBrandError] = useState<string | null>(null);
   const [filters, setFilters] = useState<FilterState>(initialFilters);
   const [weeks, setWeeks] = useState<WeekOption>(DEFAULT_WEEKS);
 
@@ -242,65 +248,36 @@ export default function WeeklySalesDashboard() {
   const [channelMixData, setChannelMixData] = useState<WeeklyChannelDatum[]>(
     [],
   );
+  const [missingChannelMixDays, setMissingChannelMixDays] = useState(0);
   const [cateringFees, setCateringFees] = useState<BackendFeeRow[]>([]);
   const [weeklyAsOf, setWeeklyAsOf] = useState<string>("");
   const [loading, setLoading] = useState(true);
-  const [loadingScopedVisuals, setLoadingScopedVisuals] = useState(false);
+  const [loadingScopedVisuals, setLoadingScopedVisuals] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const isMooyah = selectedBrandKey === "mooyah";
 
   useEffect(() => {
     let cancelled = false;
-    fetchAccessibleAnalyticsBrands()
-      .then((accessible) => {
-        if (cancelled) return;
-        setBrands(accessible);
-        const requested = new URLSearchParams(window.location.search).get(
-          "brand",
-        );
-        const saved = getSelectedBrand();
-        const initial =
-          isAnalyticsBrand(requested) && accessible.includes(requested)
-            ? requested
-            : accessible.includes(saved as AnalyticsBrand)
-              ? (saved as AnalyticsBrand)
-              : accessible.includes("rusty_taco")
-                ? "rusty_taco"
-                : (accessible[0] ?? null);
-        setSelectedBrandKey(initial);
-        if (!initial) {
-          setBrandError("No supported analytics brand is available.");
-          setLoading(false);
-        }
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          setBrandError(
-            error instanceof Error ? error.message : "Failed to load brands",
-          );
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!selectedBrandKey) return;
-    let cancelled = false;
+    const controller = new AbortController();
     (async () => {
       try {
         setLoading(true);
+        setLoadingScopedVisuals(true);
+        setLoadedStoresBrand(null);
+        setWeeklyAsOf("");
         setLoadError(null);
         setFilters(initialFilters);
         setLiveStores([]);
         setLiveChartData([]);
         setChannelMixData([]);
+        setMissingChannelMixDays(0);
         setCateringFees([]);
-        const [storesResp, summaryResp] = await Promise.all([
-          fetchWeeklyStores(selectedBrandKey),
-          fetchWeeklySummary(selectedBrandKey, DEFAULT_WEEKS),
-        ]);
+        const storesResp = await fetchWeeklyStores(
+          selectedBrandKey,
+          undefined,
+          undefined,
+          controller.signal,
+        );
         if (cancelled) return;
 
         // Map backend stores to frontend Store type
@@ -312,10 +289,12 @@ export default function WeeklySalesDashboard() {
           const state = normalizeStoreState(s.storeName, s.state || "");
 
           return {
+            reported: s.reported,
             storeId: s.storeId,
             storeName: s.storeName,
             type: s.type ?? "franchise",
             franchisee: s.franchisee_name ?? undefined,
+            plumFranchisees: s.plumFranchisees,
             region,
             salesBand: s.salesBand || "Unknown",
             geography: s.geography || "Unknown",
@@ -325,6 +304,7 @@ export default function WeeklySalesDashboard() {
             longitude: s.longitude || 0,
             weeklySales: s.weeklySales,
             lastYearWeeklySales: s.lastYearWeeklySales,
+            lastYearWeeklyTraffic: s.lastYearWeeklyTraffic,
             yesterdaySales: s.yesterdaySales ?? 0,
             salesChangePercent: s.salesChangePercent,
             weeklyTraffic: s.weeklyTraffic,
@@ -336,9 +316,10 @@ export default function WeeklySalesDashboard() {
           };
         });
         setLiveStores(applyLastYearSalesQuartiles(mapped));
-        setLiveChartData(summaryResp.weeklyData.map(mapWeeklyPoint));
-        setWeeklyAsOf(summaryResp.asOf ?? "");
+        setWeeklyAsOf(storesResp.weekEnd);
+        setLoadedStoresBrand(selectedBrandKey);
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error("[WeeklySales] Failed to load:", err);
         if (!cancelled) {
           setLoadError(
@@ -351,6 +332,7 @@ export default function WeeklySalesDashboard() {
     })();
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [selectedBrandKey]);
 
@@ -364,7 +346,9 @@ export default function WeeklySalesDashboard() {
     const storesInRegionAndFranchisee =
       filters.franchisee === ALL_FRANCHISEES
         ? storesInRegion
-        : storesInRegion.filter((s) => s.franchisee === filters.franchisee);
+        : storesInRegion.filter((s) =>
+            storeFranchisees(s).includes(filters.franchisee),
+          );
 
     const availableSalesQuartiles = SALES_QUARTILES.filter((quartile) =>
       storesInRegionAndFranchisee.some((s) => s.salesBand === quartile),
@@ -374,11 +358,7 @@ export default function WeeklySalesDashboard() {
       regions: [ALL_REGIONS, ...uniqueSorted(liveStores.map((s) => s.region))],
       franchisees: [
         ALL_FRANCHISEES,
-        ...uniqueSorted(
-          storesInRegion
-            .map((s) => s.franchisee)
-            .filter((f): f is string => !!f),
-        ),
+        ...uniqueSorted(storesInRegion.flatMap(storeFranchisees)),
       ],
       salesBands: [ALL_SALES_QUARTILES, ...availableSalesQuartiles],
     };
@@ -391,7 +371,9 @@ export default function WeeklySalesDashboard() {
       stores = stores.filter((s) => s.region === filters.region);
     }
     if (filters.franchisee !== ALL_FRANCHISEES) {
-      stores = stores.filter((s) => s.franchisee === filters.franchisee);
+      stores = stores.filter((s) =>
+        storeFranchisees(s).includes(filters.franchisee),
+      );
     }
     if (filters.salesBand !== ALL_SALES_QUARTILES) {
       stores = stores.filter((s) => s.salesBand === filters.salesBand);
@@ -455,7 +437,9 @@ export default function WeeklySalesDashboard() {
       stores = stores.filter((s) => s.region === filters.region);
     }
     if (filters.franchisee !== ALL_FRANCHISEES) {
-      stores = stores.filter((s) => s.franchisee === filters.franchisee);
+      stores = stores.filter((s) =>
+        storeFranchisees(s).includes(filters.franchisee),
+      );
     }
     if (filters.salesBand !== ALL_SALES_QUARTILES) {
       stores = stores.filter((s) => s.salesBand === filters.salesBand);
@@ -471,12 +455,18 @@ export default function WeeklySalesDashboard() {
   }, [filters, liveStores]);
 
   // Calculate KPIs from filtered stores
-  const kpis = useMemo(() => calculateKPIs(filteredStores), [filteredStores]);
+  const kpis = useMemo(
+    () => calculateKPIs(filteredStores, isMooyah),
+    [filteredStores, isMooyah],
+  );
+  const changeLabel = isMooyah
+    ? `vs LY · ${kpis.matchedCompStores} matched comp ${kpis.matchedCompStores === 1 ? "store" : "stores"}`
+    : "vs last year";
 
   // Get store groups for the table
   const storeGroups = useMemo(
-    () => getStoreGroups(filteredStores),
-    [filteredStores],
+    () => getStoreGroups(filteredStores, isMooyah),
+    [filteredStores, isMooyah],
   );
 
   // Store scope for visuals and fee composition (current filtered set)
@@ -493,37 +483,45 @@ export default function WeeklySalesDashboard() {
   );
 
   useEffect(() => {
-    if (loading || !weeklyAsOf || !selectedBrandKey) return;
+    if (
+      loading ||
+      !weeklyAsOf ||
+      !selectedBrandKey ||
+      loadedStoresBrand !== selectedBrandKey
+    )
+      return;
 
     if (filteredStoreIds.length === 0) {
       setLiveChartData([]);
       setChannelMixData([]);
+      setMissingChannelMixDays(0);
       setLoadingScopedVisuals(false);
       return;
     }
 
     let cancelled = false;
+    const controller = new AbortController();
     setLoadingScopedVisuals(true);
 
-    Promise.all([
-      fetchWeeklySummary(selectedBrandKey, weeks, weeklyAsOf, filteredStoreIds),
-      fetchWeeklyChannelMix(
-        selectedBrandKey,
-        weeks,
-        weeklyAsOf,
-        filteredStoreIds,
-      ),
-    ])
-      .then(([summaryResp, channelResp]) => {
+    fetchWeeklyVisuals(
+      selectedBrandKey,
+      weeks,
+      weeklyAsOf,
+      filteredStoreIds,
+      controller.signal,
+    )
+      .then(({ summary, channelMix }) => {
         if (cancelled) return;
-        setLiveChartData(summaryResp.weeklyData.map(mapWeeklyPoint));
-        setChannelMixData(channelResp.channels);
+        setLiveChartData(summary.weeklyData.map(mapWeeklyPoint));
+        setChannelMixData(channelMix.channels);
+        setMissingChannelMixDays(channelMix.missingStoreDays ?? 0);
       })
       .catch((err) => {
         if (cancelled) return;
         console.error("[WeeklySales] scoped visuals:", err);
         setLiveChartData([]);
         setChannelMixData([]);
+        setMissingChannelMixDays(0);
       })
       .finally(() => {
         if (!cancelled) setLoadingScopedVisuals(false);
@@ -531,35 +529,52 @@ export default function WeeklySalesDashboard() {
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [filteredStoreIds, loading, selectedBrandKey, weeklyAsOf, weeks]);
+  }, [
+    filteredStoreIds,
+    loading,
+    selectedBrandKey,
+    loadedStoresBrand,
+    weeklyAsOf,
+    weeks,
+  ]);
 
   // Use live chart data from the summary endpoint scoped to the current filters
   const chartData = liveChartData;
+
+  const channelHierarchy = isMooyah
+    ? MOOYAH_REV_CENTER_HIERARCHY
+    : selectedBrandKey === "dunn_brothers"
+      ? DUNN_REV_CENTER_HIERARCHY
+      : undefined;
 
   // Map channel mix to SalesChannelDatum for the pie chart
   const channelSlices = useMemo((): SalesChannelDatum[] => {
     if (!channelMixData.length) return [];
     return channelMixData.map((c) => ({
-      channel:
-        selectedBrandKey === "dunn_brothers"
-          ? getHierarchyLabel(DUNN_REV_CENTER_HIERARCHY, c.revCenterId)
-          : formatRevCenterLabel(c.revCenterId),
+      channel: channelHierarchy
+        ? getHierarchyLabel(channelHierarchy, c.revCenterId)
+        : formatRevCenterLabel(c.revCenterId),
       value: c.pct,
-      color:
-        selectedBrandKey === "dunn_brothers"
-          ? getHierarchyLeafColor(DUNN_REV_CENTER_HIERARCHY, c.revCenterId)
-          : getRevCenterColor(c.revCenterId),
+      color: channelHierarchy
+        ? getHierarchyLeafColor(channelHierarchy, c.revCenterId)
+        : getRevCenterColor(c.revCenterId),
       revCenterId: c.revCenterId,
     }));
-  }, [channelMixData, selectedBrandKey]);
+  }, [channelMixData, channelHierarchy]);
 
   const feeScopeLabel =
     filteredStoreIds.length === 1 ? "this store" : "selected stores";
 
   // Keep fee composition scoped to the current weekly filters
   useEffect(() => {
-    if (!weeklyAsOf || selectedBrandKey !== "rusty_taco") {
+    if (
+      loading ||
+      loadedStoresBrand !== selectedBrandKey ||
+      !weeklyAsOf ||
+      selectedBrandKey !== "rusty_taco"
+    ) {
       setCateringFees([]);
       return;
     }
@@ -568,13 +583,28 @@ export default function WeeklySalesDashboard() {
       return;
     }
 
-    fetchCateringFees({ storeIds: filteredStoreIds, asOf: weeklyAsOf })
-      .then((f) => setCateringFees(f))
+    const controller = new AbortController();
+    fetchCateringFees({
+      storeIds: filteredStoreIds,
+      asOf: weeklyAsOf,
+      signal: controller.signal,
+    })
+      .then((f) => {
+        if (!controller.signal.aborted) setCateringFees(f);
+      })
       .catch((err) => {
+        if (controller.signal.aborted) return;
         console.error("[WeeklySales] catering fees:", err);
         setCateringFees([]);
       });
-  }, [filteredStoreIds, selectedBrandKey, weeklyAsOf]);
+    return () => controller.abort();
+  }, [
+    filteredStoreIds,
+    loading,
+    selectedBrandKey,
+    loadedStoresBrand,
+    weeklyAsOf,
+  ]);
 
   // Format currency for display
   const formatCurrency = (value: number) => {
@@ -615,8 +645,8 @@ export default function WeeklySalesDashboard() {
             value={selectedBrandKey ?? ""}
             onChange={(event) => {
               const next = event.target.value as AnalyticsBrand;
-              setSelectedBrandKey(next);
-              setSelectedBrand(next);
+              if (!brands.includes(next)) return;
+              onBrandChange(next);
             }}
             style={{ width: 200 }}
           >
@@ -629,9 +659,9 @@ export default function WeeklySalesDashboard() {
         ) : null}
       </div>
 
-      {brandError || loadError ? (
+      {loadError ? (
         <div className="alert alert-danger py-2" role="alert">
-          {brandError ?? loadError}
+          {loadError}
         </div>
       ) : null}
 
@@ -661,7 +691,12 @@ export default function WeeklySalesDashboard() {
               title="Total Weekly Sales"
               value={formatCurrency(kpis.totalWeeklySales)}
               changePercent={kpis.salesChangePercent}
-              changeLabel="vs last year"
+              changeLabel={changeLabel}
+              subtitle={
+                isMooyah && !Number.isFinite(kpis.salesChangePercent)
+                  ? "Comp comparison unavailable"
+                  : undefined
+              }
               icon={
                 <i
                   className="ri-money-dollar-circle-line fs-22"
@@ -680,7 +715,12 @@ export default function WeeklySalesDashboard() {
               title="Total Traffic"
               value={formatNumber(kpis.totalTraffic)}
               changePercent={kpis.trafficChangePercent}
-              changeLabel="vs last year"
+              changeLabel={changeLabel}
+              subtitle={
+                isMooyah && !Number.isFinite(kpis.trafficChangePercent)
+                  ? "Comp comparison unavailable"
+                  : undefined
+              }
               icon={
                 <i
                   className="ri-group-line fs-22"
@@ -746,9 +786,15 @@ export default function WeeklySalesDashboard() {
               data={channelSlices}
               title="Channel Mix"
               loading={loadingScopedVisuals}
-              hierarchy={
-                selectedBrandKey === "dunn_brothers"
-                  ? DUNN_REV_CENTER_HIERARCHY
+              hierarchy={channelHierarchy}
+              emptyMessage={
+                isMooyah
+                  ? "No Plum revenue-center reports for these filters."
+                  : undefined
+              }
+              coverageNote={
+                isMooyah && missingChannelMixDays > 0 && !loadingScopedVisuals
+                  ? `${missingChannelMixDays} store-days missing a Plum breakdown`
                   : undefined
               }
             />

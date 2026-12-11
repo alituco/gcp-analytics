@@ -11,6 +11,7 @@ import {
   previewCatalogRecipeCost,
 } from "./recipeCatalogCostHistory.repo";
 import { contextAfterFlagAnswer } from "./recipeFlagCostPreview.repo";
+import { loadViewerStoreRoster } from "./recipeViewerStoreRoster";
 import {
   costGraphAt,
   type CostRecipeRow,
@@ -19,16 +20,60 @@ import type { RecipeFlag } from "../services/recipeCatalog/costing/recipeFlags";
 import tractor from "../services/recipeCatalog/rules/drinks/tractorServingEstimate.v1.json";
 
 function rosterFixture(sql: string, keys: string[]) {
-  if (sql.includes("FROM public.plum_discovered_store_rosters"))
+  if (sql.includes("JOIN public.mooyah_plum_franchisees"))
     return {
-      rows: [
-        { stores: keys.map((storeKey) => ({ storeKey, storeName: storeKey })) },
-      ],
+      rows: keys.map((storeKey) => ({
+        storeKey,
+        displayName: storeKey,
+        included: true,
+      })),
     };
   if (sql.includes("FROM recipe_catalog.purchase_store_aliases"))
     return { rows: [] };
   return null;
 }
+
+test("recipe pricing follows the activated Daily Sales roster and resolves confirmed invoice aliases", async (t) => {
+  t.mock.method(pool, "query", async (sql: string) => {
+    if (sql.includes("JOIN public.mooyah_plum_franchisees")) {
+      return {
+        rows: [
+          { storeKey: "356", displayName: "Rockwall TX", included: true },
+          {
+            storeKey: "332",
+            displayName: "Mooyah #332 Wellington",
+            included: false,
+          },
+        ],
+      };
+    }
+    assert.match(sql, /FROM recipe_catalog\.purchase_store_aliases/);
+    return {
+      rows: [
+        {
+          invoice_store_id: "267887:MOOYAH BURGERS #356 ROCKWALL",
+          plum_store_key: "356",
+        },
+        {
+          invoice_store_id: "722738867:MOOYAH WELLINGTON",
+          plum_store_key: "332",
+        },
+      ],
+    };
+  });
+  const roster = await loadViewerStoreRoster("mooyah");
+  assert.ok(roster);
+  assert.deepEqual(roster.costLocations, [
+    { locationId: "356", name: "Rockwall TX (356)" },
+  ]);
+  assert.deepEqual(
+    roster.purchases([
+      { store_id: "267887:MOOYAH BURGERS #356 ROCKWALL", spend: "120.00" },
+      { store_id: "722738867:MOOYAH WELLINGTON", spend: "14.00" },
+    ]),
+    [{ store_id: "356", spend: "120.00" }],
+  );
+});
 
 function isMeasurementLookup(sql: string) {
   return (

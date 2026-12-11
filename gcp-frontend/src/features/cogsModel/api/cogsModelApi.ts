@@ -1,3 +1,4 @@
+import { accessFetch } from "@/src/lib/access/client";
 import { withBase } from "@/src/lib/api/client";
 import { fetchStores } from "@/src/lib/api/stores";
 
@@ -74,7 +75,7 @@ async function readError(
 
 export async function fetchAccessibleBrands(): Promise<string[]> {
   const path = "/api/auth/brands";
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -89,8 +90,9 @@ export async function fetchAccessibleBrands(): Promise<string[]> {
 
 export async function fetchStoreOptions(
   brandKey: string,
+  accessModule?: string,
 ): Promise<StoreOption[]> {
-  const stores = await fetchStores(brandKey);
+  const stores = await fetchStores(brandKey, { accessModule });
   return stores
     .map((store) => {
       const storeIdNum = normalizeStoreIdNum(store.store_key);
@@ -123,7 +125,7 @@ export async function fetchCogsStoreDay(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -151,7 +153,7 @@ export async function fetchCogsStoreItems(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -184,7 +186,7 @@ export async function fetchCogsItemSummary(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -224,7 +226,7 @@ export async function fetchCogsUnmappedItems(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -253,7 +255,7 @@ export async function fetchCogsItems(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -289,7 +291,7 @@ export async function fetchCogsReviewCandidates(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -329,7 +331,7 @@ export async function fetchCogsMappings(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -354,7 +356,7 @@ export async function fetchCogsMappingNotes(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -379,7 +381,7 @@ export async function fetchCogsAttributionExclusions(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -404,7 +406,7 @@ export async function fetchCogsComboParents(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -447,7 +449,7 @@ export async function fetchCogsMappingReceiptExamples(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -488,7 +490,7 @@ export async function fetchCogsComboItemReceiptExamples(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -514,7 +516,7 @@ export async function fetchCogsReceiptDetails(input: {
     },
   )}`;
 
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -529,7 +531,7 @@ export async function createCogsMapping(input: {
   payload: CogsMappingPayload;
 }): Promise<CogsMappingResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/mappings`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -555,7 +557,7 @@ export async function linkCogsMappingsFromItem(input: {
   };
 }): Promise<CogsLinkMappingsResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/mappings/link-items`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -576,7 +578,7 @@ export async function saveCogsMappingNote(input: {
   payload: CogsMappingNotePayload;
 }): Promise<CogsMappingNoteResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/mapping-notes`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -595,7 +597,7 @@ export async function createCogsAttributionExclusion(input: {
   payload: CogsAttributionExclusionPayload;
 }): Promise<CogsAttributionExclusionResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/attribution-exclusions`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -617,7 +619,7 @@ export async function deleteCogsAttributionExclusion(input: {
   >;
 }): Promise<CogsAttributionExclusionDeleteResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/attribution-exclusions`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "DELETE",
     credentials: "include",
     headers: {
@@ -636,7 +638,7 @@ export async function createCogsComboParent(input: {
   payload: CogsComboParentPayload;
 }): Promise<CogsComboParentResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/combo-parents`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -658,7 +660,7 @@ export async function deleteCogsComboParent(input: {
   >;
 }): Promise<CogsComboParentDeleteResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/combo-parents`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "DELETE",
     credentials: "include",
     headers: {
@@ -677,7 +679,7 @@ export async function resetCogsMappings(input: {
   sourceSystem?: string;
 }): Promise<CogsMappingsResetResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/mappings/reset`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -700,7 +702,7 @@ export async function createCogsCost(input: {
   payload: CogsCostPayload;
 }): Promise<CogsCostResponse> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/costs`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: {
@@ -720,7 +722,7 @@ export async function fetchCogsSalesSyncAdmin(
   brandKey: string,
 ): Promise<CogsSalesSyncAdminResponse> {
   const path = `/api/${encodeURIComponent(brandKey)}/cogs/sync-admin`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "GET",
     credentials: "include",
   });
@@ -742,7 +744,7 @@ export async function saveCogsSalesSyncAdmin(input: {
   >;
 }): Promise<{ settings: CogsSalesSyncSettings }> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/sync-admin`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "PUT",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -761,7 +763,7 @@ export async function startCogsSalesSync(input: {
   triggerType?: "manual" | "backfill";
 }): Promise<{ run: CogsSalesSyncRun }> {
   const path = `/api/${encodeURIComponent(input.brandKey)}/cogs/sync-admin/runs`;
-  const res = await fetch(withBase(path), {
+  const res = await accessFetch(withBase(path), {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
