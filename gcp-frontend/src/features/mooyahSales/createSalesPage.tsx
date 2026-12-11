@@ -27,19 +27,14 @@ export function createSalesPage(
     const router = useRouter();
     const requested = router.query.brand;
     const auth = useRequireAnalyticsModule(`${grain}-sales`, {
-      brandOverride: isAnalyticsBrand(requested) ? requested : undefined,
+      brandOverride: requested === "mooyah" ? requested : undefined,
+      brandPreference: isAnalyticsBrand(requested) ? requested : undefined,
     });
     const { activeBrand, availableBrands } = auth.moduleAccess;
     useEffect(() => {
-      if (
-        router.isReady &&
-        !auth.checking &&
-        auth.moduleAccess.allowed &&
-        isAnalyticsBrand(requested)
-      ) {
-        setSelectedBrand(requested);
-      }
-    }, [router.isReady, auth.checking, auth.moduleAccess.allowed, requested]);
+      if (router.isReady && !auth.checking && isAnalyticsBrand(activeBrand))
+        setSelectedBrand(activeBrand);
+    }, [router.isReady, auth.checking, activeBrand]);
     if (!router.isReady || auth.checking || !isAnalyticsBrand(activeBrand))
       return null;
 

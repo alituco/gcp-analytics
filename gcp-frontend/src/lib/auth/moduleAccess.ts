@@ -266,9 +266,14 @@ export function getAnalyticsModuleAccess(
       Boolean(context.access.effectiveModulesByBrand.dbac?.includes(entry.id));
     const activeBrand =
       context.brandOverride ??
-      ((entry.id === "reciprofity-recipes" ||
-        entry.id === "daily-reports" ||
-        entry.id === "plum-ingestion-settings") &&
+      ([
+        "daily-sales",
+        "weekly-sales",
+        "hourly-sales",
+        "reciprofity-recipes",
+        "daily-reports",
+        "plum-ingestion-settings",
+      ].includes(entry.id) &&
       !availableBrands.includes(preferredBrand as AnalyticsBrand)
         ? (availableBrands[0] ?? null)
         : (preferredBrand ?? availableBrands[0] ?? null));
