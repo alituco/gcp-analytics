@@ -143,7 +143,6 @@ function ToolCard({
     icon: "ri-layout-grid-line",
     tone: "slate",
   };
-  const otherBrands = card.brands.filter((brand) => brand !== filter);
   return (
     <Link
       href={card.href}
@@ -175,11 +174,9 @@ function ToolCard({
       </div>
       {(allBrands.length > 1 || card.independent) && (
         <div className={styles.cardFooter}>
-          {filter === "all" || card.independent ? (
-            <BrandLabel brands={card.brands} allBrands={allBrands} />
-          ) : otherBrands.length > 0 ? (
+          {filter !== "all" && card.brands.length > 1 ? (
             <span className={`${styles.chip} ${styles.logosOnly}`}>
-              <BrandStack brands={otherBrands} />
+              <BrandStack brands={card.brands} />
             </span>
           ) : (
             <BrandLabel brands={card.brands} allBrands={allBrands} />
