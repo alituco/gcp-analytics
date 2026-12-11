@@ -77,11 +77,15 @@ test("dayparts use native hourly totals and label sales coverage gaps", () => {
     ...report,
     days: [...report.days, { ...report.days[0], storeId: 67 }],
     daypartProfile: [{ daypart: "Lunch", window: "10:00am - 2:00pm" }],
-    dayparts: [{ storeId: 41, date, part: 0, netCents: 1200, checks: 2 }],
+    dayparts: [
+      { storeId: 41, date, part: 0, netCents: 1200, checks: 2 },
+      { storeId: 41, date, part: null, netCents: 800, checks: 1 },
+    ],
   };
   const result = mooyahDayparts(facts, undefined, "1D");
   assert.equal(result.data[0].sales, 12);
   assert.equal(result.data[0].traffic, 2);
+  assert.equal(result.data[0].salesMixPercent, 100);
   assert.equal(result.data[0].salesChangePercent, null);
   assert.equal(result.coverage.excludedStores[0].storeId, "102");
 });

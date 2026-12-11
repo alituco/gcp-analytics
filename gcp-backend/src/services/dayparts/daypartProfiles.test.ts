@@ -95,3 +95,21 @@ test("Rusty covers every hour while Dunn intentionally excludes off-hours", () =
     [0, 1, 2, 3, 4, 19, 20, 21, 22, 23],
   );
 });
+
+test("MOOYAH dayparts cover lunch through 10pm dinner", () => {
+  assert.deepEqual(
+    DAYPART_PROFILES.mooyah.map(({ daypart, startHour, endHour }) => ({
+      daypart,
+      startHour,
+      endHour,
+    })),
+    [
+      { daypart: "Lunch", startHour: 10, endHour: 14 },
+      { daypart: "Afternoon", startHour: 14, endHour: 17 },
+      { daypart: "Dinner", startHour: 17, endHour: 22 },
+    ],
+  );
+  assert.equal(getDaypartForHour("mooyah", 9), null);
+  assert.equal(getDaypartForHour("mooyah", 21)?.daypart, "Dinner");
+  assert.equal(getDaypartForHour("mooyah", 22), null);
+});

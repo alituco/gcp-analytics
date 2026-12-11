@@ -69,13 +69,37 @@ const DUNN_BROTHERS_DAYPARTS = [
   },
 ] as const satisfies DaypartProfile;
 
+const MOOYAH_DAYPARTS = [
+  {
+    daypart: "Lunch",
+    window: "10:00am - 2:00pm",
+    startHour: 10,
+    endHour: 14,
+  },
+  {
+    daypart: "Afternoon",
+    window: "2:00pm - 5:00pm",
+    startHour: 14,
+    endHour: 17,
+  },
+  {
+    daypart: "Dinner",
+    window: "5:00pm - 10:00pm",
+    startHour: 17,
+    endHour: 22,
+  },
+] as const satisfies DaypartProfile;
+
 export const DAYPART_PROFILES = {
   rusty_taco: RUSTY_TACO_DAYPARTS,
   dunn_brothers: DUNN_BROTHERS_DAYPARTS,
-  mooyah: RUSTY_TACO_DAYPARTS,
+  mooyah: MOOYAH_DAYPARTS,
 } as const satisfies Record<DaypartBrandKey, DaypartProfile>;
 
-const ALLOW_UNASSIGNED_HOURS = new Set<DaypartBrandKey>(["dunn_brothers"]);
+const ALLOW_UNASSIGNED_HOURS = new Set<DaypartBrandKey>([
+  "dunn_brothers",
+  "mooyah",
+]);
 
 function includesHour(definition: DaypartDefinition, hour: number): boolean {
   if (definition.startHour < definition.endHour) {
