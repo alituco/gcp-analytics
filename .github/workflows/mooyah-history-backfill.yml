@@ -1,0 +1,90 @@
+name: MOOYAH hourly and revenue center backfill
+
+on:
+  push:
+    branches: [ops/mooyah-history-20261211]
+    paths: [.github/workflows/mooyah-history-backfill.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mooyah-production-history-backfill
+  cancel-in-progress: false
+
+jobs:
+  pilot:
+    if: github.actor == 'alituco'
+    runs-on: [self-hosted, prod-vps]
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: /opt/gcp-analytics
+    steps:
+      - name: Verify and backfill the first week
+        shell: bash
+        run: |
+          set -euo pipefail
+          backend="$(docker compose -f docker-compose.yml -f deploy/ezcater.compose.yml ps -q backend)"
+          test -n "$backend"
+          docker exec "$backend" node -e 'const url = new URL(process.env.DATABASE_URL); if (process.env.APP_ENV === "staging" || url.hostname.split(".")[0].replace(/-pooler$/, "") !== "ep-patient-haze-ad4bd8tz") process.exit(1);'
+          err="$(mktemp)"
+          trap 'rm -f "$err"' EXIT
+          for mode in revenue-centers-only hourly-only; do
+            echo "Pilot: $mode from 2025-11-01 through 2025-11-07"
+            if ! docker exec "$backend" node dist/scripts/backfill_mooyah_daily_sales.js "--$mode" --from 2025-11-01 --to 2025-11-07 --window-days 7 --apply 2>"$err"; then
+              echo "::error::$mode pilot failed. Check the matching MOOYAH run in Plum Ingestion Settings."
+              exit 1
+            fi
+          done
+
+  historical:
+    needs: pilot
+    runs-on: [self-hosted, prod-vps]
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        period:
+          - {from: '2025-11-08', to: '2025-12-31'}
+          - {from: '2026-01-01', to: '2026-02-28'}
+          - {from: '2026-03-01', to: '2026-04-30'}
+          - {from: '2026-05-01', to: '2026-06-30'}
+          - {from: '2026-07-01', to: '2026-08-31'}
+          - {from: '2026-09-01', to: '2026-10-31'}
+          - {from: '2026-11-01', to: '2026-12-10'}
+    defaults:
+      run:
+        working-directory: /opt/gcp-analytics
+    steps:
+      - name: Fill missing store-days in seven-day windows
+        env:
+          FROM_DATE: ${{ matrix.period.from }}
+          TO_DATE: ${{ matrix.period.to }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          backend="$(docker compose -f docker-compose.yml -f deploy/ezcater.compose.yml ps -q backend)"
+          test -n "$backend"
+          docker exec "$backend" node -e 'const url = new URL(process.env.DATABASE_URL); if (process.env.APP_ENV === "staging" || url.hostname.split(".")[0].replace(/-pooler$/, "") !== "ep-patient-haze-ad4bd8tz") process.exit(1);'
+          err="$(mktemp)"
+          trap 'rm -f "$err"' EXIT
+          failures=0
+          start="$FROM_DATE"
+          while [[ "$start" < "$TO_DATE" || "$start" == "$TO_DATE" ]]; do
+            end="$(date -u -d "$start + 6 days" +%F)"
+            if [[ "$end" > "$TO_DATE" ]]; then end="$TO_DATE"; fi
+            for mode in revenue-centers-only hourly-only; do
+              echo "$mode from $start through $end"
+              if ! docker exec "$backend" node dist/scripts/backfill_mooyah_daily_sales.js "--$mode" --from "$start" --to "$end" --window-days 7 --apply 2>"$err"; then
+                echo "::warning::$mode failed for $start through $end. Check the MOOYAH ingestion run."
+                failures=$((failures + 1))
+              fi
+            done
+            start="$(date -u -d "$end + 1 day" +%F)"
+          done
+          if ((failures > 0)); then
+            echo "::error::$failures backfill requests failed."
+            exit 1
+          fi
