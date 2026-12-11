@@ -148,7 +148,7 @@ export default function SalesChannelChart({
             .reduce((s, d) => s + d.value, 0);
           return {
             label: node.label,
-            value: Math.round(total * 10) / 10,
+            value: total,
             color: node.color,
             nodeId: node.id,
             isLeaf: false,
@@ -164,8 +164,8 @@ export default function SalesChannelChart({
         .reduce((sum, row) => sum + row.value, 0);
       if (unmatchedTotal > 0) {
         rootSlices.push({
-          label: "Other / Unmapped",
-          value: Math.round(unmatchedTotal * 10) / 10,
+          label: hierarchy.unmatchedLabel ?? "Other / Unmapped",
+          value: unmatchedTotal,
           color: "#6b7280",
           nodeId: "other",
           isLeaf: false,
@@ -184,7 +184,7 @@ export default function SalesChannelChart({
           const match = data.find((d) => d.revCenterId === cid);
           return {
             label: getHierarchyLabel(hierarchy, cid),
-            value: match ? Math.round(match.value * 10) / 10 : 0,
+            value: match?.value ?? 0,
             color: getHierarchyLeafColor(hierarchy, cid),
             nodeId: cid,
             isLeaf: true,
@@ -282,7 +282,8 @@ export default function SalesChannelChart({
               value: {
                 show: !hidePercentages,
                 color: "#fff",
-                formatter: (val: number) => `${val}%`,
+                formatter: (val: number | string) =>
+                  `${Number(val).toFixed(1)}%`,
               },
               total: {
                 show: !hidePercentages,
@@ -302,17 +303,14 @@ export default function SalesChannelChart({
       tooltip: {
         enabled: !loading,
         theme: "dark",
-        custom: ({ series, seriesIndex, dataPointIndex }: any) => {
+        custom: ({ seriesIndex, dataPointIndex }: any) => {
           const index = Number.isInteger(seriesIndex)
             ? seriesIndex
             : dataPointIndex;
           const slice = chartSlices[index];
           if (!slice) return "";
 
-          const seriesValue = Number(series?.[index]);
-          const percent = Number.isFinite(seriesValue)
-            ? seriesValue
-            : slice.value;
+          const percent = totalValue > 0 ? (slice.value / totalValue) * 100 : 0;
           const note = slice.tooltip
             ? `<div class="sales-channel-apex-tooltip__note">${escapeTooltipHtml(slice.tooltip)}</div>`
             : "";
@@ -331,12 +329,12 @@ export default function SalesChannelChart({
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chartSlices, hidePercentages, loading],
+    [chartSlices, hidePercentages, loading, totalValue],
   );
 
   const chartSeries = useMemo(
-    () => chartSlices.map((s) => s.value),
-    [chartSlices],
+    () => legendItems.map((item) => item.percent),
+    [legendItems],
   );
   const chartHeight = isMobile ? 220 : 250;
 

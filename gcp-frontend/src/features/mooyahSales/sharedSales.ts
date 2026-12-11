@@ -5,6 +5,10 @@ import type {
   StorePerformance,
   TimeHorizonData,
 } from "../dailySales/types";
+import {
+  getHierarchyLeafColor,
+  MOOYAH_REV_CENTER_HIERARCHY,
+} from "../dailySales/data/revCenterHierarchy";
 import type { DashboardResponse, HourlyPeriod } from "../hourlySales/api/types";
 import type { WeeklyStore } from "../weeklySales/api/weeklySalesApi";
 import type { SalesReport, SalesGrain } from "./report";
@@ -199,6 +203,12 @@ export function mooyahDayparts(
   };
 }
 
+const EXCLUDED_REVENUE_CENTERS = new Set([
+  "fundraiser",
+  "fundraiser togo",
+  "kiosk any",
+]);
+
 export function mooyahRevenueCenters(
   report: Facts,
   keys: number[] | undefined,
@@ -219,8 +229,14 @@ export function mooyahRevenueCenters(
       string,
       { name: string; netCents: number; checks: number }
     >();
-    for (const row of rows)
+    for (const row of rows) {
       for (const center of row.centers) {
+        if (
+          EXCLUDED_REVENUE_CENTERS.has(
+            center.name.trim().toLowerCase().replace(/\s+/g, " "),
+          )
+        )
+          continue;
         const total = values.get(center.name) ?? {
           name: center.name,
           netCents: 0,
@@ -230,6 +246,7 @@ export function mooyahRevenueCenters(
         total.checks += center.checks;
         values.set(center.name, total);
       }
+    }
     const reports = new Set(rows.map((row) => row.storeId + "/" + row.date));
     const missing = report.days.filter(
       (row) =>
@@ -247,31 +264,13 @@ export function mooyahRevenueCenters(
   const detail = aggregate(first(report.date, range));
   const applicable = mix.centers.filter((row) => row.netCents > 0);
   const total = applicable.reduce((sum, row) => sum + row.netCents, 0);
-  const colors = [
-    "#10b981",
-    "#3b82f6",
-    "#8b5cf6",
-    "#f59e0b",
-    "#ec4899",
-    "#22d3ee",
-  ];
-  const channels = applicable.map((row, i) => ({
+  const hierarchy = MOOYAH_REV_CENTER_HIERARCHY;
+  const channels = applicable.map((row) => ({
     channel: row.name,
     revCenterId: row.name,
     value: (100 * row.netCents) / total,
-    color: colors[i % colors.length],
+    color: getHierarchyLeafColor(hierarchy, row.name),
   }));
-  const hierarchy = {
-    labels: Object.fromEntries(
-      channels.map((row) => [row.channel, row.channel]),
-    ),
-    rootNodes: channels.map((row) => ({
-      id: row.channel,
-      label: row.channel,
-      color: row.color,
-      childIds: [row.channel],
-    })),
-  };
   return {
     channels,
     hierarchy,
@@ -279,6 +278,7 @@ export function mooyahRevenueCenters(
     detailMissing: detail.missing,
     segments: detail.centers.map((row) => ({
       segment: row.name,
+      revCenterId: row.name,
       sales: row.netCents / 100,
       traffic: row.checks,
       avgCheck: row.checks ? row.netCents / 100 / row.checks : 0,

@@ -1273,9 +1273,10 @@ export default function DailySalesDashboard({
                   }
                   showComparison={!isDunn && !isMooyah}
                   hierarchy={
-                    isDunn
+                    mooyahCenters?.hierarchy ??
+                    (isDunn
                       ? DUNN_REV_CENTER_HIERARCHY
-                      : RUSTY_REV_CENTER_HIERARCHY
+                      : RUSTY_REV_CENTER_HIERARCHY)
                   }
                 />
               )}

@@ -176,7 +176,12 @@ export default function SegmentTable({
     );
     if (unmatchedLeaves.length > 0) {
       groups.push(
-        buildRevCenterGroup("other", "No Data", "#6b7280", unmatchedLeaves),
+        buildRevCenterGroup(
+          "other",
+          hierarchy.unmatchedLabel ?? "No Data",
+          "#6b7280",
+          unmatchedLeaves,
+        ),
       );
     }
 

@@ -85,7 +85,7 @@ test("dayparts use native hourly totals and label sales coverage gaps", () => {
   assert.equal(result.coverage.excludedStores[0].storeId, "102");
 });
 
-test("revenue center cards use Plum names and scoped source amounts", () => {
+test("revenue center cards use scoped Plum names under the shared drilldown groups", () => {
   const facts = {
     ...report,
     revenue_centers: [
@@ -95,6 +95,9 @@ test("revenue center cards use Plum names and scoped source amounts", () => {
         centers: [
           { name: "Dine In", netCents: 1000, checks: 2 },
           { name: "Call In", netCents: 500, checks: 1 },
+          { name: "FUNDRAISER", netCents: 1000, checks: 2 },
+          { name: "Fundraiser  ToGo", netCents: 2000, checks: 3 },
+          { name: "Kiosk Any", netCents: 100, checks: 1 },
         ],
       },
       {
@@ -108,6 +111,23 @@ test("revenue center cards use Plum names and scoped source amounts", () => {
   assert.deepEqual(
     model.channels.map((row) => row.channel),
     ["Dine In", "Call In"],
+  );
+  assert.deepEqual(
+    model.segments.map((row) => row.revCenterId),
+    ["Dine In", "Call In"],
+  );
+  assert.deepEqual(
+    model.hierarchy.rootNodes.map((group) => [
+      group.label,
+      group.childIds?.filter((id) =>
+        model.channels.some((row) => row.revCenterId === id),
+      ),
+    ]),
+    [
+      ["On-Premise", ["Dine In"]],
+      ["Off-Premise", ["Call In"]],
+      ["Catering", []],
+    ],
   );
   assert.equal(model.segments[0].avgCheck, 5);
   assert.equal(model.segments[0].traffic, 2);
