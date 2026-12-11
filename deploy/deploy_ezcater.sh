@@ -38,11 +38,15 @@ if [ "$portal_enabled" = "true" ]; then
     exit 1
   fi
   args+=(--profile ezcater)
-else
-  # A previously enabled worker must not keep running with old env when disabled.
-  docker compose "${args[@]}" --profile ezcater stop ezcater-worker
 fi
 docker compose "${args[@]}" pull
+# Construct the candidate app with the effective service environment. Only
+# server.js binds ports and starts schedulers. Keep raw startup errors private.
+if ! docker compose "${args[@]}" run --rm --no-deps -T --entrypoint node backend \
+  -e 'require("./dist/app").createApp()' >/dev/null 2>&1; then
+  echo "Backend startup preflight failed before service replacement. Check backend.env and the candidate image. Production legacy or hybrid sign-in requires JWT_SECRET to contain at least 32 characters." >&2
+  exit 1
+fi
 if [ "$portal_enabled" = "true" ]; then
   mode_changed=false
   true_flag_template='{{range .Config.Env}}{{if eq . "EZCATER_PORTAL_IDLE_SCHEDULER_ENABLED=true"}}{{println "true"}}{{end}}{{end}}'
@@ -60,6 +64,9 @@ if [ "$portal_enabled" = "true" ]; then
     echo "Changing ezCater idle mode; stopping API and worker together before recreation."
     docker compose "${args[@]}" stop backend ezcater-worker
   fi
+else
+  # A previously enabled worker must not keep running with old env when disabled.
+  docker compose "${args[@]}" --profile ezcater stop ezcater-worker
 fi
 docker compose "${args[@]}" up -d --remove-orphans
 
