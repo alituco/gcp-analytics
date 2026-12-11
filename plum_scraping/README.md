@@ -137,11 +137,11 @@ the Chrome window the host opens. Run history shows store results and any
 issues reported during discovery or sales collection.
 
 Each MOOYAH run also requests the native Plum dashboard hourly report for every
-restaurant discovered in Plum. Before rollout, apply migrations
-`0093_mooyah_hourly_sales.sql`, `0094_mooyah_sales_access.sql`, and
-`0095_mooyah_plum_franchisees.sql`, and `0096_mooyah_plum_revenue_centers.sql` in order, then deploy the host scraper,
-backend and frontend together. Platform admins can select all MOOYAH stores evidenced by Plum
-sales or dated ingestion results, including stores with missing reports. The
+restaurant discovered in Plum. Before rollout, apply any missing migrations
+`0088` through `0098` in order, then deploy the host scraper, backend and
+frontend together. Daily Sales and recipe pricing use the MOOYAH stores
+included in Daily Reports. Weekly and Hourly Sales can include any MOOYAH
+store evidenced by Plum sales or dated ingestion results. The
 franchisee rollout covers Gala stores 204 (Alliance),
 351 (Hollyhock), 353 (Dallas Fort Worth) and 356 (Rockwall). Access Management
 controls module approvals and user grants separately. Both remain off for new
