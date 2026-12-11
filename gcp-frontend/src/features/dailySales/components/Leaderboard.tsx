@@ -82,15 +82,7 @@ function CustomerServiceRating({
   reviewPeriodStart,
   reviewPeriodEnd,
 }: CustomerServiceRatingProps) {
-  if (rating === null)
-    return (
-      <span
-        className="text-muted"
-        title="Momos ratings are unavailable for date-limited ownership."
-      >
-        Unavailable
-      </span>
-    );
+  if (rating === null) return <span className="text-muted">Unavailable</span>;
   const hasReviews = (reviewCount ?? 0) > 0;
   const period =
     reviewPeriodStart && reviewPeriodEnd
