@@ -7,6 +7,95 @@ const stores = [
   { id: 34, storeKey: "902", name: "Preview South" },
 ];
 const modules = ["daily-sales", "weekly-sales", "hourly-sales"];
+
+test("platform administrators can save MOOYAH store inclusion and comp independently", async ({
+  page,
+}) => {
+  const first = {
+    storeIdNum: 901,
+    storeKey: "901",
+    displayName: "Preview North",
+    comp: true,
+    included: true,
+  };
+  const second = {
+    storeIdNum: 902,
+    storeKey: "902",
+    displayName: "Preview South",
+    comp: false,
+    included: true,
+  };
+  const saves: unknown[] = [];
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/me")
+      return route.fulfill({
+        json: {
+          user: {
+            id: 1,
+            email: "admin@example.invalid",
+            role: "admin",
+            accessProfile: "standard",
+            capabilities: ["mooyah.plum.admin"],
+            accessibleBrands: ["mooyah"],
+            access: {
+              version: 2,
+              contexts: [],
+              selectedContext: "account",
+              effectiveModulesByBrand: { mooyah: ["daily-reports"] },
+              canManagePlatform: true,
+              canManageTeam: true,
+              managementOrganizations: [],
+            },
+          },
+        },
+      });
+    if (path !== "/api/mooyah/plum/store-comp")
+      return route.fulfill({ json: {} });
+    if (route.request().method() === "PUT") {
+      const updates = route.request().postDataJSON();
+      saves.push(updates);
+      for (const { storeIdNum, ...change } of updates.stores) {
+        Object.assign(storeIdNum === first.storeIdNum ? first : second, change);
+      }
+    }
+    return route.fulfill({ json: { stores: [first, second] } });
+  });
+  await page.goto("/app/analytics/daily-reports?brand=mooyah");
+  await expect(
+    page.getByRole("heading", { name: "Daily Reports" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "MOOYAH", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  const north = page.getByLabel("Preview North #901 comp classification");
+  const south = page.getByLabel("Preview South #902 comp classification");
+  await expect(north).toBeChecked();
+  await expect(south).not.toBeChecked();
+  await north.uncheck();
+  const includeSouth = page.getByLabel("Include store 902");
+  await includeSouth.uncheck();
+  await page.getByRole("button", { name: "Save Settings" }).click();
+  await expect(page.getByText("Store checklist saved.")).toBeVisible();
+  expect(saves).toEqual([
+    {
+      stores: [
+        { storeIdNum: 901, comp: false },
+        { storeIdNum: 902, included: false },
+      ],
+    },
+  ]);
+  await page.reload();
+  await expect(north).toBeVisible();
+  await expect(north).not.toBeChecked();
+  await expect(includeSouth).not.toBeChecked();
+  await includeSouth.check();
+  await page.getByRole("button", { name: "Save Settings" }).click();
+  await expect(page.getByText("Store checklist saved.")).toBeVisible();
+  await page.reload();
+  await expect(includeSouth).toBeChecked();
+});
+
 for (const [grain, title] of [
   ["daily", "Main Dashboard"],
   ["weekly", "Weekly Sales Tracker"],

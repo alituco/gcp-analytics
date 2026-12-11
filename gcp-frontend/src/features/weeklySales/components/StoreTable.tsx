@@ -10,6 +10,7 @@ import {
 import Link from "next/link";
 import type { StoreGroup, Store, StoreViewFilter } from "../types";
 import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
+import { weeklyTotals } from "../weeklyTotals";
 
 interface StoreTableProps {
   storeGroups: StoreGroup[];
@@ -165,23 +166,14 @@ function GroupRow({
   }, [group.stores, viewFilter]);
 
   // Recalculate totals for filtered stores
-  const totals = useMemo(() => {
-    const stores = filteredStores;
-    return {
-      totalSales: stores.reduce((sum, s) => sum + s.weeklySales, 0),
-      totalTraffic: stores.reduce((sum, s) => sum + s.weeklyTraffic, 0),
-      salesChangePercent:
-        stores.length > 0
-          ? stores.reduce((sum, s) => sum + s.salesChangePercent, 0) /
-            stores.length
-          : 0,
-      trafficChangePercent:
-        stores.length > 0
-          ? stores.reduce((sum, s) => sum + s.trafficChangePercent, 0) /
-            stores.length
-          : 0,
-    };
-  }, [filteredStores]);
+  const totals = useMemo(
+    () => weeklyTotals(filteredStores, brandKey === "mooyah"),
+    [filteredStores, brandKey],
+  );
+  const comparisonTitle =
+    brandKey === "mooyah"
+      ? `${totals.matchedCompStores} matched comp ${totals.matchedCompStores === 1 ? "store" : "stores"}`
+      : undefined;
 
   if (filteredStores.length === 0) return null;
 
@@ -221,7 +213,11 @@ function GroupRow({
         >
           {formatCurrency(totals.totalSales)}
         </td>
-        <td style={{ width: COL_WIDTHS.salesPercent }} className="text-end">
+        <td
+          style={{ width: COL_WIDTHS.salesPercent }}
+          className="text-end"
+          title={comparisonTitle}
+        >
           <ChangeIndicator value={totals.salesChangePercent} />
         </td>
         <td
@@ -230,7 +226,11 @@ function GroupRow({
         >
           {formatNumber(totals.totalTraffic)}
         </td>
-        <td style={{ width: COL_WIDTHS.trafficPercent }} className="text-end">
+        <td
+          style={{ width: COL_WIDTHS.trafficPercent }}
+          className="text-end"
+          title={comparisonTitle}
+        >
           <ChangeIndicator value={totals.trafficChangePercent} />
         </td>
         <td style={{ width: COL_WIDTHS.action }} className="text-muted fs-12">
@@ -324,7 +324,8 @@ export default function StoreTable({ storeGroups, brandKey }: StoreTableProps) {
                   className="py-3 text-end"
                 >
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
-                    Sales % <i className="ri-arrow-up-down-line ms-1"></i>
+                    {brandKey === "mooyah" ? "Comp Sales %" : "Sales %"}{" "}
+                    <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
                 <th
@@ -340,7 +341,8 @@ export default function StoreTable({ storeGroups, brandKey }: StoreTableProps) {
                   className="py-3 text-end"
                 >
                   <span className="text-muted fs-11 text-uppercase fw-semibold">
-                    Traffic % <i className="ri-arrow-up-down-line ms-1"></i>
+                    {brandKey === "mooyah" ? "Comp Traffic %" : "Traffic %"}{" "}
+                    <i className="ri-arrow-up-down-line ms-1"></i>
                   </span>
                 </th>
                 <th style={{ width: COL_WIDTHS.action }} className="py-3">

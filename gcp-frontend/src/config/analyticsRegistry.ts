@@ -222,9 +222,10 @@ export const ANALYTICS_REGISTRY = [
     title: "Daily Reports",
     description: "Preview, send, and configure brand sales reports",
     href: "/app/analytics/daily-reports",
+    hrefByBrand: { mooyah: "/app/analytics/daily-reports?brand=mooyah" },
     status: "ready",
     category: "plum_admin",
-    brandAvailability: BOTH_READY,
+    brandAvailability: SALES_READY,
     requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
   },
   {

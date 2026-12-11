@@ -381,14 +381,17 @@ export default function StoreDashboard({
   );
 
   // Calculate average sales growth
-  const avgSalesGrowth = useMemo(
-    () =>
-      chartData.length > 0
-        ? chartData.reduce((sum, d) => sum + d.salesGrowthPercent, 0) /
-          chartData.length
-        : 0,
-    [chartData],
-  );
+  const avgSalesGrowth = useMemo(() => {
+    const growth = chartData.map((week) => week.salesGrowthPercent);
+    const comparable =
+      brandKey === "mooyah" ? growth.filter(Number.isFinite) : growth;
+    return comparable.length
+      ? comparable.reduce((sum, percent) => sum + percent, 0) /
+          comparable.length
+      : brandKey === "mooyah"
+        ? NaN
+        : 0;
+  }, [brandKey, chartData]);
 
   return (
     <Fragment>
@@ -441,7 +444,9 @@ export default function StoreDashboard({
               store.reported === false ? "—" : formatCurrency(store.weeklySales)
             }
             changePercent={store.salesChangePercent}
-            changeLabel="vs last week"
+            changeLabel={
+              brandKey === "mooyah" ? "vs last year" : "vs last week"
+            }
             icon="ri-money-dollar-circle-line"
             iconColor="#10b981"
           />
@@ -453,7 +458,9 @@ export default function StoreDashboard({
               store.reported === false ? "—" : formatNumber(store.weeklyTraffic)
             }
             changePercent={store.trafficChangePercent}
-            changeLabel="vs last week"
+            changeLabel={
+              brandKey === "mooyah" ? "vs last year" : "vs last week"
+            }
             icon="ri-group-line"
             iconColor="#3b82f6"
           />

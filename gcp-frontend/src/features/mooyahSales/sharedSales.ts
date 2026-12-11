@@ -491,27 +491,54 @@ export function dailyWidgets(
     bottom: ranked.slice(-5).reverse(),
   };
 }
+function weeklyStorePeriod(
+  report: Facts,
+  store: Facts["stores"][number],
+  start: string,
+  end: string,
+) {
+  const period = span(report, start, end, [Number(store.storeKey)]);
+  const isComp = store.comp === true;
+  return {
+    ...period,
+    isComp,
+    compPrior: isComp && period.rows.length === 7 ? period.prior : null,
+  };
+}
+
 function weeksData(r: Facts, weeks: number, keys?: number[]) {
+  const stores = r.stores.filter(
+    (store) => !keys || keys.includes(Number(store.storeKey)),
+  );
   return Array.from({ length: weeks }, (_, i) => {
     const end = shift(r.date, -7 * (weeks - i - 1)),
       week = shift(end, -6),
       v = span(r, week, end, keys);
-    return v.rows.length
-      ? [
-          {
-            week,
-            weekLabel: new Date(week + "T12:00:00Z").toLocaleDateString(
-              "en-US",
-              { month: "short", day: "numeric", timeZone: "UTC" },
-            ),
-            sales: v.sales / 100,
-            grossSales: v.gross / 100,
-            tax: v.tax / 100,
-            traffic: v.traffic,
-            salesGrowthPercent: change(v.sales, v.prior?.sales) ?? NaN,
-          },
-        ]
-      : [];
+    if (!v.rows.length) return [];
+    let currentCompSales = 0;
+    let priorCompSales = 0;
+    for (const store of stores) {
+      const period = weeklyStorePeriod(r, store, week, end);
+      if (period.compPrior) {
+        currentCompSales += period.sales;
+        priorCompSales += period.compPrior.sales;
+      }
+    }
+    return [
+      {
+        week,
+        weekLabel: new Date(week + "T12:00:00Z").toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          timeZone: "UTC",
+        }),
+        sales: v.sales / 100,
+        grossSales: v.gross / 100,
+        tax: v.tax / 100,
+        traffic: v.traffic,
+        salesGrowthPercent: change(currentCompSales, priorCompSales) ?? NaN,
+      },
+    ];
   }).flat();
 }
 export async function weeklyData(
@@ -526,7 +553,7 @@ export async function weeklyData(
     .filter((s) => !keys || keys.includes(Number(s.storeKey)))
     .map((s) => {
       const ids = [Number(s.storeKey)],
-        v = span(r, weekStart, r.date, ids),
+        v = weeklyStorePeriod(r, s, weekStart, r.date),
         last = span(r, r.date, r.date, ids);
       return {
         storeId: s.storeKey,
@@ -540,15 +567,16 @@ export async function weeklyData(
         state: "",
         latitude: 0,
         longitude: 0,
-        isComp: !!s.comp,
+        isComp: v.isComp,
         tags: [],
         weeklySales: v.sales / 100,
         weeklyTraffic: v.traffic,
         yesterdaySales: last.rows.length ? last.sales / 100 : undefined,
         yesterdayTraffic: last.rows.length ? last.traffic : undefined,
-        lastYearWeeklySales: v.prior ? v.prior.sales / 100 : undefined,
-        salesChangePercent: change(v.sales, v.prior?.sales) ?? NaN,
-        trafficChangePercent: change(v.traffic, v.prior?.traffic) ?? NaN,
+        lastYearWeeklySales: v.compPrior ? v.compPrior.sales / 100 : undefined,
+        lastYearWeeklyTraffic: v.compPrior?.traffic,
+        salesChangePercent: change(v.sales, v.compPrior?.sales) ?? NaN,
+        trafficChangePercent: change(v.traffic, v.compPrior?.traffic) ?? NaN,
         weeklyHistory: weeksData(r, weeks, ids),
         reported: v.rows.length > 0,
       };
@@ -614,17 +642,39 @@ export async function hourlyDashboard(
       date === asOf && length === 1 && !id
         ? roster
         : await loadFacts("hourly", length, date, undefined, id);
+    return r.hourly.filter(
+      (row) =>
+        weekday === "ALL" ||
+        new Date(row.date + "T12:00:00Z").getUTCDay() === Number(weekday),
+    );
+  };
+  const [currentRows, priorRows] = await Promise.all([
+    get(asOf),
+    get(shift(asOf, -364)),
+  ]);
+  const currentKeys = new Set(
+    currentRows.map((row) => `${row.storeId}/${row.date}`),
+  );
+  const priorKeys = new Set(
+    priorRows.map((row) => `${row.storeId}/${shift(row.date, 364)}`),
+  );
+  const matchedKeys = new Set(
+    [...currentKeys].filter((key) => priorKeys.has(key)),
+  );
+  const matchedCurrent = currentRows.filter((row) =>
+    matchedKeys.has(`${row.storeId}/${row.date}`),
+  );
+  const matchedPrior = priorRows.filter((row) =>
+    matchedKeys.has(`${row.storeId}/${shift(row.date, 364)}`),
+  );
+
+  function aggregateHours(rows: Facts["hourly"]) {
     const hours = new Map<
       number,
       { hour: number; net_sales: number; orders_count: number }
     >();
     const dates = new Set<string>();
-    for (const row of r.hourly) {
-      if (
-        weekday !== "ALL" &&
-        new Date(row.date + "T12:00:00Z").getUTCDay() !== Number(weekday)
-      )
-        continue;
+    for (const row of rows) {
       dates.add(row.date);
       const h = hours.get(row.hour) ?? {
         hour: row.hour,
@@ -636,11 +686,10 @@ export async function hourlyDashboard(
       hours.set(h.hour, h);
     }
     return { hourly: [...hours.values()], days: dates.size };
-  };
-  const [current, last_year] = await Promise.all([
-    get(asOf),
-    get(shift(asOf, -364)),
-  ]);
+  }
+  const current = aggregateHours(currentRows);
+  const comparison = aggregateHours(matchedCurrent);
+  const last_year = aggregateHours(matchedPrior);
   return {
     brand: "mooyah",
     store,
@@ -653,5 +702,13 @@ export async function hourlyDashboard(
     },
     current,
     last_year,
+    comparison: {
+      current: comparison.hourly,
+      days: comparison.days,
+      storeDays: matchedKeys.size,
+      partial:
+        matchedKeys.size !== currentKeys.size ||
+        matchedKeys.size !== priorKeys.size,
+    },
   };
 }

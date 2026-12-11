@@ -1,6 +1,6 @@
 import sys
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from json import dumps
 from pathlib import Path
 from unittest.mock import Mock
@@ -171,6 +171,44 @@ class MooyahSalesTests(unittest.TestCase):
             {"name": "Dine In", "netCents": 70, "checks": 1},
             {"name": "Call In", "netCents": 29, "checks": 1},
         ])
+
+    def test_weekly_retry_fills_omitted_sunday_before_dashboard(self):
+        sunday = DAY - timedelta(days=1)
+        report = {"busiDate": "10/18/2026", "cshMain": MONEY,
+                  "eoCshRevCenterDetailArray": [
+                      {"eoCustRevCenter_textDesc": "Dine In", "netSales": 99, "transCount": 2},
+                  ]}
+        respond = self.client.http.post
+
+        def weekly_by_date(url, *, json, **kwargs):
+            self.weekly = [report] if json["objectHash"].get("busiDate") == "10/18/2026" else []
+            return respond(url, json=json, **kwargs)
+
+        self.client.http.post = weekly_by_date
+        payload = scrape(self.client, [STORE], sunday, 1)
+        self.assertEqual(payload["stores"][0]["action_used"], WEEKLY)
+        self.assertEqual(payload["stores"][0]["revenueCenters"][0]["netCents"], 99)
+        self.assertFalse(any(url.endswith(DASHBOARD) for url, _ in self.requests))
+
+    def test_weekly_retry_only_enriches_an_existing_cash_rollup_if_totals_agree(self):
+        for direct_sales, expected_centers in [(99, True), (350, False)]:
+            with self.subTest(direct_sales=direct_sales):
+                tuesday = DAY + timedelta(days=1)
+                respond = self.respond
+
+                def weekly_by_date(url, *, json, **kwargs):
+                    direct = json["objectHash"].get("busiDate") == "10/20/2026"
+                    self.weekly = [{"busiDate": "10/20/2026", "cshMain": {
+                        **MONEY, "sales": direct_sales if direct else 99,
+                    }, **({"eoCshRevCenterDetailArray": [
+                        {"eoCustRevCenter_textDesc": "Dine In", "netSales": direct_sales, "transCount": 2},
+                    ]} if direct else {})}]
+                    return respond(url, json=json, **kwargs)
+
+                self.client.http.post = weekly_by_date
+                payload = scrape(self.client, [STORE], tuesday, 1)
+                self.assertEqual(payload["stores"][0]["net_sales"], "0.99")
+                self.assertEqual("revenueCenters" in payload["stores"][0], expected_centers)
 
     def test_explicit_zero_sales_remain_valid(self):
         self.weekly[0]["cshMain"] = {k: 0 for k in MONEY}

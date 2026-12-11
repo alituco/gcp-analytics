@@ -23,15 +23,14 @@ export function parseMooyahRevenueCenters(value: unknown) {
   return rows;
 }
 
-export async function saveMooyahRevenueCenters(
-  runId: number,
+export function mooyahRevenueCenterRecords(
   payload: PlumSessionPayload,
   verified: { storeKey: string; storeId: number; businessDate: string }[],
 ) {
   const stores = new Map(
     verified.map((s) => [s.storeKey + "/" + s.businessDate, s.storeId]),
   );
-  const records = payload.stores.flatMap((row) => {
+  return payload.stores.flatMap((row) => {
     if (
       row.org !== "mooyah" ||
       row.action_used !== "EOSiteCSGroup_weeklyCashReportData"
@@ -44,18 +43,32 @@ export async function saveMooyahRevenueCenters(
     const centers = parseMooyahRevenueCenters(row.revenueCenters);
     return storeId && centers.length ? [{ storeId, date, centers }] : [];
   });
-  if (!records.length) return;
-  await pool.query(
+}
+
+export async function saveMooyahRevenueCenters(
+  runId: number,
+  payload: PlumSessionPayload,
+  verified: { storeKey: string; storeId: number; businessDate: string }[],
+  missingOnly = false,
+) {
+  const records = mooyahRevenueCenterRecords(payload, verified);
+  if (!records.length) return 0;
+  const result = await pool.query(
     `INSERT INTO public.mooyah_plum_revenue_centers(store_id,business_date,source_run_id,scraped_at,centers)
     SELECT r."storeId",r.date,$1,$2::timestamptz,r.centers
     FROM jsonb_to_recordset($3) r("storeId" bigint,date date,centers jsonb)
     JOIN public.stores s ON s.id=r."storeId" AND s.brand_key='mooyah'
     JOIN (SELECT id FROM public.plum_ingestion_runs WHERE id=$1 AND brand_key='mooyah'
       AND status='running' AND finished_at IS NULL FOR SHARE) run ON true
-    ON CONFLICT (store_id,business_date) DO UPDATE SET source_run_id=EXCLUDED.source_run_id,
+    ON CONFLICT (store_id,business_date) ${
+      missingOnly
+        ? "DO NOTHING"
+        : `DO UPDATE SET source_run_id=EXCLUDED.source_run_id,
       scraped_at=EXCLUDED.scraped_at,centers=EXCLUDED.centers
     WHERE (EXCLUDED.scraped_at,EXCLUDED.source_run_id) >=
-      (mooyah_plum_revenue_centers.scraped_at,mooyah_plum_revenue_centers.source_run_id)`,
+      (mooyah_plum_revenue_centers.scraped_at,mooyah_plum_revenue_centers.source_run_id)`
+    }`,
     [runId, payload.generatedAt, JSON.stringify(records)],
   );
+  return result.rowCount ?? 0;
 }

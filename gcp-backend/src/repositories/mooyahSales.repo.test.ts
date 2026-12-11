@@ -76,9 +76,10 @@ test(
     try {
       // Isolated per connection; the same SQL runs against small temporary source tables.
       await client.query(`CREATE TEMP TABLE stores(id bigint,store_key text,display_name text,brand_key text,comp boolean DEFAULT false);
-      CREATE TEMP TABLE mooyah_plum_franchisees(store_key text,groups jsonb);
+      CREATE TEMP TABLE mooyah_plum_franchisees(store_key text,groups jsonb,dsr_included boolean);
       INSERT INTO mooyah_plum_franchisees VALUES
-        ('24','[{"id":"501","name":"East"},{"id":"502","name":"West"}]');
+        ('A','[]',true),('B','[]',false),('C','[]',true),
+        ('24','[{"id":"501","name":"East"},{"id":"502","name":"West"}]',true);
       CREATE TEMP TABLE plum_ingestion_runs(brand_key text,status text,failed_rows jsonb);
       INSERT INTO plum_ingestion_runs VALUES ('mooyah','partial','[{"storeKey":"24","reason":"2026-12-09: site 400: unavailable"}]');
       CREATE TEMP TABLE mooyah_sales_reporting_stores(store_id bigint);
@@ -145,8 +146,24 @@ test(
             const result = await readMooyahSales(view, "2026-12-09", null, db);
             assert.deepEqual(
               result.stores.map((s) => s.id).sort(),
-              [21, 22, 23, 24],
+              view === "daily" ? [21, 23, 24] : [21, 22, 23, 24],
             );
+            if (view === "daily") {
+              const active = await readMooyahSales(
+                view,
+                "2026-12-15",
+                null,
+                db,
+              );
+              assert.deepEqual(
+                active.days.map((day) => day.storeId),
+                [23],
+              );
+              await assert.rejects(
+                readMooyahSales(view, "2026-12-15", 22, db),
+                SalesScopeError,
+              );
+            }
             const filters = await readMooyahSales(
               view,
               "2026-12-09",

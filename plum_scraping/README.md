@@ -168,6 +168,11 @@ stored as reported. A store-day can have hourly data independently of its daily 
 Add `--hourly-only` to fill hourly gaps across all restaurants in the Plum roster without
 changing daily sales. The hourly-only default is seven days per window.
 
+Add `--revenue-centers-only` to fill missing channel breakdowns for Plum store-days
+with recorded activity. This mode uses seven-day windows by default. A breakdown is
+saved when the dated weekly cash report agrees with the stored daily sales and checks.
+Existing daily sales and channel breakdowns are preserved.
+
 The command processes date windows sequentially at lower queue priority. The daily and hourly default together
 is 28 days per window, with `--window-days 1..35` and optional `--max-windows N`.
 A capped run returns `nextFrom` to continue. Repeating an interval skips complete

@@ -64,6 +64,19 @@ export const LOCAL_PREVIEW_ACCESS_CONTEXT: ModuleAccessContext = {
   releaseChannel: "development",
 };
 
+export function canManageMooyahComp(
+  access: AccessView | undefined,
+  capabilities: readonly string[],
+): boolean {
+  return (
+    access?.version === 2 &&
+    access.canManagePlatform &&
+    (access.selectedContext === "account" ||
+      access.selectedContext === "platform") &&
+    capabilities.includes("mooyah.plum.admin")
+  );
+}
+
 export function isDbacReportingProfile(
   context: Pick<ModuleAccessContext, "role" | "accessProfile">,
 ): boolean {
@@ -144,7 +157,12 @@ export function getModuleAvailableBrands(
         (brand) =>
           brand !== "mooyah" ||
           context.access?.version === 2 ||
-          !["daily-sales", "weekly-sales", "hourly-sales"].includes(entry.id),
+          ![
+            "daily-sales",
+            "weekly-sales",
+            "hourly-sales",
+            "daily-reports",
+          ].includes(entry.id),
       )
       .filter((brand) => {
         const required = entry.requiredCapabilityByBrand?.[brand];
@@ -223,7 +241,10 @@ export function getAnalyticsModuleAccess(
         ([brand, modules]) =>
           isAnalyticsBrand(brand) &&
           modules.includes(entry.id) &&
-          !(brand === "mooyah" && entry.id === "reciprofity-recipes"),
+          !(
+            brand === "mooyah" &&
+            ["reciprofity-recipes", "daily-reports"].includes(entry.id)
+          ),
       )
       .map(([brand]) => brand as AnalyticsBrand);
     if (
@@ -234,12 +255,19 @@ export function getAnalyticsModuleAccess(
     ) {
       availableBrands.push("mooyah");
     }
+    if (
+      entry.id === "daily-reports" &&
+      canManageMooyahComp(context.access, context.capabilities)
+    ) {
+      availableBrands.push("mooyah");
+    }
     const productAllowed =
       entry.id === "dbac-sales" &&
       Boolean(context.access.effectiveModulesByBrand.dbac?.includes(entry.id));
     const activeBrand =
       context.brandOverride ??
       ((entry.id === "reciprofity-recipes" ||
+        entry.id === "daily-reports" ||
         entry.id === "plum-ingestion-settings") &&
       !availableBrands.includes(preferredBrand as AnalyticsBrand)
         ? (availableBrands[0] ?? null)

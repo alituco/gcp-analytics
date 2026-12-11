@@ -96,11 +96,14 @@ export const ACCESS_MANIFEST = {
     "run",
     "settings.update",
   ]),
-  "daily-reports": reading(BOTH, false, "store_dates", [
-    "send",
-    "run",
-    "settings.update",
-  ]),
+  "daily-reports": {
+    ...reading({ ...BOTH, mooyah: "ready" }, false, "store_dates", [
+      "send",
+      "run",
+      "settings.update",
+    ]),
+    corporateEligibleByBrand: { mooyah: false },
+  },
   // Platform-only, including when an older staff profile still contains a grant.
   "site-zeus": administrative(RUSTY, ["read", "export"], "brand"),
   "ezcater-connection": administrative(

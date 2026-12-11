@@ -5,8 +5,70 @@ import {
   type MooyahSalesView,
 } from "../repositories/mooyahSales.repo";
 import { getDailyFlashFiscalBounds } from "../repositories/fiscalPeriods.repo";
+import {
+  listMooyahPlumReportStores,
+  updateMooyahPlumReportStores,
+  type MooyahReportStoreUpdate,
+} from "../repositories/stores.repo";
 import { getDaypartProfile } from "../services/dayparts/daypartProfiles";
+import { hasPlatformAccess } from "../services/accessV2/policy";
+import { getAccessExecution } from "../services/accessV2/runtime";
 import { isBusinessDate } from "../services/accessV2/scope";
+
+export async function mooyahStoreComp(request: Request, response: Response) {
+  response.set("Cache-Control", "private, no-store");
+  if (!hasPlatformAccess(getAccessExecution()?.context))
+    return response.status(403).json({ error: "forbidden" });
+
+  try {
+    const stores = await listMooyahPlumReportStores();
+    if (request.method === "GET") return response.json({ stores });
+
+    const requested = request.body?.stores;
+    if (
+      !Array.isArray(requested) ||
+      requested.length === 0 ||
+      requested.length > stores.length
+    )
+      return response.status(400).json({ error: "invalid_store_comp_updates" });
+    const byNumber = new Map(stores.map((store) => [store.storeIdNum, store]));
+    const seen = new Set<number>();
+    const updates: MooyahReportStoreUpdate[] = [];
+    for (const row of requested) {
+      if (
+        !row ||
+        !Number.isSafeInteger(row.storeIdNum) ||
+        (row.comp !== undefined && typeof row.comp !== "boolean") ||
+        (row.included !== undefined && typeof row.included !== "boolean") ||
+        (row.comp === undefined && row.included === undefined) ||
+        seen.has(row.storeIdNum)
+      )
+        return response
+          .status(400)
+          .json({ error: "invalid_store_comp_updates" });
+      const store = byNumber.get(row.storeIdNum);
+      if (!store)
+        return response.status(400).json({ error: "unknown_plum_store" });
+      seen.add(row.storeIdNum);
+      updates.push({
+        storeKey: store.storeKey,
+        comp: row.comp,
+        included: row.included,
+      });
+    }
+
+    await updateMooyahPlumReportStores(updates);
+    return response.json({
+      stores: await listMooyahPlumReportStores(),
+      updatedCount: updates.length,
+    });
+  } catch (error) {
+    console.error("[mooyah/plum/store-comp]", error);
+    return response
+      .status(500)
+      .json({ error: "Could not save or load MOOYAH store settings." });
+  }
+}
 
 export function getMooyahSales(view: MooyahSalesView) {
   return async (request: Request, response: Response) => {

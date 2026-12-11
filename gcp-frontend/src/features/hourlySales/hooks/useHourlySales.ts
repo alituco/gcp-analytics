@@ -11,6 +11,7 @@ import { num, pct } from "@/src/lib/format/number";
 import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 
 export type HourlyTableRow = {
+  hour: number;
   hourLabel: string;
   curSales: number;
   lySales: number;
@@ -24,7 +25,8 @@ function hourLabel(h: HourlyRow["hour"]) {
   const hour = ((n % 24) + 24) % 24;
   const suffix = hour >= 12 ? "PM" : "AM";
   const display = ((hour + 11) % 12) + 1;
-  return `${display}${suffix}`;
+  const dayOffset = n >= 24 ? ` (+${Math.floor(n / 24)}d)` : "";
+  return `${display}${suffix}${dayOffset}`;
 }
 
 function salesValue(r: HourlyRow) {
@@ -90,9 +92,12 @@ export function useHourlySales(params: {
     () => (dash?.last_year?.hourly ?? []) as HourlyRow[],
     [dash],
   );
+  const comparison = dash?.comparison;
+  const comparedHourly = comparison?.days ? comparison.current : curHourly;
 
   const days = dash?.range.days ?? 0;
   const avgDivisor = Math.max(1, days);
+  const comparisonDivisor = comparison?.days || avgDivisor;
   const priorDivisor = Math.max(1, dash?.range.lastYearDays ?? days);
 
   const cardTotals = useMemo(() => {
@@ -108,18 +113,30 @@ export function useHourlySales(params: {
     const curAvg = num(curNetTotal) / avgDivisor;
     const lyAvg = num(lyNetTotal) / priorDivisor;
 
-    const deltaNet = curAvg - lyAvg;
+    const compareCurAvg = comparison?.days
+      ? comparison.current.reduce((a, r) => a + salesValue(r), 0) /
+        comparisonDivisor
+      : curAvg;
+    const deltaNet = compareCurAvg - lyAvg;
     const netPct = pct(deltaNet, lyAvg);
 
-    return { curAvg, lyAvg, deltaNet, netPct, days };
-  }, [dash, curHourly, lyHourly, avgDivisor, priorDivisor, days]);
+    return { curAvg, compareCurAvg, lyAvg, deltaNet, netPct, days };
+  }, [
+    dash,
+    curHourly,
+    lyHourly,
+    avgDivisor,
+    priorDivisor,
+    days,
+    comparison,
+    comparisonDivisor,
+  ]);
 
   const tableRows: HourlyTableRow[] = useMemo(() => {
-    // Ensure we always render 24 rows (0-23)
     const curMap = new Map<number, HourlyRow>();
     const lyMap = new Map<number, HourlyRow>();
 
-    for (const r of curHourly) {
+    for (const r of comparedHourly) {
       const h =
         typeof r.hour === "number" ? r.hour : parseInt(String(r.hour), 10);
       if (Number.isFinite(h)) curMap.set(h, r);
@@ -131,17 +148,27 @@ export function useHourlySales(params: {
     }
 
     const rows: HourlyTableRow[] = [];
-    for (let h = 0; h < 24; h++) {
+    const hours = Array.from({ length: 24 }, (_, hour) => hour);
+    if (comparison) {
+      // Plum may return extended business-day buckets after midnight.
+      hours.push(
+        ...[...new Set([...curMap.keys(), ...lyMap.keys()])]
+          .filter((hour) => hour >= 24)
+          .sort((a, b) => a - b),
+      );
+    }
+    for (const h of hours) {
       const cur = curMap.get(h);
       const ly = lyMap.get(h);
 
-      const curSales = (cur ? salesValue(cur) : 0) / avgDivisor;
+      const curSales = (cur ? salesValue(cur) : 0) / comparisonDivisor;
       const lySales = (ly ? salesValue(ly) : 0) / priorDivisor;
 
       const delta = curSales - lySales;
       const p = pct(delta, lySales);
 
       rows.push({
+        hour: h,
         hourLabel: hourLabel(h),
         curSales,
         lySales,
@@ -151,7 +178,7 @@ export function useHourlySales(params: {
     }
 
     return rows;
-  }, [curHourly, lyHourly, avgDivisor, priorDivisor]);
+  }, [comparedHourly, lyHourly, comparison, comparisonDivisor, priorDivisor]);
 
   return {
     loading,
@@ -159,7 +186,7 @@ export function useHourlySales(params: {
     dash,
 
     days,
-    curHourly,
+    curHourly: comparedHourly,
     lyHourly,
 
     cardTotals,

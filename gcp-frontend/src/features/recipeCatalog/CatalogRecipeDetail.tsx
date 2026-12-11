@@ -1,11 +1,13 @@
 import Link from "next/link";
 import React, { useEffect, useMemo, useState } from "react";
+import type { MooyahReportStore } from "../dailyReports/mooyahStoreSettingsApi";
 
 import { getCatalogRecipe, getCatalogRecipeCostHistory } from "./api";
 import { recipeCatalogTarget } from "./brandViewerState";
 import { costAmount, recipeTypeLabel } from "./catalogDisplay";
 import { MOOYAH_RECIPE_COST_BASIS, purchaseCutoffLabel } from "./costBasis";
 import { nestedPrepBatchReference } from "./nestedRecipeCostDisplay";
+import { mooyahRecipeStores } from "./mooyahRecipeStores";
 import {
   acceptedComponentQuantity,
   recipeComponentQuantityLabel,
@@ -38,6 +40,7 @@ type Props = {
   activeTab?: CatalogDetailTab;
   onTabChange?: (tab: CatalogDetailTab) => void;
   recipe: CatalogRecipe;
+  storeRoster: MooyahReportStore[];
   recipeSummaries: ReadonlyMap<string, CatalogRecipeSummary>;
   action?: React.ReactNode;
   canEdit?: boolean;
@@ -146,6 +149,7 @@ function missingLineLabel(
 
 export function CatalogRecipeDetail({
   recipe,
+  storeRoster,
   recipeSummaries,
   canEdit = false,
   asOf,
@@ -406,15 +410,17 @@ export function CatalogRecipeDetail({
                 onStoreChange?.(id);
               }}
             >
-              <option value="all">All stores ({history.stores.length})</option>
-              {storeId && !history.stores.includes(storeId) && (
-                <option value={`store:${storeId}`}>{storeId}</option>
+              <option value="all">Brand-wide cost</option>
+              {mooyahRecipeStores(storeRoster, history.stores, storeId).map(
+                (store) => (
+                  <option
+                    key={store.locationId}
+                    value={`store:${store.locationId}`}
+                  >
+                    {store.name}
+                  </option>
+                ),
               )}
-              {history.stores.map((s) => (
-                <option key={s} value={`store:${s}`}>
-                  {s}
-                </option>
-              ))}
             </select>
           </label>
         ) : (

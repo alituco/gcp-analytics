@@ -19,6 +19,7 @@ export interface Store {
   longitude: number;
   weeklySales: number;
   lastYearWeeklySales?: number;
+  lastYearWeeklyTraffic?: number;
   yesterdaySales?: number;
   salesChangePercent: number;
   weeklyTraffic: number;
@@ -80,6 +81,7 @@ export interface WeeklySalesKPI {
   salesChangePercent: number;
   totalTraffic: number;
   trafficChangePercent: number;
+  matchedCompStores: number;
   activeStores: number;
   corporateCount: number;
   franchiseCount: number;

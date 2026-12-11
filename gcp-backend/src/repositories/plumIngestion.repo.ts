@@ -1869,6 +1869,7 @@ export async function upsertPlumDailyStoreSales(
     tax: string;
     scrapedAt: Date;
     noData: boolean;
+    observedZeroCashRollup?: boolean;
     source: DbPosDailySalesSource;
   }>,
   activeRunId?: number,
@@ -1879,7 +1880,17 @@ export async function upsertPlumDailyStoreSales(
     mode === "mooyah_missing" &&
     (activeRunId === undefined ||
       rows.some(
-        (r) => r.brandKey !== "mooyah" || r.source !== "plum_pos" || r.noData,
+        (r) =>
+          r.brandKey !== "mooyah" ||
+          r.source !== "plum_pos" ||
+          (r.noData &&
+            !(
+              r.observedZeroCashRollup === true &&
+              r.transCount === 0 &&
+              r.netSales === "0.00" &&
+              r.grossSales === "0.00" &&
+              r.tax === "0.00"
+            )),
       ))
   )
     throw new Error(

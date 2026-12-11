@@ -28,6 +28,7 @@ export interface WeeklyStore {
   longitude: number;
   weeklySales: number;
   lastYearWeeklySales?: number;
+  lastYearWeeklyTraffic?: number;
   yesterdaySales?: number;
   salesChangePercent: number;
   weeklyTraffic: number;

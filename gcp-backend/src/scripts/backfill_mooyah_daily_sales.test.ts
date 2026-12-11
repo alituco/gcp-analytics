@@ -6,6 +6,7 @@ import {
   runDailyBackfill,
 } from "./backfill_mooyah_daily_sales";
 import { pool } from "../config/db";
+import { upsertPlumDailyStoreSales } from "../repositories/plumIngestion.repo";
 import type {
   PlumSessionPayload,
   PlumStoreNetSales,
@@ -48,6 +49,7 @@ test("range imports default to a read-only plan and reject unsupported bounds", 
     ["--apply", "--probe"],
     ["--window-days", "36"],
     ["--max-windows", "0"],
+    ["--hourly-only", "--revenue-centers-only"],
   ])
     assert.throws(() =>
       parseDailyBackfillArgs(["--from", dates[0], "--to", dates[1], ...args]),
@@ -55,6 +57,118 @@ test("range imports default to a read-only plan and reject unsupported bounds", 
   assert.throws(() =>
     parseDailyBackfillArgs(["--from", "2025-02-30", "--to", dates[1]]),
   );
+});
+
+test("missing-only persistence admits a verified closed day in the same batch as sales", async (t) => {
+  const closed = {
+    ...base,
+    busiDate: dates[1],
+    action_used: "EOSiteCSGroup_weeklyCashReportData",
+    status_code: "no_data",
+    net_sales: "0",
+    gross_sales: "0",
+    tax: "0",
+    trans_count: "0",
+  };
+  const rows = historicalDailyRows(report([base, closed]), dates, scope);
+  const db = t.mock.method(
+    pool,
+    "query",
+    async (sql: string, values: unknown[]) => {
+      assert.match(sql, /JOIN public\.mooyah_sales_reporting_stores/);
+      assert.deepEqual(values.slice(10, 21), [
+        "mooyah",
+        42,
+        dates[1],
+        0,
+        "0.00",
+        "0.00",
+        "0.00",
+        rows[1].scrapedAt,
+        true,
+        "plum_pos",
+        42,
+      ]);
+      return { rows: [] };
+    },
+  );
+  assert.equal(rows.length, 2);
+  await upsertPlumDailyStoreSales(rows, 42, "mooyah_missing");
+  await assert.rejects(
+    upsertPlumDailyStoreSales(
+      [{ ...rows[1], observedZeroCashRollup: false }],
+      42,
+      "mooyah_missing",
+    ),
+  );
+  await assert.rejects(
+    upsertPlumDailyStoreSales(
+      [{ ...rows[1], transCount: 1 }],
+      42,
+      "mooyah_missing",
+    ),
+  );
+  assert.equal(db.mock.callCount(), 1);
+});
+
+test("channel history probe verifies the stored cash, ignores outside stores, and only selects missing breakdowns", async (t) => {
+  t.mock.method(pool, "query", async (sql: string) => {
+    assert.match(sql, /^SELECT/);
+    assert.match(sql, /public\.mooyah_plum_franchisees/);
+    assert.match(sql, /breakdown\.store_id IS NULL/);
+    return {
+      rows: [
+        {
+          ...scope[0],
+          missing_dates: [],
+          revenue_center_dates: dates,
+          revenue_center_cash: Object.fromEntries(
+            dates.map((day) => [
+              day,
+              {
+                netSales: "40.00",
+                grossSales: "50.00",
+                tax: "2.00",
+                transCount: 5,
+              },
+            ]),
+          ),
+        },
+      ],
+    };
+  });
+  const args = parseDailyBackfillArgs([
+    "--from",
+    dates[0],
+    "--to",
+    dates[1],
+    "--probe",
+    "--revenue-centers-only",
+  ]);
+  const week = {
+    ...base,
+    action_used: "EOSiteCSGroup_weeklyCashReportData",
+    revenueCenters: [{ name: "Dine In", netCents: 4000, checks: 5 }],
+  };
+  const result = await runDailyBackfill(args, async (_end, stores) => {
+    assert.equal(stores, undefined);
+    return {
+      ...report([
+        week,
+        { ...week, busiDate: dates[1], net_sales: "20.00" },
+        { ...week, store_id: "353", ssPK: "223" },
+      ]),
+      expectedStoreKeys: ["351", "353"],
+      discoveredStores: [
+        { storeKey: "351", storeName: "Store 351", siteIds: ["402"] },
+        { storeKey: "353", storeName: "Store 353", siteIds: ["223"] },
+      ],
+    };
+  });
+  assert.equal(result.revenueCenterNeeded, 2);
+  assert.equal(result.revenueCenterFound, 1);
+  assert.equal(result.revenueCenterStillMissing, 1);
+  assert.equal(result.verifiedOrSaved, 0);
 });
 test("source scope and regular cash evidence govern every historical observation", () => {
   const other = { ...base, busiDate: dates[1] };

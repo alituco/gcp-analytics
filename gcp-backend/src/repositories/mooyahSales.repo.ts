@@ -125,8 +125,11 @@ export async function readMooyahSales(
       context.contexts.some((grant) => grant.kind === "platform"));
   // Daily ingestion audits retain the restaurant number even when Plum supplied
   // no cash report. A directory entry alone does not establish a Plum location.
-  const roster = platform
-    ? `(
+  const roster =
+    platform && view === "daily"
+      ? `(SELECT s.id AS store_id FROM public.stores s WHERE s.brand_key = 'mooyah')`
+      : platform
+        ? `(
       SELECT store_id FROM public.mooyah_sales_reporting_stores
       UNION SELECT store_id FROM public.plum_daily_store_sales WHERE brand_key='mooyah' AND source='plum_pos'
       UNION SELECT s.id FROM public.stores s JOIN (
@@ -136,15 +139,21 @@ export async function readMooyahSales(
           AND issue->>'reason' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}:( site [0-9]+:|missing_row$)'
       ) reported ON reported.store_key=ltrim(s.store_key,'0') WHERE s.brand_key='mooyah'
     )`
-    : "public.mooyah_sales_reporting_stores";
+        : "public.mooyah_sales_reporting_stores";
   const rangeStart = lookback ? "day - ($4::integer - 1)" : reportStart;
+  const plumRosterJoin =
+    view === "daily"
+      ? "JOIN public.mooyah_plum_franchisees plum ON plum.store_key = ltrim(s.store_key,'0') AND plum.dsr_included"
+      : lookback
+        ? "LEFT JOIN public.mooyah_plum_franchisees plum ON plum.store_key = ltrim(s.store_key,'0')"
+        : "";
   const calendar = `
     WITH roster AS MATERIALIZED (
       SELECT s.id, s.store_key, s.display_name
       ${lookback ? ",s.comp,plum.groups AS franchisees,exists(select 1 from public.mooyah_sales_reporting_stores m where m.store_id=s.id) as corporate" : ""}
       FROM ${roster} approved
       JOIN public.stores s ON s.id = approved.store_id
-      ${lookback ? "LEFT JOIN public.mooyah_plum_franchisees plum ON plum.store_key=ltrim(s.store_key,'0')" : ""}
+      ${plumRosterJoin}
       WHERE s.brand_key = 'mooyah' AND ${storeScope}
     ), selected AS (
       SELECT id FROM roster WHERE $2::bigint IS NULL OR id = $2

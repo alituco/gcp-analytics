@@ -13,6 +13,13 @@ import {
 const classify = (method: string, path: string) =>
   classifyAccessOperation({ method, path });
 
+test("MOOYAH DSR comp settings require platform administration", () => {
+  const path = "/mooyah/plum/store-comp";
+  assert.equal(classify("GET", path)?.kind, "platform-admin");
+  assert.equal(classify("PUT", path)?.kind, "platform-admin");
+  assert.equal(classify("POST", path), null);
+});
+
 test("MOOYAH sales routes require their matching MOOYAH report operation", () => {
   for (const view of ["daily", "weekly", "hourly"]) {
     const path = `/mooyah/sales/${view}`;

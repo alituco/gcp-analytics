@@ -254,6 +254,7 @@ export default function WeeklySalesDashboard({
   const [loading, setLoading] = useState(true);
   const [loadingScopedVisuals, setLoadingScopedVisuals] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const isMooyah = selectedBrandKey === "mooyah";
 
   useEffect(() => {
     let cancelled = false;
@@ -303,6 +304,7 @@ export default function WeeklySalesDashboard({
             longitude: s.longitude || 0,
             weeklySales: s.weeklySales,
             lastYearWeeklySales: s.lastYearWeeklySales,
+            lastYearWeeklyTraffic: s.lastYearWeeklyTraffic,
             yesterdaySales: s.yesterdaySales ?? 0,
             salesChangePercent: s.salesChangePercent,
             weeklyTraffic: s.weeklyTraffic,
@@ -453,12 +455,18 @@ export default function WeeklySalesDashboard({
   }, [filters, liveStores]);
 
   // Calculate KPIs from filtered stores
-  const kpis = useMemo(() => calculateKPIs(filteredStores), [filteredStores]);
+  const kpis = useMemo(
+    () => calculateKPIs(filteredStores, isMooyah),
+    [filteredStores, isMooyah],
+  );
+  const changeLabel = isMooyah
+    ? `vs LY · ${kpis.matchedCompStores} matched comp ${kpis.matchedCompStores === 1 ? "store" : "stores"}`
+    : "vs last year";
 
   // Get store groups for the table
   const storeGroups = useMemo(
-    () => getStoreGroups(filteredStores),
-    [filteredStores],
+    () => getStoreGroups(filteredStores, isMooyah),
+    [filteredStores, isMooyah],
   );
 
   // Store scope for visuals and fee composition (current filtered set)
@@ -535,7 +543,6 @@ export default function WeeklySalesDashboard({
   // Use live chart data from the summary endpoint scoped to the current filters
   const chartData = liveChartData;
 
-  const isMooyah = selectedBrandKey === "mooyah";
   const channelHierarchy = isMooyah
     ? MOOYAH_REV_CENTER_HIERARCHY
     : selectedBrandKey === "dunn_brothers"
@@ -684,7 +691,12 @@ export default function WeeklySalesDashboard({
               title="Total Weekly Sales"
               value={formatCurrency(kpis.totalWeeklySales)}
               changePercent={kpis.salesChangePercent}
-              changeLabel="vs last year"
+              changeLabel={changeLabel}
+              subtitle={
+                isMooyah && !Number.isFinite(kpis.salesChangePercent)
+                  ? "Comp comparison unavailable"
+                  : undefined
+              }
               icon={
                 <i
                   className="ri-money-dollar-circle-line fs-22"
@@ -703,7 +715,12 @@ export default function WeeklySalesDashboard({
               title="Total Traffic"
               value={formatNumber(kpis.totalTraffic)}
               changePercent={kpis.trafficChangePercent}
-              changeLabel="vs last year"
+              changeLabel={changeLabel}
+              subtitle={
+                isMooyah && !Number.isFinite(kpis.trafficChangePercent)
+                  ? "Comp comparison unavailable"
+                  : undefined
+              }
               icon={
                 <i
                   className="ri-group-line fs-22"

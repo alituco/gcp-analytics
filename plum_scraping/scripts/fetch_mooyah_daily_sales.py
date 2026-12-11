@@ -305,6 +305,32 @@ def fetch_store(client, store, context, days):
         except REPORT_ERRORS:
             # Weekly cash may be unavailable. Request explicit dashboard dates below.
             pass
+    # A Monday-anchored report can omit Sunday or return cash without detail.
+    # Try the missing dates as weekly report anchors before using the dashboard.
+    def needs_weekly_detail(day):
+        row = rows.get(day)
+        return row is None or (row["status_code"] == "200" and not row.get("revenueCenters"))
+
+    for day in sorted(days - set(weeks)):
+        if not needs_weekly_detail(day):
+            continue
+        try:
+            retry = read_report(
+                client, store, context, WEEKLY, day,
+                {candidate for candidate in days if needs_weekly_detail(candidate)},
+            )
+        except REPORT_ERRORS:
+            continue
+        for candidate, row in retry.items():
+            original = rows.get(candidate)
+            if original is None:
+                rows[candidate] = row
+            elif row.get("revenueCenters") and all(
+                row[key] == original[key]
+                for key in ("net_sales", "gross_sales", "tax", "trans_count")
+            ):
+                original["revenueCenters"] = row["revenueCenters"]
+
     for day in sorted(days):
         if day in rows:
             continue

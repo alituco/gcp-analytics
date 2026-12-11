@@ -1,8 +1,13 @@
 import { Router } from "express";
-import { getMooyahSales } from "../controllers/mooyahSales.controller";
+import {
+  getMooyahSales,
+  mooyahStoreComp,
+} from "../controllers/mooyahSales.controller";
 import { requireAuth } from "../middleware/requireAuth";
 
 export const mooyahSalesRoutes = Router();
+mooyahSalesRoutes.get("/mooyah/plum/store-comp", requireAuth, mooyahStoreComp);
+mooyahSalesRoutes.put("/mooyah/plum/store-comp", requireAuth, mooyahStoreComp);
 mooyahSalesRoutes.get(
   "/mooyah/sales/daily",
   requireAuth,

@@ -12,6 +12,55 @@ import {
 requireAccessDatabaseWhenConfigured();
 
 test(
+  "MOOYAH comp seed covers the reviewed roster and preserves later edits",
+  { skip: !accessDatabaseConfigured },
+  async () => {
+    const database = await createIsolatedAccessTestDatabase("mooyah_comp_seed");
+    const db = createAccessTestPool(database.databaseUrl);
+    try {
+      await db.query(
+        "INSERT INTO brands(brand_key,display_name) VALUES('mooyah','MOOYAH') ON CONFLICT DO NOTHING",
+      );
+      await db.query("INSERT INTO franchisees(name) VALUES('Test owner')");
+      await db.query(`INSERT INTO stores(store_key,brand_key,display_name,owner_franchisee_id,comp)
+        SELECT store_key,'mooyah',store_key,f.id,comp
+        FROM franchisees f CROSS JOIN (VALUES ('204',false),('356',true),('999',true)) input(store_key,comp)
+        WHERE f.name = 'Test owner'`);
+      await db.query(
+        await readFile(
+          "src/migrations/0095_mooyah_plum_franchisees.sql",
+          "utf8",
+        ),
+      );
+      const migration = await readFile(
+        "src/migrations/0097_mooyah_comp_scorecard_seed.sql",
+        "utf8",
+      );
+      const readFlags = async () =>
+        (
+          await db.query(
+            "SELECT store_key,comp FROM stores WHERE brand_key='mooyah' ORDER BY store_key",
+          )
+        ).rows;
+      await db.query(migration);
+      assert.deepEqual(await readFlags(), [
+        { store_key: "204", comp: true },
+        { store_key: "356", comp: false },
+        { store_key: "999", comp: true },
+      ]);
+      await db.query(
+        "UPDATE stores SET comp=false WHERE brand_key='mooyah' AND store_key='204'",
+      );
+      await db.query(migration);
+      assert.equal((await readFlags())[0].comp, false);
+    } finally {
+      await db.end();
+      await database.cleanup();
+    }
+  },
+);
+
+test(
   "MOOYAH sales rollout records only the confirmed current owner and grants no access",
   { skip: !accessDatabaseConfigured },
   async () => {
