@@ -469,7 +469,7 @@ test(
         return recipe.nextEffectiveDate;
       };
       await t.test(
-        "new and changed UNSWEET TEA yields use fl oz, including copies",
+        "a workbook volume suggestion allows an explicit weight or volume yield",
         async () => {
           const tea = randomUUID();
           await db.query(
@@ -483,6 +483,16 @@ test(
            VALUES ($1,'mooyah',$2,1,1,$3,1,'1','oz',$4,'{}')`,
             [randomUUID(), tea, ingredient, imp],
           );
+          await db.query(
+            `INSERT INTO recipe_catalog.source_mappings(id,brand_key,source_system,entity_kind,recipe_id,external_id,last_import_id,source_data)
+           VALUES ($1,'mooyah','mooyah_workbook','recipe',$2,'2034',$3,'{}')`,
+            [randomUUID(), tea, imp],
+          );
+          const choice = async () =>
+            (await listRecipeChoices(date)).preps.find(
+              (item) => item.id === tea,
+            )!;
+          assert.equal((await choice()).yieldUnit, "fl oz");
           const imported = (await getRecipeEditor(tea, date))!;
           const input: SaveRecipeInput = {
             actorId: 1,
@@ -490,83 +500,26 @@ test(
             expectedRevision: imported.revision,
             recipeId: tea,
             effectiveDate: date,
-            definition: { ...imported.definition, batchYieldOz: 10 },
+            definition: { ...imported.definition, batchYieldOz: 32 },
           };
-          // Preserve a weight saved before the unit rule applied to this source.
-          const legacy = await saveRecipeVersion(input);
-          await db.query(
-            `INSERT INTO recipe_catalog.source_mappings(id,brand_key,source_system,entity_kind,recipe_id,external_id,last_import_id,source_data)
-           VALUES ($1,'mooyah','mooyah_workbook','recipe',$2,'2034',$3,'{}')`,
-            [randomUUID(), tea, imp],
-          );
-          const renamed = await saveRecipeVersion({
-            ...input,
-            expectedRevision: legacy.revision,
-            definition: { ...input.definition, name: "Brewed tea" },
-          });
-          assert.equal(
-            (await getRecipeEditor(tea, date))!.definition.batchYieldOz,
-            10,
-          );
-          const change = {
-            ...input,
-            expectedRevision: renamed.revision,
-            definition: { ...input.definition, batchYieldOz: 12 },
-          };
-          const copy = {
-            ...input,
-            recipeId: null,
-            duplicateFromRecipeId: tea,
-            expectedRevision: null,
-            effectiveDate: "2027-01-01",
-          };
-          for (const invalid of [change, copy]) {
-            await assert.rejects(
-              validateRecipeInput(invalid),
-              /finished batch volume in US fl oz/,
-            );
-            await assert.rejects(
-              saveRecipeVersion(invalid),
-              /finished batch volume in US fl oz/,
-            );
-          }
+          await validateRecipeInput(input);
+          const weight = await saveRecipeVersion(input);
+          assert.equal((await choice()).batchWeightOz, 32);
+          assert.equal((await choice()).portionUnit, null);
           const volume = {
-            ...input.definition,
+            ...imported.definition,
             batchYieldOz: null,
             batchYieldFlOz: 384,
           };
-          await validateRecipeInput({ ...change, definition: volume });
-          await saveRecipeVersion({ ...change, definition: volume });
+          await saveRecipeVersion({
+            ...input,
+            expectedRevision: weight.revision,
+            definition: volume,
+          });
           const historical = (await getRecipeEditor(tea, "2025-06-01"))!;
           assert.equal(historical.definition.batchYieldOz, null);
           assert.equal(historical.definition.batchYieldFlOz, 384);
-          const duplicate = await saveRecipeVersion({
-            ...copy,
-            definition: volume,
-          });
-          const copyEdit = {
-            ...change,
-            recipeId: duplicate.recipeId,
-            expectedRevision: duplicate.revision,
-            definition: { ...volume, batchYieldOz: 12, batchYieldFlOz: null },
-          };
-          for (const effectiveDate of [date, copy.effectiveDate]) {
-            await assert.rejects(
-              saveRecipeVersion({ ...copyEdit, effectiveDate }),
-              /finished batch volume in US fl oz/,
-            );
-          }
-          const menuCopy = await saveRecipeVersion({
-            ...copy,
-            definition: { ...volume, kind: "menu", batchYieldFlOz: null },
-          });
-          await assert.rejects(
-            saveRecipeVersion({
-              ...copy,
-              duplicateFromRecipeId: menuCopy.recipeId,
-            }),
-            /finished batch volume in US fl oz/,
-          );
+          assert.equal((await choice()).portionUnit, "fl oz");
         },
       );
       await t.test(
@@ -1238,7 +1191,7 @@ test(
           );
           assert.deepEqual(
             pending.map((f) => [f.kind, f.allowedUnits]),
-            [["prep_yield", ["fl oz"]]],
+            [["prep_yield", ["fl oz", "oz", "lb"]]],
           );
           const ctx = (await loadRecipePriceContext(
             "mooyah",
@@ -1306,7 +1259,7 @@ test(
             (await listRecipeFlags("mooyah", before))
               .filter((f) => f.subRecipeId === batchPrep)
               .map((f) => [f.kind, f.allowedUnits]),
-            [["prep_yield", ["fl oz"]]],
+            [["prep_yield", ["fl oz", "oz", "lb"]]],
           );
           assert.deepEqual(
             (await getRecipeEditor(sauceItem, date))!.definition.lines.map(
@@ -2360,6 +2313,70 @@ test(
       } finally {
         writer.release();
       }
+      await t.test(
+        "menu items can be saved as counted recipe components",
+        async () => {
+          const choice = (await listRecipeChoices(date)).menuItems.find(
+            (item) => item.id === drink,
+          );
+          assert.deepEqual(choice, {
+            id: drink,
+            name: "drink",
+            portionUnit: "ea",
+          });
+          const definition = {
+            name: "Combo with a drink",
+            kind: "menu" as const,
+            batchYieldOz: null,
+            lines: [
+              {
+                ingredientId: null,
+                subRecipeId: drink,
+                sourceComponentId: null,
+                quantity: 1,
+                unit: "ea",
+              },
+            ],
+          };
+          const input = {
+            definition,
+            effectiveDate: date,
+            actorId: 1,
+            expectedRevision: null,
+            acknowledgedImpactIds: [],
+          };
+          await validateRecipeInput(input);
+          await assert.rejects(
+            validateRecipeInput({
+              ...input,
+              definition: {
+                ...definition,
+                lines: [{ ...definition.lines[0], unit: "oz" }],
+              },
+            }),
+            /positive count/,
+          );
+          const { recipeId } = await saveRecipeVersion(input);
+          const saved = (await getRecipeEditor(recipeId, date))!;
+          assert.equal(saved.definition.lines[0].subRecipeId, drink);
+          assert.equal(saved.definition.lines[0].unit, "ea");
+          const child = (await getRecipeEditor(drink, date))!;
+          await assert.rejects(
+            validateRecipeInput({
+              ...input,
+              recipeId: drink,
+              definition: {
+                ...child.definition,
+                lines: [
+                  ...child.definition.lines,
+                  { ...definition.lines[0], subRecipeId: recipeId },
+                ],
+              },
+            }),
+            /cannot contain itself/,
+          );
+        },
+      );
       await t.test(
         "reviewing an imported SKU prices repeat purchases and holds different packs and inconsistent charges",
         async () => {

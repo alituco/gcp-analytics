@@ -8,7 +8,12 @@ import {
   type EditorState,
   type PrepBatchUnit,
 } from "./recipeEditorApi";
-import { batchYieldHistoryNote } from "./recipeEditorDisplay";
+import {
+  batchYieldHistoryNote,
+  batchYieldUnits,
+  batchYieldValues,
+  type BatchYieldInputUnit,
+} from "./recipeEditorDisplay";
 import RecipeSkeleton from "./RecipeSkeleton";
 import styles from "./RecipeEditor.module.css";
 
@@ -42,9 +47,14 @@ export function PrepYieldDialog({
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [value, setValue] = useState("");
+  const [unit, setUnit] = useState<BatchYieldInputUnit>(prep.unit);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
-  const request = useRef<{ quantity: number; id: string }>();
+  const request = useRef<{
+    quantity: number;
+    unit: BatchYieldInputUnit;
+    id: string;
+  }>();
   const quantity = Number(value);
   const valid = Number.isFinite(quantity) && quantity > 0;
   const definition = state?.definition;
@@ -85,20 +95,22 @@ export function PrepYieldDialog({
     setSaving(true);
     setError("");
     try {
-      if (request.current?.quantity !== quantity)
-        request.current = { quantity, id: crypto.randomUUID() };
+      if (
+        request.current?.quantity !== quantity ||
+        request.current.unit !== unit
+      )
+        request.current = { quantity, unit, id: crypto.randomUUID() };
       await publishRecipe(prep.id, {
         effectiveDate: date,
         definition: {
           ...definition,
-          batchYieldOz: prep.unit === "oz" ? quantity : null,
-          batchYieldFlOz: prep.unit === "fl oz" ? quantity : null,
+          ...batchYieldValues(quantity, unit),
         },
         expectedRevision: state.revision,
         acknowledgedImpactIds: state.impact.map((recipe) => recipe.recipeId),
         requestId: request.current.id,
       });
-      onRefresh(`Saved ${quantity} ${prep.unit} per batch of ${prep.name}.`);
+      onRefresh(`Saved ${quantity} ${unit} per batch of ${prep.name}.`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         onRefresh(
@@ -161,7 +173,7 @@ export function PrepYieldDialog({
                   <table aria-label="Ingredients for one batch">
                     <thead>
                       <tr>
-                        <th scope="col">Ingredient or prep</th>
+                        <th scope="col">Ingredient or recipe</th>
                         <th scope="col">Recipe amount</th>
                       </tr>
                     </thead>
@@ -170,7 +182,7 @@ export function PrepYieldDialog({
                         <tr key={line.sourceComponentId ?? index}>
                           <th scope="row">
                             {line.targetName ??
-                              (line.subRecipeId ? "Prep" : "Ingredient")}
+                              (line.subRecipeId ? "Recipe" : "Ingredient")}
                           </th>
                           <td>
                             {line.quantity == null
@@ -202,11 +214,11 @@ export function PrepYieldDialog({
                 </details>
               </section>
               <label className={styles.label} htmlFor="add-prep-yield-amount">
-                Finished {prep.unit === "oz" ? "weight" : "volume"} of the whole
-                batch ({prep.unit})
+                Finished {unit === "fl oz" ? "volume" : "weight"} of the whole
+                batch
               </label>
               <p id="add-prep-yield-help" className={styles.yieldHelp}>
-                {prep.unit === "oz" ? "Weigh" : "Measure the volume of"} all the
+                {unit === "fl oz" ? "Measure the volume of" : "Weigh"} all the
                 usable {definition.name} you get after preparing the batch
                 above.
               </p>
@@ -223,7 +235,18 @@ export function PrepYieldDialog({
                   value={value}
                   onChange={(event) => setValue(event.target.value)}
                 />
-                <span>{prep.unit}</span>
+                <select
+                  aria-label="Batch yield unit"
+                  value={unit}
+                  disabled={saving}
+                  onChange={(event) =>
+                    setUnit(event.target.value as BatchYieldInputUnit)
+                  }
+                >
+                  {batchYieldUnits.map((option) => (
+                    <option key={option}>{option}</option>
+                  ))}
+                </select>
               </div>
               <p className={styles.measurementImpact}>
                 {batchYieldHistoryNote}

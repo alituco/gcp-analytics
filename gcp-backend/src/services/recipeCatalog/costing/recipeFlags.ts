@@ -40,7 +40,9 @@ type PurchasePortion = {
   unit: PurchaseUnit;
   workbookAmount: string | null;
 };
-type Choices = Awaited<ReturnType<typeof recipePortionChoices>>;
+type EditorChoices = Awaited<ReturnType<typeof recipePortionChoices>>;
+type Choices = Pick<EditorChoices, "ingredients" | "preps"> &
+  Partial<Pick<EditorChoices, "menuItems">>;
 type RecipeLink = { id: string; name: string };
 type ViaPrep = RecipeLink & { workbookAmount: string };
 type RecipeKind = "menu" | "prep" | "recipe";
@@ -366,9 +368,9 @@ function purchaseEvidence(
 // A recorded yield determines compatible units. With no yield, homogeneous
 // inputs suggest the measuring unit without asserting a finished amount.
 function batchPortionUnits(brand: string, prep: HistoryRecipe): Unit[] {
+  if (prep.batchYieldOz) return ["oz"];
   const unit = workbookPrepYieldUnit(brand, prep.sourceId);
   if (unit) return [unit];
-  if (prep.batchYieldOz) return ["oz"];
   if (prep.batchYieldFlOz || prep.workbookVolumeYield) return ["fl oz"];
   const inputUnits = new Set(
     prep.components.map((input) => physicalQuantity(1, input.unit)?.unit),
@@ -462,10 +464,11 @@ export function collectRecipeFlags(
     }
   }
   const fixedUnits = new Map(
-    [...choices.ingredients, ...choices.preps].map((item) => [
-      item.id,
-      item.portionUnit,
-    ]),
+    [
+      ...choices.ingredients,
+      ...choices.preps,
+      ...(choices.menuItems ?? []),
+    ].map((item) => [item.id, item.portionUnit]),
   );
   const importedGraph = new Map(
     costGraphAt(brand, saved, "").map((r) => [r.id, r]),
@@ -644,7 +647,8 @@ export function collectRecipeFlags(
       workbookAmount: null,
       currentAmount: null,
       estimate: null,
-      allowedUnits: yieldUnit === "fl oz" ? ["fl oz"] : ["oz", "lb"],
+      allowedUnits:
+        yieldUnit === "fl oz" ? ["fl oz", "oz", "lb"] : ["oz", "lb", "fl oz"],
       question: `How much finished ${child.name} does one batch produce?`,
       relatedRecipes: [],
     };
@@ -731,8 +735,10 @@ export function collectRecipeFlags(
       const target = line.ingredientId ?? line.childId!;
       const fixed =
         fixedUnits.get(target) ??
-        workbookPrepYieldUnit(brand, child?.sourceId) ??
-        (child?.batchYieldFlOz ? "fl oz" : null);
+        (child?.batchYieldOz
+          ? null
+          : (workbookPrepYieldUnit(brand, child?.sourceId) ??
+            (child?.batchYieldFlOz ? "fl oz" : null)));
       const measured = physicalQuantity(line.quantity, line.unit);
       const allocation = child ? prepFraction(recipe, line, child) : null;
       const confirmed =

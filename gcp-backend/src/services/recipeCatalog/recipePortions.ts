@@ -84,11 +84,15 @@ export async function recipePortionChoices(
   db: Pick<PoolClient, "query">,
   brand: string,
   date: string,
-  targets?: { ingredients: string[]; preps: string[] },
+  targets?: { ingredients: string[]; recipes: string[] },
 ) {
   const {
     rows: [result],
-  } = await db.query<{ ingredients: IngredientRow[]; preps: PrepRow[] }>(
+  } = await db.query<{
+    ingredients: IngredientRow[];
+    preps: PrepRow[];
+    menuItems: { id: string; name: string }[];
+  }>(
     `WITH versions AS (SELECT * FROM recipe_catalog.effective_recipe_versions($1,$2::date)),
        recipe_units AS (
          SELECT c.ingredient_id,array_agg(DISTINCT c.unit_raw) AS units
@@ -102,6 +106,12 @@ export async function recipePortionChoices(
          FROM recipe_catalog.ingredients i JOIN recipe_catalog.imports imp ON imp.id=i.source_import_id
          LEFT JOIN recipe_units u ON u.ingredient_id=i.id
          WHERE i.brand_key=$1 AND imp.status='active' AND ($3::uuid[] IS NULL OR i.id=ANY($3))
+       ), menu_items AS (
+         SELECT r.id,COALESCE(v.name,r.name) AS name
+         FROM recipe_catalog.recipes r JOIN recipe_catalog.imports imp ON imp.id=r.source_import_id
+         LEFT JOIN versions v ON v.recipe_id=r.id
+         WHERE r.brand_key=$1 AND COALESCE(v.kind,r.kind)='menu' AND ($4::uuid[] IS NULL OR r.id=ANY($4))
+           AND (v.id IS NOT NULL OR (imp.status='active' AND imp.source_system<>'dashboard_editor'))
        ), preps AS (
          SELECT r.id,COALESCE(v.name,r.name) AS name,rm.external_id AS "sourceId",
                 COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -134,14 +144,19 @@ export async function recipePortionChoices(
            AND (v.id IS NOT NULL OR (imp.status='active' AND imp.source_system<>'dashboard_editor'))
        )
      SELECT COALESCE((SELECT jsonb_agg(i ORDER BY i.name,i.id) FROM ingredients i),'[]') AS ingredients,
-            COALESCE((SELECT jsonb_agg(p ORDER BY p.name,p.id) FROM preps p),'[]') AS preps`,
-    [brand, date, targets?.ingredients ?? null, targets?.preps ?? null],
+            COALESCE((SELECT jsonb_agg(p ORDER BY p.name,p.id) FROM preps p),'[]') AS preps,
+            COALESCE((SELECT jsonb_agg(m ORDER BY m.name,m.id) FROM menu_items m),'[]') AS "menuItems"`,
+    [brand, date, targets?.ingredients ?? null, targets?.recipes ?? null],
   );
   return {
     ingredients: result.ingredients.map((row) => ({
       id: row.id,
       name: row.name,
       portionUnit: ingredientPortionUnit(row),
+    })),
+    menuItems: result.menuItems.map((row) => ({
+      ...row,
+      portionUnit: "ea" as const,
     })),
     preps: result.preps.map((row) => {
       let timeline = row.versions;
@@ -168,7 +183,8 @@ export async function recipePortionChoices(
               (v) => v.sequence,
             )
           : selected;
-      const yieldUnit = workbookPrepYieldUnit(brand, row.sourceId);
+      const preferredUnit = workbookPrepYieldUnit(brand, row.sourceId);
+      const yieldUnit = measured.batchYieldOz == null ? preferredUnit : null;
       const batchVolumeFlOz =
         measured.batchYieldFlOz ??
         (measured.batchYieldOz === null

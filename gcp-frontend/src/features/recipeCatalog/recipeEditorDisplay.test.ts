@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   batchYieldField,
+  batchYieldValues,
   describeChange,
   businessDate,
   editablePortionUnit,
@@ -24,27 +25,49 @@ import type {
 import { saveProductMeasurement } from "./recipeEditorApi";
 import { ApiError } from "@/src/lib/api/client";
 
-test("a volume-only prep yield stays in fl oz even with no saved yield or fixed portion unit", () => {
+test("a prep yield defaults to the suggested or saved unit and supports weight or volume entry", () => {
   const prep = { id: "tea", name: "UNSWEET TEA", yieldUnit: "fl oz" as const };
-  const empty = { batchYieldOz: null, batchYieldFlOz: null };
-  assert.deepEqual(batchYieldField(prep, "oz", empty), {
+  assert.deepEqual(batchYieldField(prep, null, batchYieldValues(null, "oz")), {
     unit: "fl oz",
-    fixedUnit: "fl oz",
     quantity: null,
   });
-  assert.equal(
-    batchYieldField(prep, "lb", { ...empty, batchYieldFlOz: 128 }).quantity,
-    128,
-  );
-  assert.equal(
-    batchYieldField(prep, "oz", { ...empty, batchYieldOz: 16 }).quantity,
-    null,
-  );
-  assert.deepEqual(batchYieldField(undefined, "lb", { batchYieldOz: 16 }), {
+  const weight = { batchYieldOz: 24, batchYieldFlOz: null };
+  assert.deepEqual(batchYieldValues(24, "oz"), weight);
+  assert.deepEqual(batchYieldValues(1.5, "lb"), weight);
+  assert.deepEqual(batchYieldField(prep, "lb", weight), {
     unit: "lb",
-    fixedUnit: undefined,
-    quantity: 1,
+    quantity: 1.5,
   });
+  assert.deepEqual(batchYieldField(prep, null, weight), {
+    unit: "oz",
+    quantity: 24,
+  });
+  const volume = { batchYieldOz: null, batchYieldFlOz: 128 };
+  assert.deepEqual(batchYieldValues(128, "fl oz"), volume);
+  assert.deepEqual(batchYieldField(prep, null, volume), {
+    unit: "fl oz",
+    quantity: 128,
+  });
+  assert.equal(batchYieldField(prep, "oz", volume).quantity, null);
+});
+
+test("adding a menu item starts with one each and keeps its recipe link", () => {
+  assert.deepEqual(
+    lineForChoice({
+      id: "fries",
+      name: "Personal Fries",
+      type: "menu",
+      portionUnit: "ea",
+    }),
+    {
+      ingredientId: null,
+      subRecipeId: "fries",
+      sourceComponentId: null,
+      quantity: 1,
+      unit: "ea",
+      targetName: "Personal Fries",
+    },
+  );
 });
 
 test("measurements require a positive measured weight and identify the purchase portion", () => {
