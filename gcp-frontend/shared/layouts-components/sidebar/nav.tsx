@@ -57,19 +57,6 @@ export const MENUITEMS: any = [
   },
 
   {
-    moduleId: "reciprofity-recipes",
-    path: "/app/analytics/reciprofity-recipes",
-    type: "link",
-    active: false,
-    selected: false,
-    title: "Recipe Viewer",
-    requiredCapability: "mooyah.recipes.manage",
-    icon: (
-      <i className="ri-book-open-line side-menu__icon" aria-hidden="true" />
-    ),
-  },
-
-  {
     title: "Dashboards",
     icon: Dashboardicon,
     type: "sub",
