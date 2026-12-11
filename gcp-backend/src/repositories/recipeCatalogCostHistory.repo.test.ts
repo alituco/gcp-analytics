@@ -1649,12 +1649,18 @@ test("current detail retains tied purchases, direct prep batch prices and prior-
       assert.match(sql, /ranked WHERE latest_date=1/);
       assert.match(
         sql,
-        /scoped_cost_observations AS MATERIALIZED[\s\S]+candidate.product_id=o.product_id[\s\S]+candidate.ingredient_id=ANY\(\$3::uuid\[\]\)/,
+        /scoped_cost_observations AS MATERIALIZED \(\s+SELECT o\.\*,links\.ingredient_id FROM cost_observations o\s+JOIN links ON links\.product_id=o\.product_id/,
       );
       assert.match(
         sql,
-        /JOIN scoped_cost_observations o ON o.id=latest.observation_id/,
+        /JOIN scoped_cost_observations o ON o\.id=latest\.observation_id AND o\.ingredient_id=latest\.ingredient_id/,
       );
+      assert.equal(
+        [...sql.matchAll(/scoped_link\.ingredient_id=ANY\(\$3::uuid\[\]\)/g)]
+          .length,
+        2,
+      );
+      assert.match(sql, /recipe_catalog\.itrade_case_quantity\(/);
       assert.match(sql, /AND o.status='eligible' AND o.order_uom='CS'/);
       assert.match(sql, /UNION ALL[\s\S]+AND o.status<>'eligible' AND/);
       assert.match(sql, /o.status='pack_unverified'/);
