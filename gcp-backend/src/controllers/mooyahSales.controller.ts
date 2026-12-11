@@ -19,6 +19,7 @@ export function getMooyahSales(view: MooyahSalesView) {
             "storeId",
             "lookback",
             ...(view === "hourly" ? ["period", "weekday"] : []),
+            ...(view === "weekly" ? ["includeRevenueCenters"] : []),
           ].includes(key),
       )
     ) {
@@ -38,6 +39,14 @@ export function getMooyahSales(view: MooyahSalesView) {
         lookback > 371)
     )
       return response.status(400).json({ error: "invalid_lookback" });
+    const includeRevenueCenters = request.query.includeRevenueCenters;
+    if (
+      includeRevenueCenters !== undefined &&
+      (includeRevenueCenters !== "1" || !lookback)
+    )
+      return response
+        .status(400)
+        .json({ error: "invalid_revenue_center_filter" });
     const period = request.query.period ?? "DAY";
     if (period !== "DAY" && period !== "WTD" && period !== "4W")
       return response.status(400).json({ error: "invalid_period" });
@@ -70,6 +79,7 @@ export function getMooyahSales(view: MooyahSalesView) {
         period,
         weekday === undefined ? null : Number(weekday),
         lookback,
+        includeRevenueCenters === "1",
       );
       if (!lookback) return response.json(report);
       let fiscal: Partial<Record<"PTD" | "QTD" | "YTD", string>> = {};

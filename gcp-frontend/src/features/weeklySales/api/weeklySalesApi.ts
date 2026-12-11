@@ -1,4 +1,4 @@
-import { weeklyData } from "../../mooyahSales/sharedSales";
+import { mooyahWeeklyVisuals, weeklyData } from "../../mooyahSales/sharedSales";
 import { apiGet } from "@/src/lib/api/client";
 import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
 
@@ -66,6 +66,7 @@ type WeeklyChannelMixResponse = {
   weeks: number;
   start: string;
   channels: WeeklyChannelDatum[];
+  missingStoreDays?: number;
 };
 
 export type StoreWeeklyHistoryResponse = {
@@ -132,13 +133,9 @@ export function fetchWeeklyChannelMix(
   signal?: AbortSignal,
 ): Promise<WeeklyChannelMixResponse> {
   if (brand === "mooyah")
-    return Promise.resolve({
-      brand,
-      asOf: asOf ?? "",
-      weeks,
-      start: "",
-      channels: [],
-    });
+    return mooyahWeeklyVisuals(weeks, asOf, storeIds, signal).then(
+      (result) => result.channelMix,
+    );
   return apiGet<WeeklyChannelMixResponse>(
     `/api/${brandPath(brand)}/weekly-channel-mix${queryString({
       weeks,
@@ -147,6 +144,25 @@ export function fetchWeeklyChannelMix(
     })}`,
     { signal },
   );
+}
+
+export async function fetchWeeklyVisuals(
+  brand: AnalyticsBrand,
+  weeks: number,
+  asOf: string,
+  storeIds: number[],
+  signal: AbortSignal,
+): Promise<{
+  summary: WeeklySummaryResponse;
+  channelMix: WeeklyChannelMixResponse;
+}> {
+  if (brand === "mooyah")
+    return mooyahWeeklyVisuals(weeks, asOf, storeIds, signal);
+  const [summary, channelMix] = await Promise.all([
+    fetchWeeklySummary(brand, weeks, asOf, storeIds, signal),
+    fetchWeeklyChannelMix(brand, weeks, asOf, storeIds, signal),
+  ]);
+  return { summary, channelMix };
 }
 
 export function fetchStoreWeeklyHistory(

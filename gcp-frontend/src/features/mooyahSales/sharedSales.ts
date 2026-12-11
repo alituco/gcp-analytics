@@ -41,10 +41,13 @@ export function loadFacts(
   date?: string,
   signal?: AbortSignal,
   storeId?: number,
+  includeRevenueCenters = false,
 ) {
   const query = new URLSearchParams({ lookback: String(lookback) });
   if (date) query.set("date", date);
   if (storeId) query.set("storeId", String(storeId));
+  if (grain === "weekly" && includeRevenueCenters)
+    query.set("includeRevenueCenters", "1");
   return apiGet<Facts>(`/api/mooyah/sales/${grain}?${query}`, { signal });
 }
 export function directory(report: Facts): Store[] {
@@ -209,67 +212,87 @@ const EXCLUDED_REVENUE_CENTERS = new Set([
   "kiosk any",
 ]);
 
-export function mooyahRevenueCenters(
+function aggregateRevenueCenters(
   report: Facts,
   keys: number[] | undefined,
-  range: string,
+  start: string,
 ) {
   const stores = report.stores.filter(
     (store) => !keys || keys.includes(Number(store.storeKey)),
   );
   const ids = new Set(stores.map((store) => store.id));
-  const source = (report.revenue_centers ?? []).filter((row) =>
-    ids.has(row.storeId),
-  );
-  function aggregate(start: string) {
-    const rows = source.filter(
-      (row) => row.date >= start && row.date <= report.date,
-    );
-    const values = new Map<
-      string,
-      { name: string; netCents: number; checks: number }
-    >();
-    for (const row of rows) {
-      for (const center of row.centers) {
-        if (
-          EXCLUDED_REVENUE_CENTERS.has(
-            center.name.trim().toLowerCase().replace(/\s+/g, " "),
-          )
+  const selected = (row: { storeId: number; date: string }) =>
+    ids.has(row.storeId) && row.date >= start && row.date <= report.date;
+  const rows = (report.revenue_centers ?? []).filter(selected);
+  const values = new Map<
+    string,
+    { name: string; netCents: number; checks: number }
+  >();
+  for (const row of rows) {
+    for (const center of row.centers) {
+      if (
+        EXCLUDED_REVENUE_CENTERS.has(
+          center.name.trim().toLowerCase().replace(/\s+/g, " "),
         )
-          continue;
-        const total = values.get(center.name) ?? {
-          name: center.name,
-          netCents: 0,
-          checks: 0,
-        };
-        total.netCents += center.netCents;
-        total.checks += center.checks;
-        values.set(center.name, total);
-      }
+      )
+        continue;
+      const total = values.get(center.name) ?? {
+        name: center.name,
+        netCents: 0,
+        checks: 0,
+      };
+      total.netCents += center.netCents;
+      total.checks += center.checks;
+      values.set(center.name, total);
     }
-    const reports = new Set(rows.map((row) => row.storeId + "/" + row.date));
-    const missing = report.days.filter(
-      (row) =>
-        ids.has(row.storeId) &&
-        row.date >= start &&
-        row.date <= report.date &&
-        !reports.has(row.storeId + "/" + row.date),
-    ).length;
-    return {
-      centers: [...values.values()].sort((a, b) => b.netCents - a.netCents),
-      missing,
-    };
   }
-  const mix = aggregate(first(report.date, "1M"));
-  const detail = aggregate(first(report.date, range));
-  const applicable = mix.centers.filter((row) => row.netCents > 0);
+  const reports = new Set(rows.map((row) => row.storeId + "/" + row.date));
+  const missing = report.days.filter(
+    (row) =>
+      selected(row) &&
+      (row.netCents !== 0 ||
+        row.grossCents !== 0 ||
+        row.taxCents !== 0 ||
+        row.checks !== 0) &&
+      !reports.has(row.storeId + "/" + row.date),
+  );
+  return {
+    centers: [...values.values()].sort((a, b) => b.netCents - a.netCents),
+    missing: missing.length,
+  };
+}
+
+function channelMix(
+  centers: ReturnType<typeof aggregateRevenueCenters>["centers"],
+) {
+  const applicable = centers.filter((row) => row.netCents > 0);
   const total = applicable.reduce((sum, row) => sum + row.netCents, 0);
-  const hierarchy = MOOYAH_REV_CENTER_HIERARCHY;
-  const channels = applicable.map((row) => ({
+  return applicable.map((row) => ({
     channel: row.name,
     revCenterId: row.name,
-    value: (100 * row.netCents) / total,
-    color: getHierarchyLeafColor(hierarchy, row.name),
+    netSales: row.netCents / 100,
+    checkCount: row.checks,
+    pct: (100 * row.netCents) / total,
+  }));
+}
+
+export function mooyahRevenueCenters(
+  report: Facts,
+  keys: number[] | undefined,
+  range: string,
+) {
+  const mix = aggregateRevenueCenters(report, keys, first(report.date, "1M"));
+  const detail = aggregateRevenueCenters(
+    report,
+    keys,
+    first(report.date, range),
+  );
+  const hierarchy = MOOYAH_REV_CENTER_HIERARCHY;
+  const channels = channelMix(mix.centers).map((row) => ({
+    channel: row.channel,
+    revCenterId: row.revCenterId,
+    value: row.pct,
+    color: getHierarchyLeafColor(hierarchy, row.revCenterId),
   }));
   return {
     channels,
@@ -284,6 +307,23 @@ export function mooyahRevenueCenters(
       avgCheck: row.checks ? row.netCents / 100 / row.checks : 0,
       compSales: 0,
     })),
+  };
+}
+
+export function mooyahWeeklyChannelMix(
+  report: Facts,
+  weeks: number,
+  keys?: number[],
+) {
+  const start = shift(report.date, 1 - 7 * weeks);
+  const mix = aggregateRevenueCenters(report, keys, start);
+  return {
+    brand: "mooyah",
+    asOf: report.date,
+    weeks,
+    start,
+    channels: channelMix(mix.centers),
+    missingStoreDays: mix.missing,
   };
 }
 
@@ -523,6 +563,32 @@ export async function weeklyData(
     weeklyData: weeksData(r, weeks, keys),
   };
 }
+
+export async function mooyahWeeklyVisuals(
+  weeks: number,
+  asOf?: string,
+  keys?: number[],
+  signal?: AbortSignal,
+) {
+  const report = await loadFacts(
+    "weekly",
+    7 * weeks,
+    asOf,
+    signal,
+    undefined,
+    true,
+  );
+  return {
+    summary: {
+      brand: "mooyah",
+      asOf: report.date,
+      weeks,
+      weeklyData: weeksData(report, weeks, keys),
+    },
+    channelMix: mooyahWeeklyChannelMix(report, weeks, keys),
+  };
+}
+
 export async function hourlyDashboard(
   store: string,
   period: HourlyPeriod,

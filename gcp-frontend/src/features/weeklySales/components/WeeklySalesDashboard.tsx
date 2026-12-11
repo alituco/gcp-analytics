@@ -18,9 +18,8 @@ import StoreTable from "./StoreTable";
 
 import { getStoreGroups, calculateKPIs } from "../data/placeholderData";
 import {
-  fetchWeeklyChannelMix,
   fetchWeeklyStores,
-  fetchWeeklySummary,
+  fetchWeeklyVisuals,
   type WeeklyStore,
   type WeeklyPoint,
   type WeeklyChannelDatum,
@@ -31,6 +30,7 @@ import {
 } from "../../dailySales/revCenters";
 import {
   DUNN_REV_CENTER_HIERARCHY,
+  MOOYAH_REV_CENTER_HIERARCHY,
   getHierarchyLabel,
   getHierarchyLeafColor,
 } from "../../dailySales/data/revCenterHierarchy";
@@ -248,6 +248,7 @@ export default function WeeklySalesDashboard({
   const [channelMixData, setChannelMixData] = useState<WeeklyChannelDatum[]>(
     [],
   );
+  const [missingChannelMixDays, setMissingChannelMixDays] = useState(0);
   const [cateringFees, setCateringFees] = useState<BackendFeeRow[]>([]);
   const [weeklyAsOf, setWeeklyAsOf] = useState<string>("");
   const [loading, setLoading] = useState(true);
@@ -268,6 +269,7 @@ export default function WeeklySalesDashboard({
         setLiveStores([]);
         setLiveChartData([]);
         setChannelMixData([]);
+        setMissingChannelMixDays(0);
         setCateringFees([]);
         const storesResp = await fetchWeeklyStores(
           selectedBrandKey,
@@ -484,6 +486,7 @@ export default function WeeklySalesDashboard({
     if (filteredStoreIds.length === 0) {
       setLiveChartData([]);
       setChannelMixData([]);
+      setMissingChannelMixDays(0);
       setLoadingScopedVisuals(false);
       return;
     }
@@ -492,32 +495,25 @@ export default function WeeklySalesDashboard({
     const controller = new AbortController();
     setLoadingScopedVisuals(true);
 
-    Promise.all([
-      fetchWeeklySummary(
-        selectedBrandKey,
-        weeks,
-        weeklyAsOf,
-        filteredStoreIds,
-        controller.signal,
-      ),
-      fetchWeeklyChannelMix(
-        selectedBrandKey,
-        weeks,
-        weeklyAsOf,
-        filteredStoreIds,
-        controller.signal,
-      ),
-    ])
-      .then(([summaryResp, channelResp]) => {
+    fetchWeeklyVisuals(
+      selectedBrandKey,
+      weeks,
+      weeklyAsOf,
+      filteredStoreIds,
+      controller.signal,
+    )
+      .then(({ summary, channelMix }) => {
         if (cancelled) return;
-        setLiveChartData(summaryResp.weeklyData.map(mapWeeklyPoint));
-        setChannelMixData(channelResp.channels);
+        setLiveChartData(summary.weeklyData.map(mapWeeklyPoint));
+        setChannelMixData(channelMix.channels);
+        setMissingChannelMixDays(channelMix.missingStoreDays ?? 0);
       })
       .catch((err) => {
         if (cancelled) return;
         console.error("[WeeklySales] scoped visuals:", err);
         setLiveChartData([]);
         setChannelMixData([]);
+        setMissingChannelMixDays(0);
       })
       .finally(() => {
         if (!cancelled) setLoadingScopedVisuals(false);
@@ -539,22 +535,27 @@ export default function WeeklySalesDashboard({
   // Use live chart data from the summary endpoint scoped to the current filters
   const chartData = liveChartData;
 
+  const isMooyah = selectedBrandKey === "mooyah";
+  const channelHierarchy = isMooyah
+    ? MOOYAH_REV_CENTER_HIERARCHY
+    : selectedBrandKey === "dunn_brothers"
+      ? DUNN_REV_CENTER_HIERARCHY
+      : undefined;
+
   // Map channel mix to SalesChannelDatum for the pie chart
   const channelSlices = useMemo((): SalesChannelDatum[] => {
     if (!channelMixData.length) return [];
     return channelMixData.map((c) => ({
-      channel:
-        selectedBrandKey === "dunn_brothers"
-          ? getHierarchyLabel(DUNN_REV_CENTER_HIERARCHY, c.revCenterId)
-          : formatRevCenterLabel(c.revCenterId),
+      channel: channelHierarchy
+        ? getHierarchyLabel(channelHierarchy, c.revCenterId)
+        : formatRevCenterLabel(c.revCenterId),
       value: c.pct,
-      color:
-        selectedBrandKey === "dunn_brothers"
-          ? getHierarchyLeafColor(DUNN_REV_CENTER_HIERARCHY, c.revCenterId)
-          : getRevCenterColor(c.revCenterId),
+      color: channelHierarchy
+        ? getHierarchyLeafColor(channelHierarchy, c.revCenterId)
+        : getRevCenterColor(c.revCenterId),
       revCenterId: c.revCenterId,
     }));
-  }, [channelMixData, selectedBrandKey]);
+  }, [channelMixData, channelHierarchy]);
 
   const feeScopeLabel =
     filteredStoreIds.length === 1 ? "this store" : "selected stores";
@@ -768,9 +769,15 @@ export default function WeeklySalesDashboard({
               data={channelSlices}
               title="Channel Mix"
               loading={loadingScopedVisuals}
-              hierarchy={
-                selectedBrandKey === "dunn_brothers"
-                  ? DUNN_REV_CENTER_HIERARCHY
+              hierarchy={channelHierarchy}
+              emptyMessage={
+                isMooyah
+                  ? "No Plum revenue-center reports for these filters."
+                  : undefined
+              }
+              coverageNote={
+                isMooyah && missingChannelMixDays > 0 && !loadingScopedVisuals
+                  ? `${missingChannelMixDays} store-days missing a Plum breakdown`
                   : undefined
               }
             />

@@ -63,6 +63,7 @@ export async function readMooyahSales(
   hourlyPeriod: MooyahHourlyPeriod = "DAY",
   weekday: number | null = null,
   lookback: number | null = null,
+  includeRevenueCenters = false,
 ): Promise<SalesReport> {
   const execution = getAccessExecution();
   const operation = execution?.operation;
@@ -202,7 +203,8 @@ export async function readMooyahSales(
     FROM daypart_totals),'[]'::jsonb) AS dayparts`
     : "";
   const revenueCenters =
-    view === "daily" && lookback
+    lookback &&
+    (view === "daily" || (view === "weekly" && includeRevenueCenters))
       ? `,coalesce((SELECT jsonb_agg(jsonb_build_object(
       'storeId',r.store_id,'date',r.business_date,'centers',r.centers))
     FROM public.mooyah_plum_revenue_centers r JOIN authorized_days d

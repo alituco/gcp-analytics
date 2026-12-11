@@ -190,23 +190,28 @@ test(
           assert.equal(r.history.at(-1)?.priorNetCents, null);
         });
       }
+      for (const view of ["daily", "weekly"] as const) {
+        await runWithAccessExecution(execution(view), async () => {
+          const labeled = await readMooyahSales(
+            view,
+            "2026-12-09",
+            null,
+            db,
+            "DAY",
+            null,
+            30,
+            view === "weekly",
+          );
+          assert.deepEqual(labeled.revenue_centers, [
+            {
+              storeId: 21,
+              date: "2026-12-09",
+              centers: [{ name: "Dine In", netCents: 1500, checks: 2 }],
+            },
+          ]);
+        });
+      }
       await runWithAccessExecution(execution("daily"), async () => {
-        const labeled = await readMooyahSales(
-          "daily",
-          "2026-12-09",
-          null,
-          db,
-          "DAY",
-          null,
-          30,
-        );
-        assert.deepEqual(labeled.revenue_centers, [
-          {
-            storeId: 21,
-            date: "2026-12-09",
-            centers: [{ name: "Dine In", netCents: 1500, checks: 2 }],
-          },
-        ]);
         const report = await readMooyahSales("daily", null, null, db);
         assert.equal(report.date, "2026-12-08");
         assert.deepEqual(

@@ -7,6 +7,7 @@ import {
   mooyahDayparts,
   mooyahRevenueCenters,
 } from "./sharedSales";
+import { fetchWeeklyVisuals } from "../weeklySales/api/weeklySalesApi";
 import type { SalesReport } from "./report";
 
 const date = "2026-12-03";
@@ -135,4 +136,80 @@ test("revenue center cards use scoped Plum names under the shared drilldown grou
     model.channels.reduce((total, row) => total + row.value, 0),
     100,
   );
+});
+
+test("MOOYAH Weekly Sales gets trend and scoped Channel Mix from one weekly request", async (t) => {
+  const scope = new AbortController();
+  const earlier = "2026-11-03";
+  const missing = "2026-11-19";
+  const closed = "2026-11-20";
+  const facts = {
+    ...report,
+    days: [
+      report.days[0],
+      { ...report.days[0], date: missing },
+      {
+        storeId: 41,
+        date: closed,
+        netCents: 0,
+        grossCents: 0,
+        taxCents: 0,
+        checks: 0,
+      },
+      { ...report.days[0], storeId: 67 },
+    ],
+    revenue_centers: [
+      {
+        storeId: 41,
+        date,
+        centers: [
+          { name: "Dine In", netCents: 1000, checks: 2 },
+          { name: "Kiosk Any", netCents: 9000, checks: 5 },
+        ],
+      },
+      {
+        storeId: 41,
+        date: earlier,
+        centers: [{ name: "To Go", netCents: 2500, checks: 5 }],
+      },
+      {
+        storeId: 67,
+        date,
+        centers: [{ name: "Catering", netCents: 9000, checks: 3 }],
+      },
+    ],
+  };
+  const request = t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: string, init: RequestInit) => {
+      assert.match(
+        url,
+        /\/api\/mooyah\/sales\/weekly\?lookback=28&date=2026-12-03&includeRevenueCenters=1$/,
+      );
+      assert.equal(init.signal, scope.signal);
+      return Response.json(facts);
+    },
+  );
+  const { summary, channelMix } = await fetchWeeklyVisuals(
+    "mooyah",
+    4,
+    date,
+    [101],
+    scope.signal,
+  );
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(summary.asOf, date);
+  assert.ok(summary.weeklyData.length > 0);
+  assert.equal(channelMix.start, "2026-11-06");
+  assert.equal(channelMix.missingStoreDays, 1);
+  assert.deepEqual(channelMix.channels, [
+    {
+      channel: "Dine In",
+      revCenterId: "Dine In",
+      netSales: 10,
+      checkCount: 2,
+      pct: 100,
+    },
+  ]);
 });
