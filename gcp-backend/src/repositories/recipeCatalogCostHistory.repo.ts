@@ -1,6 +1,7 @@
 import {
   changedReviewedPack,
   reviewedPurchaseCtes,
+  scopedReviewedPurchaseCtes,
 } from "./recipeCatalogReviewedPurchases";
 import { loadViewerStoreRoster } from "./recipeViewerStoreRoster";
 import { pool } from "../config/db";
@@ -79,27 +80,21 @@ async function loadLinkedPurchases(
   // calculator already ignores its future price. Reviews need only prices to date.
   const preferPast =
     cutoff && !measurementsOnly ? "(o.purchase_date <= $4::date) DESC, " : "";
-  // Rank only invoices for ingredients in the requested recipes. Both branches
-  // and the final price lookup reuse that subset, including reviewed cases.
+  // Match products to ingredients once before filtering the eligible and held
+  // purchase branches. Carry the ingredient through ranking and price lookup.
   const snapshotColumns =
-    "o.id AS observation_id,links.ingredient_id,o.product_id,o.store_id,o.purchase_date";
+    "o.id AS observation_id,o.ingredient_id,o.product_id,o.store_id,o.purchase_date";
   const snapshotSource = `FROM scoped_cost_observations o
-         JOIN recipe_catalog.purchase_imports imported ON imported.brand_key=o.brand_key AND imported.id=o.import_id AND imported.status='active'
-         JOIN links ON links.product_id=o.product_id`;
+         JOIN recipe_catalog.purchase_imports imported ON imported.brand_key=o.brand_key AND imported.id=o.import_id AND imported.status='active'`;
   const snapshotWindow = `${importWindow}${cutoff && measurementsOnly ? " AND o.purchase_date <= $4::date" : ""}`;
   const latestRows = snapshot
     ? `, links AS MATERIALIZED (
              SELECT link.ingredient_id,link.product_id FROM recipe_catalog.ingredient_products link
              WHERE link.brand_key=$1 AND ${validLinks}
            ), scoped_cost_observations AS MATERIALIZED (
-             SELECT o.* FROM cost_observations o
+             SELECT o.*,links.ingredient_id FROM cost_observations o
+             JOIN links ON links.product_id=o.product_id
              WHERE o.brand_key=$1 AND o.import_id=ANY($2::uuid[])
-               AND EXISTS (
-                 SELECT 1 FROM recipe_catalog.ingredient_products candidate
-                 WHERE candidate.brand_key=$1 AND candidate.product_id=o.product_id
-                   AND candidate.ingredient_id=ANY($3::uuid[])
-                   AND candidate.mapping_status IN ('accepted','source_match')
-               )
            ), observations AS (
              SELECT ${snapshotColumns} ${snapshotSource}
              WHERE ${snapshotWindow} AND o.status='eligible' AND ${casePurchase}
@@ -117,7 +112,7 @@ async function loadLinkedPurchases(
     : "";
   const pricedRows = snapshot
     ? `FROM latest_rows latest
-           JOIN scoped_cost_observations o ON o.id=latest.observation_id
+           JOIN scoped_cost_observations o ON o.id=latest.observation_id AND o.ingredient_id=latest.ingredient_id
            ${purchaseLinks}`
     : `${purchaseSource} ${purchaseLinks}`;
   const result = await db.query<
@@ -133,7 +128,7 @@ async function loadLinkedPurchases(
       purchase_description?: string;
     }
   >(
-    `WITH ${reviewedPurchaseCtes} ${latestRows} SELECT link.ingredient_id,o.product_id,product.supplier,product.sku,link.mapping_status,
+    `WITH ${snapshot ? scopedReviewedPurchaseCtes : reviewedPurchaseCtes} ${latestRows} SELECT link.ingredient_id,o.product_id,product.supplier,product.sku,link.mapping_status,
            concat(product.name,' (',product.supplier,' ',product.sku,')') AS product_name,
            COALESCE(NULLIF(o.raw_data->>'UPC',''),NULLIF(o.raw_data->>'Master UPC',''),o.raw_data->>'DC Product UPC') AS purchase_gtin,
            o.raw_data->>'DC Product Desc' AS purchase_description,
