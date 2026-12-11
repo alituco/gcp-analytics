@@ -415,7 +415,10 @@ export async function importProductLinks(
       return {
         ingredient_id: ingredientId,
         product_id: productId,
-        mapping_status: link.mappingStatus,
+        mapping_status:
+          old?.source_data.itradeReview && old.mapping_status === "accepted"
+            ? old.mapping_status
+            : link.mappingStatus,
         source_data: provenance(inspected, [link], old?.source_data),
       };
     });

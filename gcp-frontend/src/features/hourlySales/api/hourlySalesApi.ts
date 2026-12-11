@@ -1,3 +1,4 @@
+import { loadFacts, hourlyDashboard } from "../../mooyahSales/sharedSales";
 import { apiGet } from "@/src/lib/api/client";
 import { fetchStores as fetchBrandStores } from "@/src/lib/api/stores";
 import type { AnalyticsBrand } from "@/src/lib/api/analyticsBrands";
@@ -6,6 +7,16 @@ import type { DashboardResponse, HourlyPeriod, HourlyStore } from "./types";
 export async function fetchStores(
   brand: AnalyticsBrand,
 ): Promise<HourlyStore[]> {
+  if (brand === "mooyah") {
+    const { stores } = await loadFacts("hourly", 1);
+    return [
+      { id: "ALL", name: "All Stores" },
+      ...stores.map((s) => ({
+        id: s.storeKey,
+        name: s.name + " (#" + s.storeKey + ")",
+      })),
+    ];
+  }
   const stores = await fetchBrandStores(brand, {
     accessModule: "hourly-sales",
     rustyPlumChecklistOnly: brand === "rusty_taco",
@@ -40,6 +51,14 @@ export async function fetchDashboard(params: {
   });
 
   if (params.weekday !== "ALL") qs.set("weekday", params.weekday);
+  if (params.brand === "mooyah") {
+    return hourlyDashboard(
+      params.store,
+      params.period,
+      params.asOf,
+      params.weekday,
+    );
+  }
   const path = params.brand === "dunn_brothers" ? "dunn" : "rusty";
   return apiGet<DashboardResponse>(
     `/api/${path}/hourly-sales?${qs.toString()}`,

@@ -134,6 +134,11 @@ function moduleRead(
   });
 }
 
+for (const view of ["daily", "weekly", "hourly"] as const) {
+  const moduleId = `${view}-sales` as const;
+  moduleRead(`/mooyah/sales/${view}`, moduleId, moduleId, "mooyah");
+}
+
 for (const [prefix, brandKey] of [
   ["rusty", "rusty_taco"],
   ["dunn", "dunn_brothers"],
@@ -437,6 +442,7 @@ const platformRoutes: Record<string, readonly string[]> = {
   GET: [
     "/admin/itrade/access",
     "/admin/itrade/coverage",
+    "/admin/itrade/reviews",
     "/recipe-catalog/mooyah/flags",
     "/recipe-catalog/mooyah/editor/options",
     "/recipe-catalog/mooyah/recipes/:recipeId/editor",
@@ -485,6 +491,7 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/dunn/admin/lto-campaigns/:campaignKey",
     "/dunn/plum/report-settings",
     "/dunn/plum/report-runs",
+    "/mooyah/plum/store-comp",
     "/dunn/item-sales/audit",
     "/dunn/item-sales/groups/:id/audit",
     "/reports/daily-flash/data",
@@ -509,6 +516,8 @@ const platformRoutes: Record<string, readonly string[]> = {
   POST: [
     "/admin/itrade/preview",
     "/admin/itrade/import",
+    "/admin/itrade/reviews",
+    "/admin/itrade/reviews/visibility",
     "/recipe-catalog/mooyah/editor/flag-cost-preview",
     "/recipe-catalog/mooyah/editor/preview",
     "/recipe-catalog/mooyah/editor/portion-groups",
@@ -550,6 +559,7 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/store-site-profiles/:storeId/tags",
     "/rusty/plum/settings",
     "/rusty/plum/store-comp",
+    "/mooyah/plum/store-comp",
     "/rusty/plum/ingestion-settings",
     "/rusty/franchisee-invoices/admin/settings",
     "/rusty/franchisee-invoices/admin/accounting-export/settings",

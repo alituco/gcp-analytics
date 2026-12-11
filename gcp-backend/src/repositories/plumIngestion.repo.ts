@@ -1869,11 +1869,33 @@ export async function upsertPlumDailyStoreSales(
     tax: string;
     scrapedAt: Date;
     noData: boolean;
+    observedZeroCashRollup?: boolean;
     source: DbPosDailySalesSource;
   }>,
   activeRunId?: number,
+  mode: "normal" | "mooyah_missing" = "normal",
 ): Promise<DbPlumDailySalesUpsertedRow[]> {
   if (rows.length === 0) return [];
+  if (
+    mode === "mooyah_missing" &&
+    (activeRunId === undefined ||
+      rows.some(
+        (r) =>
+          r.brandKey !== "mooyah" ||
+          r.source !== "plum_pos" ||
+          (r.noData &&
+            !(
+              r.observedZeroCashRollup === true &&
+              r.transCount === 0 &&
+              r.netSales === "0.00" &&
+              r.grossSales === "0.00" &&
+              r.tax === "0.00"
+            )),
+      ))
+  )
+    throw new Error(
+      "A missing-only backfill requires an active MOOYAH run and verified Plum observations",
+    );
 
   // Build a VALUES clause for batch upsert
   const values: unknown[] = [];
@@ -1941,6 +1963,7 @@ export async function upsertPlumDailyStoreSales(
       incoming.source
     FROM incoming
     ${runJoin}
+    ${mode === "mooyah_missing" ? "JOIN public.mooyah_sales_reporting_stores rs ON rs.store_id=incoming.store_id JOIN public.stores s ON s.id=rs.store_id AND s.brand_key=incoming.brand_key" : ""}
     WHERE (
       incoming.source = 'toast_pos'
       AND EXISTS (
@@ -1988,6 +2011,7 @@ export async function upsertPlumDailyStoreSales(
        OR EXCLUDED.source = 'plum_pos'
        OR plum_daily_store_sales.source = 'altametrics')
     ${activeRunId === undefined ? "" : "AND EXCLUDED.scraped_at >= plum_daily_store_sales.scraped_at"}
+    ${mode === "mooyah_missing" ? "AND plum_daily_store_sales.no_data AND plum_daily_store_sales.source='plum_pos' AND (plum_daily_store_sales.net_sales,plum_daily_store_sales.gross_sales,plum_daily_store_sales.tax,plum_daily_store_sales.trans_count) IS DISTINCT FROM (0::numeric,0::numeric,0::numeric,0)" : ""}
     RETURNING
       store_id,
       business_date::text AS business_date,

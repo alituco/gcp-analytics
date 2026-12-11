@@ -125,6 +125,54 @@ export async function getUserAccessibleStores(
   return rows;
 }
 
+export async function listMooyahPlumReportStores() {
+  const { rows } = await pool.query<{
+    storeKey: string;
+    displayName: string;
+    comp: boolean;
+    included: boolean;
+  }>(`SELECT s.store_key AS "storeKey",
+      s.display_name AS "displayName", s.comp, p.dsr_included AS included
+    FROM public.stores s
+    JOIN public.mooyah_plum_franchisees p ON p.store_key = s.store_key
+    WHERE s.brand_key = 'mooyah'
+    ORDER BY s.store_key::numeric`);
+  return rows.map((store) => ({
+    ...store,
+    storeIdNum: Number(store.storeKey),
+  }));
+}
+
+export type MooyahReportStoreUpdate = {
+  storeKey: string;
+  comp?: boolean;
+  included?: boolean;
+};
+
+export async function updateMooyahPlumReportStores(
+  updates: MooyahReportStoreUpdate[],
+) {
+  await pool.query(
+    `WITH changes AS MATERIALIZED (
+      SELECT roster.store_key, input.comp, input.included
+      FROM jsonb_to_recordset($1::jsonb) AS input("storeKey" text, comp boolean, included boolean)
+      JOIN public.mooyah_plum_franchisees roster ON roster.store_key = input."storeKey"
+      ORDER BY roster.store_key
+      FOR UPDATE OF roster
+    ), saved_comp AS (
+      UPDATE public.stores s
+      SET comp = c.comp, updated_at = now()
+      FROM changes c
+      WHERE s.brand_key = 'mooyah' AND s.store_key = c.store_key AND c.comp IS NOT NULL
+    )
+    UPDATE public.mooyah_plum_franchisees roster
+    SET dsr_included = c.included
+    FROM changes c
+    WHERE roster.store_key = c.store_key AND c.included IS NOT NULL`,
+    [JSON.stringify(updates)],
+  );
+}
+
 export async function updateStoreCompFlags(input: {
   brandKey: string;
   updates: Array<{ storeId: number; comp: boolean }>;

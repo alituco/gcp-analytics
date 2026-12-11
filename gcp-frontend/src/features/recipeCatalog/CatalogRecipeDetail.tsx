@@ -199,7 +199,11 @@ export function CatalogRecipeDetail({
   const history =
     fullHistory ??
     (validCurrentCosts(recipe.currentCosts) ? recipe.currentCosts : null);
-  const storeId = onStoreChange ? (initialStoreId ?? null) : selectedStore;
+  const storeId = onStoreChange
+    ? recipe.currentCosts?.selectedLocationId !== undefined
+      ? recipe.currentCosts.selectedLocationId
+      : (initialStoreId ?? null)
+    : selectedStore;
   const summary = history?.histories.find(
     (h) => h.storeId === storeId,
   )?.summary;
@@ -208,6 +212,10 @@ export function CatalogRecipeDetail({
   const missing = summary
     ? summary.requiredInputs - summary.pricedInputs
     : null;
+  const purchasedIngredient = summary?.lines?.find(
+    (line) => line.purchasedForRecipeId === recipe.recipeId,
+  );
+  const ingredientRows = purchasedIngredient ? [] : recipe.components;
   const isPrep = recipe.recipeType === "prep";
   const per = isPrep ? (history?.servingEstimate ? "drink" : "batch") : "item";
   const basisDate = asOf || history?.definitionDate || businessDate();
@@ -407,18 +415,24 @@ export function CatalogRecipeDetail({
               }}
             >
               <option value="all">All stores ({history.stores.length})</option>
-              {storeId && !history.stores.includes(storeId) && (
-                <option value={`store:${storeId}`}>{storeId}</option>
-              )}
-              {history.stores.map((s) => (
-                <option key={s} value={`store:${s}`}>
-                  {s}
+              {(
+                history.costLocations ??
+                history.stores.map((locationId) => ({
+                  locationId,
+                  name: locationId,
+                }))
+              ).map(({ locationId, name }) => (
+                <option key={locationId} value={`store:${locationId}`}>
+                  {name}
                 </option>
               ))}
             </select>
           </label>
         ) : (
           <span role="status">Current purchase costs are unavailable.</span>
+        )}
+        {summary?.prepCostSource && (
+          <span>Prep cost · {summary.prepCostSource}</span>
         )}
         {cutoff && <span>Latest purchase prices through {cutoff}</span>}
         {recipe.cost?.baseMixOnly && <span>Base mix only</span>}
@@ -454,6 +468,42 @@ export function CatalogRecipeDetail({
       </nav>
       {tab === "ingredients" && (
         <>
+          {summary?.fountainEstimates?.map((mix, index) => {
+            const counted = mix.flavors.filter((f) => f.share > 0);
+            const excluded = mix.flavors.filter((f) => f.share === 0);
+            return (
+              <section className={css.fountainEstimate} key={mix.name + index}>
+                <strong>{mix.name} · store estimate</strong>
+                <p>
+                  {counted.length
+                    ? "Counted flavors · share of the syrup mix"
+                    : "No flavors have a usable store price"}
+                </p>
+                {counted.length > 0 && (
+                  <ul>
+                    {counted.map((f) => (
+                      <li key={f.name}>
+                        {f.name}{" "}
+                        <strong>
+                          {f.share.toLocaleString(undefined, {
+                            style: "percent",
+                            maximumFractionDigits: 1,
+                          })}
+                        </strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {excluded.length > 0 && (
+                  <p>
+                    <b>Excluded · no usable store price</b>
+                    <br />
+                    {excluded.map((f) => f.name).join(", ")}
+                  </p>
+                )}
+              </section>
+            );
+          })}
           <div className={css.card}>
             <table className={css.lines}>
               <thead>
@@ -464,10 +514,44 @@ export function CatalogRecipeDetail({
                 </tr>
               </thead>
               <tbody>
-                {recipe.components.map((line) => {
+                {purchasedIngredient && (
+                  <tr>
+                    <td>
+                      {purchasedIngredient.quantity} {purchasedIngredient.unit}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className={css.name}
+                        onClick={() =>
+                          onOpenIngredient(purchasedIngredient.ingredientId)
+                        }
+                      >
+                        {purchasedIngredient.name}
+                      </button>{" "}
+                      <small>
+                        {money(purchasedIngredient.unitPrice)} per{" "}
+                        {purchasedIngredient.unit}
+                      </small>
+                    </td>
+                    <td>{money(purchasedIngredient.cost)}</td>
+                  </tr>
+                )}
+                {ingredientRows.map((line) => {
                   const cost = summary?.componentCosts.find(
                     (c) => c.componentId === line.componentId,
                   );
+                  const purchasedNames = [
+                    ...new Set(
+                      summary?.lines
+                        .filter(
+                          (part) =>
+                            part.componentId === line.componentId &&
+                            part.purchasedForRecipeId,
+                        )
+                        .map((part) => part.name),
+                    ),
+                  ];
                   const accepted = acceptedComponentQuantity(cost);
                   const review = cost?.portionReview;
                   const questions = questionsByLine.get(line.componentId);
@@ -493,7 +577,16 @@ export function CatalogRecipeDetail({
                       className={review || first ? css.needsInput : undefined}
                     >
                       <td>
-                        {direct && line.unit && line.quantity ? (
+                        {cost?.fountainScale === 0 ? (
+                          "Excluded"
+                        ) : cost?.fountainScale != null && accepted ? (
+                          recipeComponentQuantityLabel(
+                            String(
+                              Number(accepted.quantity) * cost.fountainScale,
+                            ),
+                            accepted.unit,
+                          )
+                        ) : direct && line.unit && line.quantity ? (
                           <>
                             {line.quantity} × {line.unit}
                             <small>Workbook quantity</small>
@@ -522,6 +615,11 @@ export function CatalogRecipeDetail({
                           </button>
                         ) : (
                           "Unavailable input"
+                        )}
+                        {purchasedNames.length > 0 && (
+                          <small>
+                            Purchased alternative · {purchasedNames.join(", ")}
+                          </small>
                         )}
                         {accepted &&
                           !direct &&

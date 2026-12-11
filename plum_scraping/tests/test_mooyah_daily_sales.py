@@ -1,6 +1,6 @@
 import sys
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from json import dumps
 from pathlib import Path
 from unittest.mock import Mock
@@ -119,6 +119,97 @@ class MooyahSalesTests(unittest.TestCase):
                 self.assertEqual(payload["stores"], [])
                 self.assertIn("2026-10-19", payload["failedStores"][0]["reason"])
 
+    def test_hourly_uses_native_store_clock_preserves_refunds_disagreements_and_extended_hours(self):
+        self.dashboard.update({"busiDate":"10/19/2026", "ssPK":"402", "hrlDetailArray":[
+            {"index":13, "sales":-101, "transCount":0},
+            {"index":2, "sales":200, "transCount":1},
+            {"index":26, "sales":0, "transCount":0},
+        ]})
+        report=scrape(self.client,[STORE],DAY,1,["356"])
+        self.assertEqual(report["hourlyErrors"], [])
+        self.assertEqual(report["stores"][0]["trans_count"],"2")
+        self.assertEqual(report["hourlyReports"],[{
+            "storeKey":"356","businessDate":"2026-10-19","siteId":402,"hours":[
+                {"hour":2,"netCents":200,"checks":1},
+                {"hour":13,"netCents":-101,"checks":0},
+                {"hour":26,"netCents":0,"checks":0},
+            ],
+        }])
+        self.assertNotIn("hourlyReports",scrape(self.client,[STORE],DAY,1))
+        self.assertEqual(scrape(self.client,[STORE],DAY,1,["999"])["hourlyReports"],[])
+
+    def test_native_hourly_does_not_require_a_daily_cash_record(self):
+        self.weekly = []
+        self.dashboard.update({"busiDate":"10/19/2026","hrlDetailArray":[{"index":11,"sales":321,"transCount":1}]})
+        payload=scrape(self.client,[STORE],DAY,1,[356])
+        self.assertEqual(payload["stores"],[])
+        self.assertEqual(payload["hourlyReports"][0]["hours"],[{"hour":11,"netCents":321,"checks":1}])
+
+    def test_unavailable_or_wrong_source_hourly_is_never_invented(self):
+        row={"index":11,"sales":321,"transCount":1}
+        for change in (
+            {"ssPK":77},{"busiDate":"10/18/2026"},{"hrlDetailArray":[dict(row,eoSiteMainPK=88)]},
+            {"hrlDetailArray":[dict(row,busiDate="10/18/2026")]},{"hrlDetailArray":[dict(row,transCount=None)]},
+            {"hrlDetailArray":[dict(row,sales=1.25)]},{"hrlDetailArray":[row,row]},
+            {"hrlDetailArray":[]},
+        ):
+            with self.subTest(change=change):
+                self.dashboard={"busiDate":"10/19/2026","hrlDetailArray":[row],**change}
+                payload=scrape(self.client,[STORE],DAY,1,[356])
+                self.assertEqual(payload["hourlyReports"],[])
+                self.assertEqual(len(payload["stores"]),1)
+                if self.dashboard["hrlDetailArray"]:
+                    self.assertEqual(len(payload["hourlyErrors"]),1)
+
+    def test_weekly_report_retains_revenue_center_cents_and_checks(self):
+        self.weekly[0]["eoCshRevCenterDetailArray"] = [
+            {"eoCustRevCenter_textDesc": "Dine In", "netSales": 70, "transCount": 1},
+            {"eoCustRevCenter_textDesc": "Call In", "netSales": 29, "transCount": 1},
+        ]
+        payload = scrape(self.client, [STORE], DAY, 1)
+        self.assertEqual(payload["stores"][0]["revenueCenters"], [
+            {"name": "Dine In", "netCents": 70, "checks": 1},
+            {"name": "Call In", "netCents": 29, "checks": 1},
+        ])
+
+    def test_weekly_retry_fills_omitted_sunday_before_dashboard(self):
+        sunday = DAY - timedelta(days=1)
+        report = {"busiDate": "10/18/2026", "cshMain": MONEY,
+                  "eoCshRevCenterDetailArray": [
+                      {"eoCustRevCenter_textDesc": "Dine In", "netSales": 99, "transCount": 2},
+                  ]}
+        respond = self.client.http.post
+
+        def weekly_by_date(url, *, json, **kwargs):
+            self.weekly = [report] if json["objectHash"].get("busiDate") == "10/18/2026" else []
+            return respond(url, json=json, **kwargs)
+
+        self.client.http.post = weekly_by_date
+        payload = scrape(self.client, [STORE], sunday, 1)
+        self.assertEqual(payload["stores"][0]["action_used"], WEEKLY)
+        self.assertEqual(payload["stores"][0]["revenueCenters"][0]["netCents"], 99)
+        self.assertFalse(any(url.endswith(DASHBOARD) for url, _ in self.requests))
+
+    def test_weekly_retry_only_enriches_an_existing_cash_rollup_if_totals_agree(self):
+        for direct_sales, expected_centers in [(99, True), (350, False)]:
+            with self.subTest(direct_sales=direct_sales):
+                tuesday = DAY + timedelta(days=1)
+                respond = self.respond
+
+                def weekly_by_date(url, *, json, **kwargs):
+                    direct = json["objectHash"].get("busiDate") == "10/20/2026"
+                    self.weekly = [{"busiDate": "10/20/2026", "cshMain": {
+                        **MONEY, "sales": direct_sales if direct else 99,
+                    }, **({"eoCshRevCenterDetailArray": [
+                        {"eoCustRevCenter_textDesc": "Dine In", "netSales": direct_sales, "transCount": 2},
+                    ]} if direct else {})}]
+                    return respond(url, json=json, **kwargs)
+
+                self.client.http.post = weekly_by_date
+                payload = scrape(self.client, [STORE], tuesday, 1)
+                self.assertEqual(payload["stores"][0]["net_sales"], "0.99")
+                self.assertEqual("revenueCenters" in payload["stores"][0], expected_centers)
+
     def test_explicit_zero_sales_remain_valid(self):
         self.weekly[0]["cshMain"] = {k: 0 for k in MONEY}
         payload = scrape(self.client, [STORE], DAY, 1)
@@ -191,12 +282,17 @@ class LiveRosterTests(unittest.TestCase):
         ]
 
     def test_uses_live_roster_deduplicating_memberships_and_consolidating_aliases(self):
+        self.client.identity.return_value["eoFranchiseGrpArray"] = [
+            {"primaryKey": 4, "franchiseName": "North"},
+            {"primaryKey": 5, "franchiseName": "South"},
+        ]
         payload = scrape(self.client, None, DAY, 1)
         self.assertEqual(payload["failedStores"], [])
         self.assertEqual(payload["expectedStoreKeys"], ["99", "386"])
         self.assertEqual(
             payload["discoveredStores"][0],
-            {"storeKey": "99", "storeName": "MOOYAH #99", "siteIds": [500, 502], "franchiseIds": [4, 5]},
+            {"storeKey": "99", "storeName": "MOOYAH #99", "siteIds": [500, 502], "franchiseIds": [4, 5],
+             "franchisees": [{"id": 4, "name": "North"}, {"id": 5, "name": "South"}]},
         )
         self.assertEqual(
             [(r["store_id"], r["net_sales"]) for r in payload["stores"]],

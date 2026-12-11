@@ -221,6 +221,11 @@ export type CatalogIngredientResponse = {
 };
 
 export type CatalogHistoricalCost = {
+  fountainEstimates?: {
+    name: string;
+    flavors: { name: string; share: number }[];
+  }[];
+  prepCostSource?: "House-made" | "Purchased" | "Incomplete";
   assumptions?: string[];
   opsConfirmations?: string[];
   month: string;
@@ -239,6 +244,7 @@ export type CatalogHistoricalCost = {
     quantity: number;
     unit: string;
     unitPrice: number | null;
+    purchasedForRecipeId?: string;
     cost: number | null;
     priceStart?: string | null;
     priceEnd?: string | null;
@@ -247,6 +253,7 @@ export type CatalogHistoricalCost = {
     opsConfirmations?: string[];
   }[];
   componentCosts: {
+    fountainScale?: number;
     portionReview?: RecipeReviewPointer;
     portionReviews?: RecipeReviewPointer[];
     recipeQuantity?: string | null;
@@ -279,6 +286,8 @@ export type CatalogRecipeCostHistory = {
   } | null;
   assumptions: string[];
   opsConfirmations?: string[];
+  costLocations?: { locationId: string; name: string }[];
+  selectedLocationId?: string | null;
   stores: string[];
   histories: {
     storeId: string | null;

@@ -63,6 +63,8 @@ const BOTH_READY = {
   mooyah: "unavailable",
 } as const satisfies AnalyticsBrandAvailability;
 
+const SALES_READY = { ...BOTH_READY, mooyah: "ready" } as const;
+
 const RUSTY_READY = {
   rusty_taco: "ready",
   dunn_brothers: "unavailable",
@@ -117,7 +119,7 @@ export const ANALYTICS_REGISTRY = [
     href: "/app/analytics/daily-sales",
     status: "ready",
     category: "analytics",
-    brandAvailability: BOTH_READY,
+    brandAvailability: SALES_READY,
   },
   {
     id: "weekly-sales",
@@ -127,7 +129,7 @@ export const ANALYTICS_REGISTRY = [
     href: "/app/analytics/weekly-sales",
     status: "ready",
     category: "analytics",
-    brandAvailability: BOTH_READY,
+    brandAvailability: SALES_READY,
   },
   {
     id: "net-sales",
@@ -146,7 +148,7 @@ export const ANALYTICS_REGISTRY = [
     href: "/app/analytics/hourly-sales",
     status: "ready",
     category: "analytics",
-    brandAvailability: BOTH_READY,
+    brandAvailability: SALES_READY,
   },
   {
     id: "annual-sales",
@@ -220,9 +222,10 @@ export const ANALYTICS_REGISTRY = [
     title: "Daily Reports",
     description: "Preview, send, and configure brand sales reports",
     href: "/app/analytics/daily-reports",
+    hrefByBrand: { mooyah: "/app/analytics/daily-reports?brand=mooyah" },
     status: "ready",
     category: "plum_admin",
-    brandAvailability: BOTH_READY,
+    brandAvailability: SALES_READY,
     requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
   },
   {

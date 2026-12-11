@@ -1,3 +1,5 @@
+import { saveMooyahRevenueCenters } from "./mooyahRevenueCenters.service";
+import { pool } from "../../config/db";
 import {
   type DbPlumIngestionRunFailedRow,
   type DbPlumIngestionRunUpsertedRow,
@@ -124,106 +126,25 @@ export function createSalesWindowAudit() {
   };
 }
 
-export async function ingestPlumSalesWindow(input: {
+/** The scheduler and scoped historical imports validate the same store, site, date and cash measures. */
+export function validatePlumSalesRows(input: {
   brandKey: WindowBrand;
-  runId: number;
-  targetBusiDate: string;
+  payload: PlumSessionPayload;
+  expectedByKey: ReadonlyMap<string, { store_id: number }>;
+  expectedStoreKeys: string[];
+  allowedMooyahSites: ReadonlyMap<string, Set<string>>;
   windowDates: string[];
-  dryRun?: boolean;
-  audit: ReturnType<typeof createSalesWindowAudit>;
+  failures: Map<string, DbPlumIngestionRunFailedRow>;
 }) {
-  const { brandKey, runId, targetBusiDate, windowDates, dryRun } = input;
-  const { failures, counts, upsertedRows } = input.audit;
-  const windowStart = windowDates[0] ?? targetBusiDate;
-  const options: PlumReportOptions = {
-    lookbackDays: windowDates.length,
-    queuePriority: dryRun ? "dry_run" : "production",
-  };
-  let payload: PlumSessionPayload;
-  let expectedStores: DbPlumIngestionStoreConfig[];
-  let expectedStoreKeys: string[];
-  let expectedStoreNumbers: number[];
-  const allowedMooyahSites = new Map<string, Set<string>>();
-  if (brandKey === "mooyah") {
-    payload = await runMooyahPlumDailySalesReport(
-      targetBusiDate,
-      undefined,
-      options,
-    );
-    if (
-      payload.reportType !== "mooyah_daily_sales" ||
-      payload.stores.some((row) => row.org !== "mooyah")
-    ) {
-      throw new Error(
-        "MOOYAH sales response did not match the requested brand and report",
-      );
-    }
-    const discovered = payload.discoveredStores ?? [];
-    expectedStoreKeys = discovered.map((store) => store.storeKey);
-    expectedStoreNumbers = expectedStoreKeys.map(Number);
-    for (const failed of payload.failedStores ?? []) {
-      addFailure(failures, failed.storeKey, failed.reason);
-    }
-    if (!expectedStoreKeys.length)
-      throw new Error("MOOYAH live discovery returned no restaurants");
-    const reportedKeys = new Set(payload.expectedStoreKeys ?? []);
-    if (
-      reportedKeys.size !== expectedStoreKeys.length ||
-      expectedStoreKeys.some((key) => !reportedKeys.has(key))
-    ) {
-      throw new Error(
-        "MOOYAH report coverage does not match its live restaurant roster",
-      );
-    }
-    counts.rowsAttempted = discovered.length * windowDates.length;
-    await updatePlumIngestionRunProgress(runId, counts, true);
-    const resolved = await resolveDiscoveredMooyahStores(runId, discovered);
-    const resolvedByKey = new Map<string, DbPlumIngestionStoreConfig[]>();
-    for (const store of resolved) {
-      const matches = resolvedByKey.get(store.store_key) ?? [];
-      matches.push(store);
-      resolvedByKey.set(store.store_key, matches);
-    }
-    expectedStores = [];
-    for (const store of discovered) {
-      allowedMooyahSites.set(store.storeKey, new Set(store.siteIds));
-      const matches = resolvedByKey.get(store.storeKey);
-      if (matches?.length === 1) expectedStores.push(matches[0]);
-      else
-        addFailure(
-          failures,
-          store.storeKey,
-          matches?.length
-            ? "ambiguous_canonical_store"
-            : "unresolved_canonical_store",
-        );
-    }
-  } else {
-    expectedStores = await listEnabledPlumIngestionStores(brandKey);
-    if (!expectedStores.length)
-      throw new Error("Dunn Plum ingestion store checklist is empty");
-    expectedStoreKeys = [
-      ...new Set(
-        expectedStores.map((store) => normalizeStoreKey(store.store_key)),
-      ),
-    ];
-    counts.rowsAttempted = expectedStores.length * windowDates.length;
-    await markPlumIngestionRunRunning(runId);
-    await updatePlumIngestionRunProgress(runId, counts);
-    expectedStoreNumbers = expectedStoreKeys
-      .map((key) => Number.parseInt(key, 10))
-      .filter((n) => Number.isFinite(n) && n > 0);
-    payload = await runDunnPlumDailySalesReport(
-      targetBusiDate,
-      expectedStoreNumbers,
-      options,
-    );
-    for (const failed of payload.failedStores ?? [])
-      addFailure(failures, normalizeStoreKey(failed.storeKey), failed.reason);
-  }
-  const expectedByKey = new Map(
-    expectedStores.map((store) => [normalizeStoreKey(store.store_key), store]),
-  );
+  const {
+    brandKey,
+    payload,
+    expectedByKey,
+    expectedStoreKeys,
+    allowedMooyahSites,
+    windowDates,
+    failures,
+  } = input;
   const scrapedAt =
     brandKey === "mooyah" ? new Date(payload.generatedAt) : new Date();
   if (!Number.isFinite(scrapedAt.getTime()))
@@ -313,8 +234,152 @@ export async function ingestPlumSalesWindow(input: {
     }
   }
 
-  const rows = [...rowsByStoreDate.values()];
-  counts.rowsFailed = Math.max(0, counts.rowsAttempted - rowsByStoreDate.size);
+  return { rows: [...rowsByStoreDate.values()], allowedDates };
+}
+
+export async function ingestPlumSalesWindow(input: {
+  brandKey: WindowBrand;
+  runId: number;
+  targetBusiDate: string;
+  windowDates: string[];
+  dryRun?: boolean;
+  audit: ReturnType<typeof createSalesWindowAudit>;
+  nativeHourly?: {
+    capture: (payload: PlumSessionPayload) => Promise<void>;
+  };
+}) {
+  const { brandKey, runId, targetBusiDate, windowDates, dryRun } = input;
+  const { failures, counts, upsertedRows } = input.audit;
+  const windowStart = windowDates[0] ?? targetBusiDate;
+  const options: PlumReportOptions = {
+    lookbackDays: windowDates.length,
+    queuePriority: dryRun ? "dry_run" : "production",
+    hourlyAllStores: Boolean(input.nativeHourly),
+  };
+  let payload: PlumSessionPayload;
+  let expectedStores: DbPlumIngestionStoreConfig[];
+  let expectedStoreKeys: string[];
+  let expectedStoreNumbers: number[];
+  const allowedMooyahSites = new Map<string, Set<string>>();
+  if (brandKey === "mooyah") {
+    payload = await runMooyahPlumDailySalesReport(
+      targetBusiDate,
+      undefined,
+      options,
+    );
+    if (
+      payload.reportType !== "mooyah_daily_sales" ||
+      payload.stores.some((row) => row.org !== "mooyah")
+    ) {
+      throw new Error(
+        "MOOYAH sales response did not match the requested brand and report",
+      );
+    }
+    const discovered = payload.discoveredStores ?? [];
+    expectedStoreKeys = discovered.map((store) => store.storeKey);
+    expectedStoreNumbers = expectedStoreKeys.map(Number);
+    for (const failed of payload.failedStores ?? []) {
+      addFailure(failures, failed.storeKey, failed.reason);
+    }
+    if (!expectedStoreKeys.length)
+      throw new Error("MOOYAH live discovery returned no restaurants");
+    const reportedKeys = new Set(payload.expectedStoreKeys ?? []);
+    if (
+      reportedKeys.size !== expectedStoreKeys.length ||
+      expectedStoreKeys.some((key) => !reportedKeys.has(key))
+    ) {
+      throw new Error(
+        "MOOYAH report coverage does not match its live restaurant roster",
+      );
+    }
+
+    counts.rowsAttempted = discovered.length * windowDates.length;
+    await updatePlumIngestionRunProgress(runId, counts, true);
+    const resolved = await resolveDiscoveredMooyahStores(runId, discovered);
+    if (input.nativeHourly) await input.nativeHourly.capture(payload);
+    const rosterLabels = discovered.flatMap((store) =>
+      store.franchisees?.length
+        ? [{ store_key: store.storeKey, groups: store.franchisees }]
+        : [],
+    );
+    if (rosterLabels.length) {
+      await pool.query(
+        `INSERT INTO public.mooyah_plum_franchisees(store_key,groups,observed_at)
+         SELECT r.store_key,r.groups,$2::timestamptz
+         FROM jsonb_to_recordset($1) r(store_key text,groups jsonb)
+         WHERE EXISTS (SELECT 1 FROM public.plum_ingestion_runs WHERE id=$3 AND brand_key='mooyah' AND status='running' AND finished_at IS NULL FOR SHARE)
+         ON CONFLICT (store_key) DO UPDATE SET groups=EXCLUDED.groups, observed_at=EXCLUDED.observed_at
+         WHERE EXCLUDED.observed_at >= mooyah_plum_franchisees.observed_at`,
+        [JSON.stringify(rosterLabels), payload.generatedAt, runId],
+      );
+    }
+    const resolvedByKey = new Map<string, DbPlumIngestionStoreConfig[]>();
+    for (const store of resolved) {
+      const matches = resolvedByKey.get(store.store_key) ?? [];
+      matches.push(store);
+      resolvedByKey.set(store.store_key, matches);
+    }
+    expectedStores = [];
+    for (const store of discovered) {
+      allowedMooyahSites.set(store.storeKey, new Set(store.siteIds));
+      const matches = resolvedByKey.get(store.storeKey);
+      if (matches?.length === 1) expectedStores.push(matches[0]);
+      else
+        addFailure(
+          failures,
+          store.storeKey,
+          matches?.length
+            ? "ambiguous_canonical_store"
+            : "unresolved_canonical_store",
+        );
+    }
+  } else {
+    expectedStores = await listEnabledPlumIngestionStores(brandKey);
+    if (!expectedStores.length)
+      throw new Error("Dunn Plum ingestion store checklist is empty");
+    expectedStoreKeys = [
+      ...new Set(
+        expectedStores.map((store) => normalizeStoreKey(store.store_key)),
+      ),
+    ];
+    counts.rowsAttempted = expectedStores.length * windowDates.length;
+    await markPlumIngestionRunRunning(runId);
+    await updatePlumIngestionRunProgress(runId, counts);
+    expectedStoreNumbers = expectedStoreKeys
+      .map((key) => Number.parseInt(key, 10))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    payload = await runDunnPlumDailySalesReport(
+      targetBusiDate,
+      expectedStoreNumbers,
+      options,
+    );
+    for (const failed of payload.failedStores ?? [])
+      addFailure(failures, normalizeStoreKey(failed.storeKey), failed.reason);
+  }
+  const expectedByKey = new Map(
+    expectedStores.map((store) => [normalizeStoreKey(store.store_key), store]),
+  );
+  const { rows, allowedDates } = validatePlumSalesRows({
+    brandKey,
+    payload,
+    expectedByKey,
+    expectedStoreKeys,
+    allowedMooyahSites,
+    windowDates,
+    failures,
+  });
+  if (brandKey === "mooyah") {
+    try {
+      await saveMooyahRevenueCenters(runId, payload, rows);
+    } catch {
+      addFailure(
+        failures,
+        "Revenue centers",
+        "Could not save the Plum revenue-center breakdown.",
+      );
+    }
+  }
+  counts.rowsFailed = Math.max(0, counts.rowsAttempted - rows.length);
   if (rows.length === 0) {
     throw new Error(
       `${brandKey} Plum scrape returned no usable rows for ${windowStart}..${targetBusiDate}`,

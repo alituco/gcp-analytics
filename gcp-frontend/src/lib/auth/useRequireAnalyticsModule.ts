@@ -11,13 +11,19 @@ import {
 
 export type RequireAnalyticsModuleOptions = UseRequireAuthOptions & {
   brandOverride?: AnalyticsBrand;
+  brandPreference?: AnalyticsBrand;
 };
 
 export function useRequireAnalyticsModule(
   moduleId: AnalyticsModuleId | undefined,
   options: RequireAnalyticsModuleOptions = {},
 ) {
-  const { brandOverride, unauthorizedRedirect, ...authOptions } = options;
+  const {
+    brandOverride,
+    brandPreference,
+    unauthorizedRedirect,
+    ...authOptions
+  } = options;
   const router = useRouter();
   const auth = useRequireAuth({
     ...authOptions,
@@ -41,7 +47,7 @@ export function useRequireAnalyticsModule(
       access: auth.user?.access,
       accessibleBrands: auth.accessibleBrands,
       capabilities: auth.capabilities,
-      selectedBrand: auth.selectedBrand,
+      selectedBrand: brandPreference ?? auth.selectedBrand,
       brandOverride,
     });
   }, [
@@ -52,6 +58,7 @@ export function useRequireAnalyticsModule(
     auth.capabilities,
     auth.selectedBrand,
     brandOverride,
+    brandPreference,
     moduleId,
   ]);
 

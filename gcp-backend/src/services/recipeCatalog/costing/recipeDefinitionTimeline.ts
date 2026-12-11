@@ -27,6 +27,8 @@ export type CostVersion = {
   name: string;
   kind: string;
   batchYieldOz: number | null;
+  alternativeIngredientId?: string | null;
+  alternativeIngredientName?: string | null;
   batchYieldFlOz?: number | null;
   components: HistoryComponent[];
 };
@@ -237,6 +239,8 @@ export function costGraphAt(
         kind: version.kind,
         components,
         batchYieldOz: batchYield.batchYieldOz,
+        alternativeIngredientId: version.alternativeIngredientId ?? null,
+        alternativeIngredientName: version.alternativeIngredientName,
         batchYieldFlOz: batchYield.batchYieldFlOz ?? null,
         evidence: changed ? {} : origin.evidence,
         definitionEdited:
@@ -376,6 +380,7 @@ export function datedCostHistory(
     prepBatchMeasurements?: PrepBatchMeasurement[];
     throughDate?: string;
     skipMonths?: boolean;
+    storeIds?: string[];
   },
 ) {
   // There is a new graph at each distinct effective date. Price each month with

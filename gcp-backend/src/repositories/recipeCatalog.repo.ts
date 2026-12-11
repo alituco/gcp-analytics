@@ -1,3 +1,4 @@
+import { loadViewerStoreRoster } from "./recipeViewerStoreRoster";
 import {
   catalogBusinessDateSql,
   currentRecipesSql,
@@ -279,6 +280,7 @@ export async function listCatalogRecipeIndex(
   priceYear?: CatalogPriceYear,
   includeScheduled = false,
   asOf?: string,
+  includeStoreChoices = false,
 ) {
   const showSchedule = includeScheduled && priceYear === undefined;
   const { rows } = await pool.query<RecipeRow>(
@@ -304,7 +306,11 @@ export async function listCatalogRecipeIndex(
   const drinkIds = new Set(
     rows.filter((row) => drinkSources.has(row.source_id)).map((row) => row.id),
   );
+  const roster = includeStoreChoices
+    ? await loadViewerStoreRoster(brandKey)
+    : null;
   return {
+    ...(roster && { costLocations: roster.costLocations }),
     brandKey,
     total: rows.length,
     recipes: rows.map((row) => ({
@@ -461,11 +467,14 @@ export async function getCatalogRecipe(
       base_unit: null,
     });
   }
+  const selectedLocationId = snapshot
+    ? snapshot.selectedLocationId
+    : (locationId ?? null);
   const latestCost =
     history &&
-    latestCatalogCost(history, history.priceSource, locationId ?? null);
+    latestCatalogCost(history, history.priceSource, selectedLocationId);
   const latestScope = history?.histories.find(
-    (scope) => scope.storeId === (locationId ?? null),
+    (scope) => scope.storeId === selectedLocationId,
   );
   const cost =
     latestCost && latestScope
@@ -554,6 +563,8 @@ export async function getCatalogRecipe(
           servingEstimate: snapshot.servingEstimate,
           assumptions: snapshot.assumptions,
           opsConfirmations: snapshot.opsConfirmations,
+          costLocations: snapshot.costLocations,
+          selectedLocationId: snapshot.selectedLocationId,
           stores: snapshot.stores,
           histories: snapshot.histories,
         },

@@ -974,7 +974,7 @@ async function fetchLeaderboard(
     location: "",
     compSalesPercent: s.compPct,
     sales: c2d(s.netSalesCur),
-    customerServiceRating: 0,
+    customerServiceRating: null,
     rankChange: 0,
   });
 

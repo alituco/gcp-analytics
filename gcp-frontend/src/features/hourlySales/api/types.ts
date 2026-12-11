@@ -25,6 +25,12 @@ export type DashboardResponse = {
   };
   current: { hourly: HourlyRow[]; totals?: Totals };
   last_year: { hourly: HourlyRow[]; totals?: Totals };
+  comparison?: {
+    current: HourlyRow[];
+    days: number;
+    storeDays: number;
+    partial: boolean;
+  };
 };
 
 export type HourlyStore = { id: string; name: string };

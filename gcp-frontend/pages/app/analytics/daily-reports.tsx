@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useRouter } from "next/router";
 import { Form } from "react-bootstrap";
 import {
   DailyReportsDashboard,
@@ -8,27 +9,33 @@ import ReadOnlyDailyReports from "@/src/features/dailyReports/components/ReadOnl
 import { useRequireAnalyticsModule } from "@/src/lib/auth/useRequireAnalyticsModule";
 import { setSelectedBrand } from "@/src/lib/auth/brandSelection";
 import type { AppPageComponent } from "@/src/lib/pages/createAuthenticatedPage";
+import { analyticsBrandLabel } from "@/src/lib/api/analyticsBrands";
 
 const REPORT_ADMIN_CAPABILITIES = ["rusty.plum.admin", "dunn.plum.admin"];
 
 const DailyReportsPage: AppPageComponent = () => {
+  const router = useRouter();
   const [brandOverride, setBrandOverride] = useState<DailyReportBrand>();
   const { user, checking, moduleAccess } = useRequireAnalyticsModule(
     "daily-reports",
     {
-      brandOverride,
+      brandOverride:
+        brandOverride ??
+        (router.query.brand === "mooyah" ? "mooyah" : undefined),
       requiredAnyCapabilities: REPORT_ADMIN_CAPABILITIES,
       unauthorizedRedirect: "/app/analytics",
     },
   );
-  if (
-    checking ||
-    !moduleAccess.activeBrand ||
-    moduleAccess.activeBrand === "mooyah"
-  )
-    return null;
+  if (checking || !moduleAccess.activeBrand) return null;
   if (!user?.access || user.access.canManagePlatform)
-    return <DailyReportsDashboard />;
+    return (
+      <DailyReportsDashboard
+        initialBrand={
+          moduleAccess.activeBrand === "mooyah" ? "mooyah" : undefined
+        }
+      />
+    );
+  if (moduleAccess.activeBrand === "mooyah") return null;
   return (
     <>
       {moduleAccess.availableBrands.length > 1 && (
@@ -46,7 +53,7 @@ const DailyReportsPage: AppPageComponent = () => {
         >
           {moduleAccess.availableBrands.map((brand) => (
             <option key={brand} value={brand}>
-              {brand === "rusty_taco" ? "Rusty Taco" : "Dunn Brothers"}
+              {analyticsBrandLabel(brand)}
             </option>
           ))}
         </Form.Select>

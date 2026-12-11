@@ -35,7 +35,8 @@ export function WorkbookUnitReview({
   const measuredRatio = Number(amount) / source.sourceQuantity;
   const valid = Number.isFinite(measuredRatio) && measuredRatio > 0;
   const unit = flag.allowedUnits[0];
-  async function confirm() {
+  const ounce = flag.id.startsWith("workbook_oz:");
+  async function confirm(selectedUnit?: "oz" | "fl oz") {
     if (pending.current || stale || !canReview || (measuring && !valid)) return;
     pending.current = true;
     setSaving(true);
@@ -45,6 +46,7 @@ export function WorkbookUnitReview({
         flagId: flag.id,
         effectiveDate: date,
         expectedRevision: flag.expectedRevision,
+        ...(selectedUnit && { unit: selectedUnit }),
         quantity: measuring ? measuredRatio : 1,
         ...(measuring && { workbookReview: "measurement" }),
       });
@@ -98,6 +100,25 @@ export function WorkbookUnitReview({
             >
               Refresh flags
             </button>
+          ) : ounce ? (
+            <>
+              <button
+                type="button"
+                className={shared.secondaryButton}
+                disabled={saving}
+                onClick={() => confirm("oz")}
+              >
+                Weigh it (oz)
+              </button>
+              <button
+                type="button"
+                className={shared.secondaryButton}
+                disabled={saving}
+                onClick={() => confirm("fl oz")}
+              >
+                Measure volume (fl oz)
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -115,7 +136,7 @@ export function WorkbookUnitReview({
                 type="button"
                 className={shared.primaryButton}
                 disabled={saving || (measuring && !valid)}
-                onClick={confirm}
+                onClick={() => confirm()}
               >
                 {saving
                   ? "Saving…"

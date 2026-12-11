@@ -18,7 +18,7 @@ const REPORT_LABELS: Record<string, string> = {
 export default function ReadOnlyDailyReports({
   brand,
 }: {
-  brand: DailyReportBrand;
+  brand: Exclude<DailyReportBrand, "mooyah">;
 }) {
   const [options, setOptions] = useState<ReportOptions | null>(null);
   const [selected, setSelected] = useState<number[]>([]);

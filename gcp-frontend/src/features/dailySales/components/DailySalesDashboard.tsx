@@ -1,4 +1,4 @@
-import { useAuthenticatedUser } from "@/src/lib/auth/AuthenticatedUserContext";
+import type { ExistingSalesProps } from "@/src/features/mooyahSales/createSalesPage";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import Flatpickr from "react-flatpickr";
@@ -39,20 +39,20 @@ import type {
   DaypartSalesDatum,
   DaypartCoverage,
 } from "../types";
+import {
+  dailyWidgets,
+  mooyahDayparts,
+  mooyahRevenueCenters,
+  directory,
+  loadFacts,
+} from "../../mooyahSales/sharedSales";
 import { fetchStores, type Store } from "../../../lib/api/stores";
 import {
-  getSelectedBrand,
-  setSelectedBrand,
-} from "../../../lib/auth/brandSelection";
-import {
-  fetchAccessibleAnalyticsBrands,
-  accessibleBrandsForModule,
-  isAnalyticsBrand,
+  analyticsBrandLabel,
   type AnalyticsBrand,
 } from "../../../lib/api/analyticsBrands";
 import {
   isDailySalesRequestReady,
-  resolveDailySalesBrand,
   resolveRustyDailySalesSystemScope,
 } from "../dailySalesStartup";
 import {
@@ -248,17 +248,17 @@ function aggregateRustySegments(rows: SegmentRow[]): SegmentRow[] {
   return Array.from(grouped.values()).sort((a, b) => b.sales - a.sales);
 }
 
-export default function DailySalesDashboard() {
-  const authenticatedUser = useAuthenticatedUser();
+export default function DailySalesDashboard({
+  brand: selectedBrandFilter,
+  brands: accessibleBrands,
+  onBrandChange,
+}: ExistingSalesProps) {
   const [selectedDate, setSelectedDate] = useState<Date>(defaultAsOfDate);
   const [kpiTimeRange, setKpiTimeRange] = useState("1D");
   const [chartTimeRange, setChartTimeRange] = useState("1W");
   const [leaderboardTimeRange, setLeaderboardTimeRange] = useState("1W");
 
   // Brand/store filtering state
-  const [selectedBrandFilter, setSelectedBrandFilter] =
-    useState<AnalyticsBrand | null>(null);
-
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
   const [selectedFranchiseeId, setSelectedFranchiseeId] = useState("");
@@ -267,11 +267,6 @@ export default function DailySalesDashboard() {
   const [loadingStores, setLoadingStores] = useState(true);
   const [loadedStoresBrand, setLoadedStoresBrand] =
     useState<AnalyticsBrand | null>(null);
-
-  const [accessibleBrands, setAccessibleBrands] = useState<AnalyticsBrand[]>(
-    [],
-  );
-  const [loadingBrands, setLoadingBrands] = useState(true);
 
   // ── Live data state (KPIs + Purchase Activity) ──────────────────────────
   const [liveKpis, setLiveKpis] = useState<KPIMetric[]>([]);
@@ -327,6 +322,11 @@ export default function DailySalesDashboard() {
   const franchiseeOptions = useMemo(() => {
     const byId = new Map<string, string>();
     stores.forEach((store) => {
+      if (store.plum_franchisees) {
+        for (const group of store.plum_franchisees)
+          byId.set(group.id, group.name);
+        return;
+      }
       const id = String(store.owner_franchisee_id ?? "").trim();
       if (!id) return;
       const name = store.franchisee_name?.trim() || `Franchisee ${id}`;
@@ -346,8 +346,12 @@ export default function DailySalesDashboard() {
   const filteredStores = useMemo(() => {
     let result = stores;
     if (!isMobileFilterView && selectedFranchiseeId) {
-      result = result.filter(
-        (store) => String(store.owner_franchisee_id) === selectedFranchiseeId,
+      result = result.filter((store) =>
+        store.plum_franchisees
+          ? store.plum_franchisees.some(
+              (group) => group.id === selectedFranchiseeId,
+            )
+          : String(store.owner_franchisee_id) === selectedFranchiseeId,
       );
     }
     if (selectedTag) {
@@ -358,6 +362,10 @@ export default function DailySalesDashboard() {
     return result;
   }, [isMobileFilterView, selectedFranchiseeId, selectedTag, stores]);
 
+  const isMooyah = selectedBrandFilter === "mooyah";
+  const [mooyahFacts, setMooyahFacts] = useState<Awaited<
+    ReturnType<typeof loadFacts>
+  > | null>(null);
   const isRusty = selectedBrandFilter === "rusty_taco";
   const isDunn = selectedBrandFilter === "dunn_brothers";
   const rustySystemScope = resolveRustyDailySalesSystemScope({
@@ -489,60 +497,12 @@ export default function DailySalesDashboard() {
     return () => query.removeListener(update);
   }, []);
 
+  // Load stores from the selected report brand.
   useEffect(() => {
-    const controller = new AbortController();
-    (async () => {
-      try {
-        setLoadingBrands(true);
-        const brands = authenticatedUser
-          ? accessibleBrandsForModule(authenticatedUser, "daily-sales").filter(
-              isAnalyticsBrand,
-            )
-          : await fetchAccessibleAnalyticsBrands(
-              "daily-sales",
-              controller.signal,
-            );
-        if (controller.signal.aborted) return;
-        const preferred = resolveDailySalesBrand(brands, getSelectedBrand());
-        setAccessibleBrands(brands);
-        setSelectedBrandFilter(preferred);
-
-        if (preferred) {
-          setSelectedBrand(preferred);
-        }
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        console.error("Failed to load accessible brands:", err);
-        setAccessibleBrands([]);
-      } finally {
-        if (!controller.signal.aborted) setLoadingBrands(false);
-      }
-    })();
-    return () => controller.abort();
-  }, [authenticatedUser]);
-
-  // ── Load stores whenever brand selection changes ────────────────────────
-  useEffect(() => {
-    if (loadingBrands) {
-      setLoadingStores(true);
-      setLoadedStoresBrand(null);
-      return;
-    }
-
-    if (
-      !selectedBrandFilter ||
-      !accessibleBrands.includes(selectedBrandFilter)
-    ) {
-      setStores([]);
-      setSelectedStores([]);
-      setLoadedStoresBrand(null);
-      setLoadingStores(false);
-      return;
-    }
-
     let cancelled = false;
     const controller = new AbortController();
     const targetBrand = selectedBrandFilter;
+    if (targetBrand === "mooyah") return;
     (async () => {
       try {
         setLoadingStores(true);
@@ -572,10 +532,10 @@ export default function DailySalesDashboard() {
       cancelled = true;
       controller.abort();
     };
-  }, [accessibleBrands, loadingBrands, selectedBrandFilter]);
+  }, [selectedBrandFilter]);
 
   const dataRequestsReady = isDailySalesRequestReady({
-    loadingBrands,
+    loadingBrands: false,
     loadingStores,
     selectedBrand: selectedBrandFilter,
     loadedStoresBrand,
@@ -603,10 +563,79 @@ export default function DailySalesDashboard() {
     }
   }, [filteredStores, selectedStores]);
 
+  useEffect(() => {
+    if (!isMooyah) return;
+    const controller = new AbortController();
+    setLoadingStores(true);
+    setLoadingKpis(true);
+    setLoadingTrend(true);
+    setMooyahFacts(null);
+    setKpiError(null);
+    loadFacts("daily", 366, asOf, controller.signal)
+      .then((report) => {
+        if (controller.signal.aborted) return;
+        setStores(directory(report));
+        setLoadedStoresBrand("mooyah");
+        setMooyahFacts(report);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setKpiError(error.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingStores(false);
+          setLoadingKpis(false);
+          setLoadingTrend(false);
+        }
+      });
+    return () => controller.abort();
+  }, [isMooyah, asOf]);
+  useEffect(() => {
+    if (!isMooyah || !mooyahFacts) return;
+    const model = dailyWidgets(
+      mooyahFacts,
+      selectedStoreIds,
+      kpiTimeRange,
+      chartTimeRange,
+      leaderboardTimeRange,
+    );
+    setLiveKpis(model.kpis);
+    setLiveTrend(model.trend);
+    setLiveTimeHorizons(model.horizons);
+    const dayparts = mooyahDayparts(
+      mooyahFacts,
+      selectedStoreIds,
+      kpiTimeRange,
+    );
+    setLiveDaypartSales(dayparts.data);
+    setLiveDaypartCoverage(dayparts.coverage);
+    setLiveTopPerformers(model.top);
+    setLiveBottomPerformers(model.bottom);
+    setLoadingTimeHorizons(false);
+    setLoadingLeaderboard(false);
+    setLoadingSalesChannels(false);
+    setLoadingSegments(false);
+    setLoadingDaypartSales(false);
+  }, [
+    isMooyah,
+    mooyahFacts,
+    selectedStoreIds,
+    kpiTimeRange,
+    chartTimeRange,
+    leaderboardTimeRange,
+  ]);
+  const mooyahCenters = useMemo(
+    () =>
+      isMooyah && mooyahFacts
+        ? mooyahRevenueCenters(mooyahFacts, selectedStoreIds, kpiTimeRange)
+        : null,
+    [isMooyah, mooyahFacts, selectedStoreIds, kpiTimeRange],
+  );
+
   // ── Fetch KPIs from backend ─────────────────────────────────────────────
   useEffect(() => {
     // Wait until we know the user's accessible stores before querying
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -652,6 +681,7 @@ export default function DailySalesDashboard() {
     selectedFranchiseeId,
     selectedTag,
     selectedStores.length,
+    isMooyah,
     dataRequestsReady,
     isDunn,
   ]);
@@ -659,7 +689,7 @@ export default function DailySalesDashboard() {
   // ── Fetch daily trend from backend ──────────────────────────────────────
   useEffect(() => {
     // Wait until we know the user's accessible stores before querying
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -698,6 +728,7 @@ export default function DailySalesDashboard() {
     chartTimeRange,
     selectedStoreIds,
     rustySystemScope,
+    isMooyah,
     dataRequestsReady,
     isDunn,
   ]);
@@ -711,7 +742,7 @@ export default function DailySalesDashboard() {
 
   // ── Fetch time horizons (PTD/QTD/YTD) from backend ─────────────────────
   useEffect(() => {
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -744,11 +775,18 @@ export default function DailySalesDashboard() {
       cancelled = true;
       controller.abort();
     };
-  }, [asOf, selectedStoreIds, rustySystemScope, dataRequestsReady, isDunn]);
+  }, [
+    asOf,
+    selectedStoreIds,
+    rustySystemScope,
+    dataRequestsReady,
+    isDunn,
+    isMooyah,
+  ]);
 
   // ── Fetch leaderboard from backend ──────────────────────────────────────
   useEffect(() => {
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -785,11 +823,18 @@ export default function DailySalesDashboard() {
       cancelled = true;
       controller.abort();
     };
-  }, [asOf, leaderboardTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
+  }, [
+    asOf,
+    leaderboardTimeRange,
+    selectedStoreIds,
+    dataRequestsReady,
+    isDunn,
+    isMooyah,
+  ]);
 
   // ── Fetch sales channels from backend ───────────────────────────────────
   useEffect(() => {
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -827,11 +872,11 @@ export default function DailySalesDashboard() {
       cancelled = true;
       controller.abort();
     };
-  }, [asOf, selectedStoreIds, dataRequestsReady, isDunn]);
+  }, [asOf, selectedStoreIds, dataRequestsReady, isDunn, isMooyah]);
 
   // ── Fetch segments from backend ─────────────────────────────────────────
   useEffect(() => {
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -869,11 +914,18 @@ export default function DailySalesDashboard() {
       cancelled = true;
       controller.abort();
     };
-  }, [asOf, kpiTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
+  }, [
+    asOf,
+    kpiTimeRange,
+    selectedStoreIds,
+    dataRequestsReady,
+    isDunn,
+    isMooyah,
+  ]);
 
   // ── Fetch daypart sales from backend ────────────────────────────────────
   useEffect(() => {
-    if (!dataRequestsReady) return;
+    if (isMooyah || !dataRequestsReady) return;
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -913,7 +965,14 @@ export default function DailySalesDashboard() {
       cancelled = true;
       controller.abort();
     };
-  }, [asOf, kpiTimeRange, selectedStoreIds, dataRequestsReady, isDunn]);
+  }, [
+    asOf,
+    kpiTimeRange,
+    selectedStoreIds,
+    dataRequestsReady,
+    isDunn,
+    isMooyah,
+  ]);
 
   const KPI_TIME_RANGES = ["1D", "1W", "1M", "3M"];
 
@@ -964,29 +1023,28 @@ export default function DailySalesDashboard() {
         <div className="daily-sales-header__controls d-flex align-items-center gap-3 flex-wrap">
           <div className="daily-sales-header__selectors">
             {/* Restaurant (Brand) Dropdown - show only if user has >1 accessible brand */}
-            {loadingBrands ? null : accessibleBrands.length > 1 ? (
+            {accessibleBrands.length > 1 ? (
               <Form.Select
                 size="sm"
+                aria-label="Brand"
                 value={selectedBrandFilter ?? ""}
                 onChange={(e) => {
                   const nextBrand = e.target.value as AnalyticsBrand;
                   if (!accessibleBrands.includes(nextBrand)) return;
                   setLoadingStores(true);
                   setLoadedStoresBrand(null);
-                  setSelectedBrandFilter(nextBrand);
-                  setSelectedBrand(nextBrand);
+                  onBrandChange(nextBrand);
                   setSelectedFranchiseeId("");
                   setSelectedStores([]);
                 }}
                 style={{ width: "200px" }}
                 className="daily-sales-header__brand-select"
               >
-                {accessibleBrands.includes("rusty_taco") && (
-                  <option value="rusty_taco">Rusty Taco</option>
-                )}
-                {accessibleBrands.includes("dunn_brothers") && (
-                  <option value="dunn_brothers">Dunn Brothers</option>
-                )}
+                {accessibleBrands.map((brand) => (
+                  <option key={brand} value={brand}>
+                    {analyticsBrandLabel(brand)}
+                  </option>
+                ))}
               </Form.Select>
             ) : null}
 
@@ -1206,13 +1264,19 @@ export default function DailySalesDashboard() {
                 </Card>
               ) : (
                 <SegmentTable
-                  data={liveSegments}
+                  data={mooyahCenters?.segments ?? liveSegments}
                   title="Rev Center Breakdown"
-                  showComparison={!isDunn}
+                  coverageNote={
+                    mooyahCenters?.detailMissing
+                      ? `${mooyahCenters.detailMissing} store-days missing a Plum breakdown`
+                      : undefined
+                  }
+                  showComparison={!isDunn && !isMooyah}
                   hierarchy={
-                    isDunn
+                    mooyahCenters?.hierarchy ??
+                    (isDunn
                       ? DUNN_REV_CENTER_HIERARCHY
-                      : RUSTY_REV_CENTER_HIERARCHY
+                      : RUSTY_REV_CENTER_HIERARCHY)
                   }
                 />
               )}
@@ -1272,13 +1336,24 @@ export default function DailySalesDashboard() {
               </Card>
             ) : (
               <SalesChannelChart
-                data={liveSalesChannels}
+                data={mooyahCenters?.channels ?? liveSalesChannels}
                 title="Rev Center Sales Mix"
+                emptyMessage={
+                  isMooyah
+                    ? "No Plum revenue-center reports for these filters."
+                    : undefined
+                }
+                coverageNote={
+                  mooyahCenters?.mixMissing
+                    ? `${mooyahCenters.mixMissing} store-days missing a Plum breakdown`
+                    : undefined
+                }
                 hidePercentagesOnMobileUntilTap={!isDunn}
                 hierarchy={
-                  isDunn
+                  mooyahCenters?.hierarchy ??
+                  (isDunn
                     ? DUNN_REV_CENTER_HIERARCHY
-                    : RUSTY_REV_CENTER_HIERARCHY
+                    : RUSTY_REV_CENTER_HIERARCHY)
                 }
               />
             )}

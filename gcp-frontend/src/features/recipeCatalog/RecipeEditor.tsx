@@ -162,6 +162,7 @@ function ChooseComponent({
   date,
   priceCache,
   current,
+  ingredientsOnly = false,
   onChoose,
   onCancel,
 }: {
@@ -169,6 +170,7 @@ function ChooseComponent({
   date: string;
   priceCache: Map<string, number | null>;
   current?: string;
+  ingredientsOnly?: boolean;
   onChoose: (option: ComponentChoice) => void;
   onCancel: () => void;
 }) {
@@ -179,12 +181,13 @@ function ChooseComponent({
     () =>
       options.filter(
         (option) =>
-          option.id !== current &&
+          (!ingredientsOnly || option.type === "ingredient") &&
+          (ingredientsOnly || option.id !== current) &&
           option.name
             .toLocaleLowerCase()
             .includes(search.trim().toLocaleLowerCase()),
       ),
-    [options, current, search],
+    [options, current, search, ingredientsOnly],
   );
   const groups = useMemo(
     () =>
@@ -202,6 +205,7 @@ function ChooseComponent({
     typeof groups | null
   >(null);
   useEffect(() => {
+    if (ingredientsOnly) return;
     const missing = groups.flatMap((group) =>
       group.visible.filter((option) => !priceCache.has(option.id)),
     );
@@ -241,11 +245,15 @@ function ChooseComponent({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [groups, priceCache, date]);
+  }, [groups, priceCache, date, ingredientsOnly]);
   return (
-    <div className={styles.chooser}>
+    <div className={ingredientsOnly ? styles.ingredientSearch : styles.chooser}>
       <label className={styles.label}>
-        Find an ingredient or prep
+        {ingredientsOnly ? (
+          <i aria-hidden="true" className="ri-search-line" />
+        ) : (
+          "Find an ingredient or prep"
+        )}
         <input
           autoFocus
           type="search"
@@ -264,7 +272,10 @@ function ChooseComponent({
               if (filtered.length === 1) onChoose(filtered[0]);
             }
           }}
-          placeholder="Search by name"
+          aria-label={ingredientsOnly ? "Search ingredients" : undefined}
+          placeholder={
+            ingredientsOnly ? "Search ingredients…" : "Search by name"
+          }
         />
       </label>
       <div className={styles.optionList}>
@@ -272,7 +283,9 @@ function ChooseComponent({
           if (!visible.length) return null;
           return (
             <div key={type}>
-              <h3>{type === "prep" ? "Prep recipes" : "Ingredients"}</h3>
+              {!ingredientsOnly && (
+                <h3>{type === "prep" ? "Prep recipes" : "Ingredients"}</h3>
+              )}
               {visible.map((option) => {
                 const price = priceCache.get(option.id);
                 const priceLoading =
@@ -285,6 +298,9 @@ function ChooseComponent({
                   <button
                     type="button"
                     key={option.id}
+                    aria-pressed={
+                      ingredientsOnly ? option.id === current : undefined
+                    }
                     onClick={() => onChoose(option)}
                   >
                     <i
@@ -294,19 +310,24 @@ function ChooseComponent({
                       }
                     />
                     <span>{option.name}</span>
-                    <small
-                      className={
-                        priceLoading ? styles.optionPricePending : undefined
-                      }
-                    >
-                      {priceLoading ? (
-                        <RecipeSkeleton variant="line" />
-                      ) : price == null ? (
-                        "Price unavailable"
-                      ) : (
-                        amount(price) + " / " + unit
-                      )}
-                    </small>
+                    {ingredientsOnly && option.id === current && (
+                      <i aria-hidden="true" className="ri-check-line" />
+                    )}
+                    {!ingredientsOnly && (
+                      <small
+                        className={
+                          priceLoading ? styles.optionPricePending : undefined
+                        }
+                      >
+                        {priceLoading ? (
+                          <RecipeSkeleton variant="line" />
+                        ) : price == null ? (
+                          "Price unavailable"
+                        ) : (
+                          amount(price) + " / " + unit
+                        )}
+                      </small>
+                    )}
                   </button>
                 );
               })}
@@ -328,7 +349,7 @@ function ChooseComponent({
         className={shared.secondaryButton}
         onClick={onCancel}
       >
-        Cancel selection
+        {ingredientsOnly ? "Close search" : "Cancel selection"}
       </button>
     </div>
   );
@@ -570,7 +591,9 @@ export function RecipeEditor({
   const [lines, setLines] = useState<DraftLine[]>([]);
   const nextKey = useRef(0);
   const [selectedYieldUnit, setYieldUnit] = useState("oz");
-  const [picker, setPicker] = useState<number | "add" | null>(null);
+  const [picker, setPicker] = useState<number | "add" | "alternative" | null>(
+    null,
+  );
   const [ack, setAck] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -780,6 +803,8 @@ export function RecipeEditor({
     () => ({
       name: draft.name.trim(),
       kind: draft.kind,
+      alternativeIngredientId:
+        draft.kind === "prep" ? (draft.alternativeIngredientId ?? null) : null,
       batchYieldOz: draft.kind === "prep" ? draft.batchYieldOz : null,
       batchYieldFlOz:
         draft.kind === "prep" ? (draft.batchYieldFlOz ?? null) : null,
@@ -1774,6 +1799,94 @@ export function RecipeEditor({
                     </button>
                   )}
                 </section>
+                {draft.kind === "prep" && (
+                  <section
+                    className={styles.alternativeCard}
+                    aria-label="Purchased alternative"
+                  >
+                    <div className={styles.alternativeIntro}>
+                      <div className={styles.alternativeHeading}>
+                        <h2>Purchased alternative</h2>
+                        <span>Optional</span>
+                      </div>
+                      <p id="alternative-help">
+                        Used when a store can’t price the house-made prep.
+                      </p>
+                    </div>
+                    <div className={styles.alternativeField}>
+                      {picker === "alternative" ? (
+                        <ChooseComponent
+                          ingredientsOnly
+                          date={date}
+                          priceCache={pickerPrices}
+                          options={choices}
+                          current={draft.alternativeIngredientId ?? undefined}
+                          onChoose={(option) => {
+                            edit();
+                            setDraft({
+                              ...draft,
+                              alternativeIngredientId: option.id,
+                            });
+                            setPicker(null);
+                          }}
+                          onCancel={() => setPicker(null)}
+                        />
+                      ) : (
+                        <div className={styles.ingredientControl}>
+                          <button
+                            type="button"
+                            className={styles.ingredientTrigger}
+                            aria-describedby="alternative-help"
+                            aria-label={
+                              draft.alternativeIngredientId
+                                ? "Change purchased ingredient: " +
+                                  (names.get(draft.alternativeIngredientId) ??
+                                    "Unavailable ingredient")
+                                : "Choose purchased ingredient"
+                            }
+                            onClick={() => setPicker("alternative")}
+                          >
+                            <i
+                              aria-hidden="true"
+                              className={
+                                draft.alternativeIngredientId
+                                  ? "ri-leaf-line"
+                                  : "ri-search-line"
+                              }
+                            />
+                            <span>
+                              {draft.alternativeIngredientId
+                                ? (names.get(draft.alternativeIngredientId) ??
+                                  "Unavailable ingredient")
+                                : "Choose ingredient…"}
+                            </span>
+                            <i
+                              aria-hidden="true"
+                              className="ri-arrow-down-s-line"
+                            />
+                          </button>
+                          {draft.alternativeIngredientId && (
+                            <button
+                              type="button"
+                              className={styles.clearAlternative}
+                              aria-label="Remove purchased alternative"
+                              title="Remove purchased alternative"
+                              onClick={() => {
+                                edit();
+                                setDraft({
+                                  ...draft,
+                                  alternativeIngredientId: null,
+                                });
+                              }}
+                            >
+                              <i aria-hidden="true" className="ri-close-line" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                )}
                 {mode === "edit" && state && (
                   <RecipeHistory history={state.history} names={names} />
                 )}

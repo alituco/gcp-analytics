@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/router";
 import React, {
   useEffect,
@@ -59,23 +60,37 @@ const cardMetaById: Record<string, { icon: string; tone: string }> = {
   momos: { icon: "ri-stack-line", tone: "slate" },
 };
 
-const brandPresentation: Record<
-  AnalyticsBrand,
-  { initials: string; color: string }
-> = {
-  mooyah: { initials: "MY", color: "#c13f43" },
-  dunn_brothers: { initials: "DB", color: "#e0a15e" },
-  rusty_taco: { initials: "RT", color: "#ff6a4d" },
+const brandLogos: Record<AnalyticsBrand, string> = {
+  mooyah: "/assets/images/brand-logos/mooyah.png",
+  dunn_brothers: "/assets/images/brand-logos/dunn-brothers.png",
+  rusty_taco: "/assets/images/brand-logos/rusty-taco.png",
 };
 
 function BrandMark({ brand }: { brand: AnalyticsBrand }) {
   return (
-    <span
-      aria-hidden="true"
+    <Image
+      src={brandLogos[brand]}
+      alt=""
+      width={24}
+      height={24}
       className={styles.brandMark}
-      style={{ background: brandPresentation[brand].color }}
+      unoptimized
+    />
+  );
+}
+
+function BrandStack({ brands }: { brands: AnalyticsBrand[] }) {
+  const names = brands.map(getBrandName).join(", ");
+  return (
+    <span
+      className={styles.brandStack}
+      role="img"
+      aria-label={names}
+      title={names}
     >
-      {brandPresentation[brand].initials}
+      {brands.map((brand) => (
+        <BrandMark key={brand} brand={brand} />
+      ))}
     </span>
   );
 }
@@ -102,15 +117,8 @@ function BrandLabel({
         : "All your brands"
       : `${brands.length} of ${allBrands.length} brands`;
   return (
-    <span className={styles.chip} title={brands.map(getBrandName).join(", ")}>
-      <span className={styles.brandStack} aria-hidden="true">
-        {brands.map((brand) => (
-          <span
-            key={brand}
-            style={{ background: brandPresentation[brand].color }}
-          />
-        ))}
-      </span>
+    <span className={styles.chip}>
+      <BrandStack brands={brands} />
       {label}
     </span>
   );
@@ -135,7 +143,6 @@ function ToolCard({
     icon: "ri-layout-grid-line",
     tone: "slate",
   };
-  const otherBrands = card.brands.filter((brand) => brand !== filter);
   return (
     <Link
       href={card.href}
@@ -167,17 +174,9 @@ function ToolCard({
       </div>
       {(allBrands.length > 1 || card.independent) && (
         <div className={styles.cardFooter}>
-          {filter === "all" || card.independent ? (
-            <BrandLabel brands={card.brands} allBrands={allBrands} />
-          ) : otherBrands.length > 0 ? (
-            <span className={styles.also}>
-              Also in{" "}
-              {otherBrands.map((brand) => (
-                <span key={brand} className={styles.alsoBrand}>
-                  <BrandMark brand={brand} />
-                  {getBrandName(brand)}
-                </span>
-              ))}
+          {filter !== "all" && card.brands.length > 1 ? (
+            <span className={`${styles.chip} ${styles.logosOnly}`}>
+              <BrandStack brands={card.brands} />
             </span>
           ) : (
             <BrandLabel brands={card.brands} allBrands={allBrands} />

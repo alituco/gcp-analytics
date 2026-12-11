@@ -199,7 +199,9 @@ test("MOOYAH platform access includes the editor and index without a catalog or 
   await controllers.listRecipeCatalog(req, res);
   assert.equal(captured.statusCode, 200);
   assert.equal(captured.body.canEdit, true);
-  assert.deepEqual(calls, [["index", "mooyah", undefined, true]]);
+  assert.deepEqual(calls, [
+    ["index", "mooyah", undefined, true, undefined, true],
+  ]);
 });
 test("MOOYAH readers and writers require a standard effective user with a live platform assignment", async () => {
   storeBrands = ["mooyah"];
@@ -534,7 +536,7 @@ test("costs-as-of uses the same date for the index, store costs, recipe and hist
   assert.equal(detail.captured.body.canViewSales, true);
   await controllers.getRecipeCatalogCostHistory(req, response().res);
   assert.deepEqual(calls, [
-    ["index", "mooyah", undefined, true, asOf],
+    ["index", "mooyah", undefined, true, asOf, true],
     ["mooyah", "101", undefined, true, asOf],
     ["mooyah", id, "101", undefined, asOf, true],
     ["mooyah", id, undefined, asOf],

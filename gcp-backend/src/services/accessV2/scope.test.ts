@@ -270,15 +270,12 @@ test("dynamic organization and corporate scope includes future stores while expl
   );
 });
 
-test("all-brand staff includes a newly published brand, selected-brand staff does not; readiness alone never grants it", () => {
+test("MOOYAH sales readiness preserves staff access until corporate reporting is explicitly enabled", () => {
   const manifest: AccessManifest = {
     ...ACCESS_MANIFEST,
     "daily-sales": {
       ...ACCESS_MANIFEST["daily-sales"],
-      readiness: {
-        ...ACCESS_MANIFEST["daily-sales"].readiness,
-        mooyah: "ready",
-      },
+      corporateEligibleByBrand: { mooyah: true },
     },
   };
   const allBrands = staff(

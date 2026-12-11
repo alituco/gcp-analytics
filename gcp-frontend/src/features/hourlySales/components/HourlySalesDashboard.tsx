@@ -1,16 +1,12 @@
+import type { ExistingSalesProps } from "@/src/features/mooyahSales/createSalesPage";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import Seo from "@/shared/layouts-components/seo/seo";
 import { formatLocalYMD } from "@/src/lib/dates/ymd";
 import {
   analyticsBrandLabel,
-  fetchAccessibleAnalyticsBrands,
   type AnalyticsBrand,
 } from "@/src/lib/api/analyticsBrands";
-import {
-  getSelectedBrand,
-  setSelectedBrand,
-} from "@/src/lib/auth/brandSelection";
 import { fetchStores } from "../api/hourlySalesApi";
 import type { HourlyPeriod, HourlyStore } from "../api/types";
 import { useHourlySales } from "../hooks/useHourlySales";
@@ -71,24 +67,33 @@ function Change({ value }: { value: number | null }) {
 
 type ReportProps = Parameters<typeof useHourlySales>[0];
 function Report(props: ReportProps) {
-  const { dash, err, tableRows, cardTotals, days } = useHourlySales(props);
+  const { dash, err, tableRows, cardTotals, days, curHourly, lyHourly } =
+    useHourlySales(props);
   const [selection, select] = useState<string | null>(null);
   if (err) return <p role="alert">{err}</p>;
   if (!dash) return <p role="status">Loading hourly sales…</p>;
   const singleDay = props.period === "DAY";
   const day = props.weekday === "ALL" ? "day" : weekdays[Number(props.weekday)];
+  const comparison = dash.comparison;
+  const hasComparison = props.brand !== "mooyah" || Boolean(comparison?.days);
+  if (props.brand === "mooyah" && !dash.current.hourly.length)
+    return <p>No Plum hourly report is available for these filters.</p>;
   if (!days)
     return (
       <p>
         No {day} falls in this period through {shortDate(props.asOf)}.
       </p>
     );
-  const recorded = new Set(
-    [...dash.current.hourly, ...dash.last_year.hourly]
-      .filter((row) => Number(row.net_sales) || Number(row.orders_count))
-      .map((row) => Number(row.hour)),
+  const chartHours = [...curHourly, ...lyHourly];
+  const activeHours = chartHours.filter(
+    (row) => Number(row.net_sales) || Number(row.orders_count),
   );
-  const rows = tableRows.filter((_, hour) => recorded.has(hour));
+  const recorded = new Set(
+    (activeHours.length || !comparison?.partial ? activeHours : chartHours).map(
+      (row) => Number(row.hour),
+    ),
+  );
+  const rows = tableRows.filter((row) => recorded.has(row.hour));
   if (!rows.length) return <p>No hourly sales activity for these filters.</p>;
   const selected =
     rows.find((row) => row.hourLabel === selection) ??
@@ -102,7 +107,9 @@ function Report(props: ReportProps) {
     bottom: ((Math.min(value, 0) - low) / scale) * 100 + "%",
     height: (Math.abs(value) / scale) * 100 + "%",
   });
-  const { curAvg, lyAvg, netPct } = cardTotals;
+  const { curAvg, compareCurAvg, lyAvg, netPct } = cardTotals;
+  const chartDays = comparison?.days || days;
+  const partialComparison = hasComparison && comparison?.partial;
   return (
     <div className={styles.grid}>
       <div>
@@ -117,7 +124,16 @@ function Report(props: ReportProps) {
           </div>
           <div className={styles.num}>{money(curAvg)}</div>
           <div className={styles.say}>
-            {netPct === null || netPct === 0 ? (
+            {!hasComparison ? (
+              "Last year unavailable"
+            ) : partialComparison ? (
+              <>
+                {comparison.storeDays} matched{" "}
+                {singleDay ? "store" : "store-day"}
+                {comparison.storeDays === 1 ? "" : "s"} · {money(compareCurAvg)}{" "}
+                vs {money(lyAvg)} last year <Change value={netPct} />
+              </>
+            ) : netPct === null || netPct === 0 ? (
               <>
                 {singleDay ? "Same weekday last year" : "Last year averaged"}{" "}
                 {money(lyAvg)}.
@@ -137,7 +153,9 @@ function Report(props: ReportProps) {
         <section className={styles.chart}>
           <div className={styles.heading}>
             <h2>Sales by hour</h2>
-            <span>Select a bar</span>
+            <span>
+              {partialComparison ? "Matched stores and dates" : "Select a bar"}
+            </span>
           </div>
           <div className={styles.hourDetail}>
             <button
@@ -152,8 +170,12 @@ function Report(props: ReportProps) {
             <div className={styles.info} aria-live="polite">
               <b>{selected.hourLabel}</b>
               <b>{money(selected.curSales)}</b>
-              <span>vs {money(selected.lySales)} last year</span>
-              <Change value={selected.pct} />
+              {hasComparison && (
+                <>
+                  <span>vs {money(selected.lySales)} last year</span>
+                  <Change value={selected.pct} />
+                </>
+              )}
             </div>
             <button
               type="button"
@@ -175,13 +197,17 @@ function Report(props: ReportProps) {
                   row.hourLabel +
                   ", this year " +
                   money(row.curSales) +
-                  ", last year " +
-                  money(row.lySales)
+                  (hasComparison ? ", last year " + money(row.lySales) : "")
                 }
                 aria-pressed={row === selected}
                 onClick={() => select(row.hourLabel)}
               >
-                <i className={styles.priorBar} style={barStyle(row.lySales)} />
+                {hasComparison && (
+                  <i
+                    className={styles.priorBar}
+                    style={barStyle(row.lySales)}
+                  />
+                )}
                 <i className={styles.bar} style={barStyle(row.curSales)} />
                 {index % Math.max(1, Math.ceil(rows.length / 7)) === 0 && (
                   <small>{row.hourLabel.toLowerCase().replace("m", "")}</small>
@@ -191,14 +217,20 @@ function Report(props: ReportProps) {
           </div>
           <div className={styles.legend}>
             <span>This year</span>
-            <span>Last year</span>
+            {hasComparison && <span>Last year</span>}
           </div>
         </section>
       </div>
       <section>
         <div className={styles.heading}>
           <h2>Every hour</h2>
-          <span>{singleDay ? shortDate(props.asOf) : `average ${day}`}</span>
+          <span>
+            {partialComparison
+              ? "Matched stores and dates"
+              : singleDay
+                ? shortDate(props.asOf)
+                : `average ${day}`}
+          </span>
         </div>
         <table className={styles.table}>
           <thead>
@@ -226,7 +258,7 @@ function Report(props: ReportProps) {
                   </button>
                 </th>
                 <td>{money(row.curSales)}</td>
-                <td>{money(row.lySales)}</td>
+                <td>{hasComparison ? money(row.lySales) : "—"}</td>
                 <td>
                   <Change value={row.pct} />
                 </td>
@@ -236,8 +268,8 @@ function Report(props: ReportProps) {
           <tfoot>
             <tr>
               <th>Whole day</th>
-              <td>{money(curAvg)}</td>
-              <td>{money(lyAvg)}</td>
+              <td>{money(compareCurAvg)}</td>
+              <td>{hasComparison ? money(lyAvg) : "—"}</td>
               <td>
                 <Change value={netPct} />
               </td>
@@ -246,8 +278,8 @@ function Report(props: ReportProps) {
         </table>
         {!singleDay && (
           <small className={styles.flat}>
-            {days} {day}
-            {days === 1 ? "" : "s"} averaged
+            {chartDays} {day}
+            {chartDays === 1 ? "" : "s"} averaged
           </small>
         )}
       </section>
@@ -255,14 +287,18 @@ function Report(props: ReportProps) {
   );
 }
 
-export default function HourlySalesDashboard() {
-  const [brands, setBrands] = useState<AnalyticsBrand[]>([]);
+export default function HourlySalesDashboard({
+  brand,
+  brands,
+  onBrandChange,
+}: ExistingSalesProps) {
   const [stores, setStores] = useState<
     Partial<Record<AnalyticsBrand, HourlyStore[]>>
   >({});
-  const [brand, setBrand] = useState<AnalyticsBrand | null>(null);
   const [store, setStore] = useState("ALL");
-  const [period, setPeriod] = useState<HourlyPeriod>("PTD");
+  const [period, setPeriod] = useState<HourlyPeriod>(
+    brand === "mooyah" ? "DAY" : "PTD",
+  );
   const [weekday, setWeekday] = useState("ALL");
   const [through, setThrough] = useState("yesterday");
   const yesterday = daysAgo(1),
@@ -279,19 +315,8 @@ export default function HourlySalesDashboard() {
   useEffect(() => {
     let active = true;
     async function load() {
-      const available = await fetchAccessibleAnalyticsBrands("hourly-sales");
-      if (!active) return;
-      if (!available.length)
-        throw new Error("No brands are available for Hourly Sales.");
-      setBrands(available);
-      const saved = getSelectedBrand();
-      setBrand((current) =>
-        current && available.includes(current)
-          ? current
-          : (available.find((b) => b === saved) ?? available[0]),
-      );
       await Promise.all(
-        available.map(async (b) => {
+        brands.map(async (b) => {
           const list = await fetchStores(b);
           if (active) setStores((prev) => ({ ...prev, [b]: list }));
         }),
@@ -309,7 +334,7 @@ export default function HourlySalesDashboard() {
     return () => {
       active = false;
     };
-  }, [refreshKey]);
+  }, [brands, refreshKey]);
   const min = brand === "dunn_brothers" ? "2025-01-01" : undefined;
   const reportDate = min && asOf < min ? min : asOf;
   return (
@@ -331,8 +356,7 @@ export default function HourlySalesDashboard() {
               const [key, id] = e.target.value.split("|");
               const next = brands.find((b) => b === key);
               if (next) {
-                setBrand(next);
-                setSelectedBrand(next);
+                if (next !== brand) onBrandChange(next);
                 setStore(id);
               }
             }}

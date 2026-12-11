@@ -14,6 +14,7 @@ type PricingException = {
 export type ImportResult = {
   status: "preview" | "already_imported" | "imported";
   sha256: string;
+  invoiceSha?: string;
   newRows: number;
   matchedRows: number;
   eligibleCount: number;
@@ -25,13 +26,20 @@ export type ImportResult = {
   sourceEnd: string | null;
   issues: string[];
   pricingExceptions: PricingException[];
+  invoiceWarnings?: {
+    supplier: string;
+    sku: string;
+    name: string;
+    warning: string;
+  }[];
   canImport: boolean;
 };
 
 const reasons: Record<string, string> = {
   identity_conflict: "Conflicting product identifiers",
   pack_unverified: "Unverified pack size",
-  pack_mismatch: "Pack size differs from the catalog",
+  pack_mismatch:
+    "Invoice format differs from the catalog or approved purchase format",
   unmatched_product: "No matching catalog product",
   unsupported_billing_unit: "Unsupported billing unit",
   price_not_reconciled: "Price and purchase total disagree",
@@ -190,6 +198,22 @@ export function ImportPreview({
               ? " These purchases are saved."
               : " Importing saves these purchases for your records.")}
         </p>
+      )}
+      {result.status === "preview" && !!result.invoiceWarnings?.length && (
+        <details className={styles.reviewDetails} open>
+          <summary>Invoice warnings · {result.invoiceWarnings.length}</summary>
+          <ul>
+            {result.invoiceWarnings.map((row) => (
+              <li key={JSON.stringify([row.supplier, row.sku, row.warning])}>
+                <strong>{row.warning}</strong> · {row.name} · {row.supplier}{" "}
+                {row.sku}
+              </li>
+            ))}
+          </ul>
+          <small>
+            You can import this file and review the warnings afterward.
+          </small>
+        </details>
       )}
       {result.status === "preview" && result.canImport && !blocked && (
         <button

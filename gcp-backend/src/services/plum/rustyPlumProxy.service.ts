@@ -26,6 +26,7 @@ export type PlumStoreNetSales = {
   labor_source_field?: string;
   no_data?: boolean;
   raw_plum_dsr?: string;
+  revenueCenters?: unknown;
   source?: "plum_pos" | "altametrics";
   net_sales_source_field: string;
 };
@@ -55,12 +56,15 @@ export type MooyahDiscoveredStore = {
   storeKey: string;
   storeName: string;
   siteIds: string[];
+  franchisees?: { id: string; name: string }[];
 };
 
 export type PlumSessionPayload = {
   busiDate: string;
   stores: PlumStoreNetSales[];
   hourlyLabor?: PlumHourlyStoreLabor[];
+  hourlyReports?: unknown[];
+  hourlyErrors?: { storeKey: string; businessDate?: string }[];
   generatedAt: string;
   reportType?: string;
   altametricsResponse?: {
@@ -102,6 +106,8 @@ export type PlumReportOptions = {
   timeoutMs?: number;
   lookbackDays?: number;
   queuePriority?: PlumHostQueuePriority;
+  hourlyStoreKeys?: string[];
+  hourlyAllStores?: boolean;
 };
 
 const DEFAULT_QUEUE_WAIT_TIMEOUT_MS = 30 * 60 * 1000;
@@ -134,6 +140,9 @@ function ensureStoreRows(value: unknown): PlumStoreNetSales[] {
   return value.map((row) => {
     const rec = (row || {}) as Record<string, unknown>;
     return {
+      ...(rec.org === "mooyah" && Array.isArray(rec.revenueCenters)
+        ? { revenueCenters: rec.revenueCenters }
+        : {}),
       ssPK: String(rec.ssPK ?? ""),
       store_id: String(rec.store_id ?? ""),
       org: String(rec.org ?? ""),
@@ -382,7 +391,33 @@ function parseMooyahDiscoveredStores(value: unknown): MooyahDiscoveredStore[] {
         );
       sites.add(site);
     }
-    return { storeKey: key, storeName: name, siteIds };
+    const groupIds = new Set(
+      Array.isArray(entry.franchiseIds) ? entry.franchiseIds.map(String) : [],
+    );
+    const franchisees: NonNullable<MooyahDiscoveredStore["franchisees"]> =
+      Array.isArray(entry.franchisees)
+        ? entry.franchisees.flatMap(
+            (group: { id?: unknown; name?: unknown } | null) => {
+              const id = String(group?.id ?? "");
+              const name =
+                typeof group?.name === "string"
+                  ? group.name.trim().slice(0, 160)
+                  : "";
+              return groupIds.has(id) && /^[1-9][0-9]*$/.test(id) && name
+                ? [{ id, name }]
+                : [];
+            },
+          )
+        : [];
+    return {
+      storeKey: key,
+      storeName: name,
+      siteIds,
+      ...(groupIds.size &&
+      new Set(franchisees.map((group) => group.id)).size === groupIds.size
+        ? { franchisees }
+        : {}),
+    };
   });
 }
 
@@ -408,6 +443,34 @@ function parsePayload(payload: unknown): PlumSessionPayload {
     busiDate: typeof body.busiDate === "string" ? body.busiDate : "",
     stores: ensureStoreRows(body.stores),
     hourlyLabor: ensureHourlyLaborRows(body.hourlyLabor),
+    hourlyReports:
+      body.reportType === "mooyah_daily_sales" &&
+      Array.isArray(body.hourlyReports)
+        ? body.hourlyReports
+        : undefined,
+    // Upstream reasons may contain request URLs. Retain only the affected identity.
+    hourlyErrors:
+      body.reportType === "mooyah_daily_sales" &&
+      Array.isArray(body.hourlyErrors)
+        ? body.hourlyErrors.flatMap((value) => {
+            if (
+              !value ||
+              typeof value.storeKey !== "string" ||
+              !/^[1-9]\d*$/.test(value.storeKey)
+            )
+              return [];
+            if (value.businessDate === undefined)
+              return [{ storeKey: value.storeKey }];
+            if (
+              typeof value.businessDate !== "string" ||
+              !/^\d{4}-\d{2}-\d{2}$/.test(value.businessDate)
+            )
+              return [];
+            return [
+              { storeKey: value.storeKey, businessDate: value.businessDate },
+            ];
+          })
+        : undefined,
     generatedAt:
       typeof body.generatedAt === "string"
         ? body.generatedAt
@@ -505,6 +568,16 @@ async function requestPlumReport(
         const body: Record<string, unknown> = { busi_date: busiDate };
         if (endpointPath === "/mooyah_plum_daily_sales_report" && !storeIds)
           body.all_stores = true;
+        if (
+          endpointPath === "/mooyah_plum_daily_sales_report" &&
+          options.hourlyStoreKeys?.length
+        )
+          body.hourly_store_keys = options.hourlyStoreKeys;
+        if (
+          endpointPath === "/mooyah_plum_daily_sales_report" &&
+          options.hourlyAllStores
+        )
+          body.hourly_all_stores = true;
         if (storeIds && storeIds.length > 0) {
           body.store_ids = storeIds;
         }

@@ -1,0 +1,714 @@
+import { apiGet } from "@/src/lib/api/client";
+import type { Store } from "@/src/lib/api/stores";
+import type {
+  KPIMetric,
+  StorePerformance,
+  TimeHorizonData,
+} from "../dailySales/types";
+import {
+  getHierarchyLeafColor,
+  MOOYAH_REV_CENTER_HIERARCHY,
+} from "../dailySales/data/revCenterHierarchy";
+import type { DashboardResponse, HourlyPeriod } from "../hourlySales/api/types";
+import type { WeeklyStore } from "../weeklySales/api/weeklySalesApi";
+import type { SalesReport, SalesGrain } from "./report";
+
+type Facts = SalesReport & {
+  revenue_centers?: {
+    storeId: number;
+    date: string;
+    centers: { name: string; netCents: number; checks: number }[];
+  }[];
+  daypartProfile?: { daypart: string; window: string }[];
+  dayparts?: {
+    storeId: number;
+    date: string;
+    part: number;
+    netCents: number;
+    checks: number;
+  }[];
+  fiscal?: Partial<Record<"PTD" | "QTD" | "YTD", string>>;
+};
+type Row = Facts["days"][number];
+export function shift(date: string, days: number) {
+  const d = new Date(date + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+export function loadFacts(
+  grain: SalesGrain,
+  lookback: number,
+  date?: string,
+  signal?: AbortSignal,
+  storeId?: number,
+  includeRevenueCenters = false,
+) {
+  const query = new URLSearchParams({ lookback: String(lookback) });
+  if (date) query.set("date", date);
+  if (storeId) query.set("storeId", String(storeId));
+  if (grain === "weekly" && includeRevenueCenters)
+    query.set("includeRevenueCenters", "1");
+  return apiGet<Facts>(`/api/mooyah/sales/${grain}?${query}`, { signal });
+}
+export function directory(report: Facts): Store[] {
+  return report.stores.map((s) => ({
+    id: s.id,
+    store_key: s.storeKey,
+    display_name: s.name,
+    brand_key: "mooyah",
+    owner_franchisee_id: null,
+    plum_franchisees: s.franchisees ?? [],
+    is_active: true,
+    comp: s.comp,
+  }));
+}
+function total(rows: Row[]) {
+  return rows.reduce(
+    (a, r) => ({
+      sales: a.sales + r.netCents,
+      traffic: a.traffic + r.checks,
+      gross: a.gross + r.grossCents,
+      tax: a.tax + r.taxCents,
+    }),
+    { sales: 0, traffic: 0, gross: 0, tax: 0 },
+  );
+}
+function span(report: Facts, from: string, to: string, keys?: number[]) {
+  const ids = new Set(
+    report.stores
+      .filter((s) => !keys || keys.includes(Number(s.storeKey)))
+      .map((s) => s.id),
+  );
+  const selected = (r: { storeId: number; date: string }) =>
+    ids.has(r.storeId) && r.date >= from && r.date <= to;
+  const rows = report.days.filter(selected);
+  const compared = new Set(
+    (report.comparison?.days ?? []).map((r) => r.storeId + "/" + r.date),
+  );
+  const complete =
+    rows.length > 0 &&
+    rows.length === report.expected.filter(selected).length &&
+    rows.every((r) => compared.has(r.storeId + "/" + shift(r.date, -364)));
+  const prior = complete
+    ? total(
+        (report.comparison?.days ?? []).filter(
+          (r) =>
+            ids.has(r.storeId) &&
+            r.date >= shift(from, -364) &&
+            r.date <= shift(to, -364),
+        ),
+      )
+    : null;
+  return { rows, ...total(rows), prior };
+}
+const change = (cur: number, prev: number | undefined) =>
+  prev ? ((cur - prev) * 100) / Math.abs(prev) : null;
+function first(date: string, range: string) {
+  const days: Record<string, number> = {
+    "1D": 1,
+    "1W": 7,
+    "1M": 30,
+    "3M": 90,
+    "1Y": 365,
+  };
+  return range === "YTD"
+    ? date.slice(0, 4) + "-01-01"
+    : shift(date, 1 - (days[range] ?? 1));
+}
+export function mooyahDayparts(
+  report: Facts,
+  keys: number[] | undefined,
+  range: string,
+) {
+  const start = first(report.date, range);
+  const scope = report.stores.filter(
+    (store) => !keys || keys.includes(Number(store.storeKey)),
+  );
+  const ids = new Set(scope.map((store) => store.id));
+  const rows = (report.dayparts ?? []).filter((row) => ids.has(row.storeId));
+  const index = (storeId: number, date: string) => storeId + "/" + date;
+  const covered = new Set(rows.map((row) => index(row.storeId, row.date)));
+  const expected = report.days.filter(
+    (row) =>
+      ids.has(row.storeId) && row.date >= start && row.date <= report.date,
+  );
+  const excludedStores = scope.flatMap((store) => {
+    const salesDays = expected.filter((day) => day.storeId === store.id);
+    const missing = salesDays.filter(
+      (day) => !covered.has(index(store.id, day.date)),
+    );
+    if (!missing.length) return [];
+    const dates = missing.map((day) => day.date).sort();
+    return [
+      {
+        storeId: store.storeKey,
+        storeName: store.name,
+        salesDays: salesDays.length,
+        coveredDays: salesDays.length - missing.length,
+        missingCurrentDays: missing.length,
+        firstMissingDate: dates[0],
+        lastMissingDate: dates.at(-1)!,
+        reason:
+          missing.length === salesDays.length
+            ? ("no_hourly_data" as const)
+            : ("partial_hourly_data" as const),
+      },
+    ];
+  });
+  const excluded = new Set(excludedStores.map((store) => store.storeId));
+  const eligible = new Set(
+    scope
+      .filter((store) => !excluded.has(store.storeKey))
+      .map((store) => store.id),
+  );
+  const current = rows.filter(
+    (row) =>
+      eligible.has(row.storeId) && row.date >= start && row.date <= report.date,
+  );
+  const currentDates = new Set(
+    current.map((row) => index(row.storeId, row.date)),
+  );
+  const prior = rows.filter((row) =>
+    currentDates.has(index(row.storeId, shift(row.date, 364))),
+  );
+  const paired = current.every((row) =>
+    covered.has(index(row.storeId, shift(row.date, -364))),
+  );
+  const net = current.reduce((sum, row) => sum + row.netCents, 0);
+  const sum = (input: typeof rows, part: number) =>
+    input
+      .filter((row) => row.part === part)
+      .reduce(
+        (totals, row) => ({
+          net: totals.net + row.netCents,
+          checks: totals.checks + row.checks,
+        }),
+        { net: 0, checks: 0 },
+      );
+  const data = current.length
+    ? (report.daypartProfile ?? []).map((definition, part) => {
+        const now = sum(current, part),
+          last = sum(prior, part);
+        return {
+          ...definition,
+          sales: now.net / 100,
+          traffic: now.checks,
+          avgCheck: now.checks ? now.net / 100 / now.checks : 0,
+          salesMixPercent: net ? (100 * now.net) / net : 0,
+          lastYearSales: last.net / 100,
+          salesChangePercent: paired ? change(now.net, last.net) : null,
+        };
+      })
+    : [];
+  return {
+    data,
+    coverage: { isComplete: excludedStores.length === 0, excludedStores },
+  };
+}
+
+const EXCLUDED_REVENUE_CENTERS = new Set([
+  "fundraiser",
+  "fundraiser togo",
+  "kiosk any",
+]);
+
+function aggregateRevenueCenters(
+  report: Facts,
+  keys: number[] | undefined,
+  start: string,
+) {
+  const stores = report.stores.filter(
+    (store) => !keys || keys.includes(Number(store.storeKey)),
+  );
+  const ids = new Set(stores.map((store) => store.id));
+  const selected = (row: { storeId: number; date: string }) =>
+    ids.has(row.storeId) && row.date >= start && row.date <= report.date;
+  const rows = (report.revenue_centers ?? []).filter(selected);
+  const values = new Map<
+    string,
+    { name: string; netCents: number; checks: number }
+  >();
+  for (const row of rows) {
+    for (const center of row.centers) {
+      if (
+        EXCLUDED_REVENUE_CENTERS.has(
+          center.name.trim().toLowerCase().replace(/\s+/g, " "),
+        )
+      )
+        continue;
+      const total = values.get(center.name) ?? {
+        name: center.name,
+        netCents: 0,
+        checks: 0,
+      };
+      total.netCents += center.netCents;
+      total.checks += center.checks;
+      values.set(center.name, total);
+    }
+  }
+  const reports = new Set(rows.map((row) => row.storeId + "/" + row.date));
+  const missing = report.days.filter(
+    (row) =>
+      selected(row) &&
+      (row.netCents !== 0 ||
+        row.grossCents !== 0 ||
+        row.taxCents !== 0 ||
+        row.checks !== 0) &&
+      !reports.has(row.storeId + "/" + row.date),
+  );
+  return {
+    centers: [...values.values()].sort((a, b) => b.netCents - a.netCents),
+    missing: missing.length,
+  };
+}
+
+function channelMix(
+  centers: ReturnType<typeof aggregateRevenueCenters>["centers"],
+) {
+  const applicable = centers.filter((row) => row.netCents > 0);
+  const total = applicable.reduce((sum, row) => sum + row.netCents, 0);
+  return applicable.map((row) => ({
+    channel: row.name,
+    revCenterId: row.name,
+    netSales: row.netCents / 100,
+    checkCount: row.checks,
+    pct: (100 * row.netCents) / total,
+  }));
+}
+
+export function mooyahRevenueCenters(
+  report: Facts,
+  keys: number[] | undefined,
+  range: string,
+) {
+  const mix = aggregateRevenueCenters(report, keys, first(report.date, "1M"));
+  const detail = aggregateRevenueCenters(
+    report,
+    keys,
+    first(report.date, range),
+  );
+  const hierarchy = MOOYAH_REV_CENTER_HIERARCHY;
+  const channels = channelMix(mix.centers).map((row) => ({
+    channel: row.channel,
+    revCenterId: row.revCenterId,
+    value: row.pct,
+    color: getHierarchyLeafColor(hierarchy, row.revCenterId),
+  }));
+  return {
+    channels,
+    hierarchy,
+    mixMissing: mix.missing,
+    detailMissing: detail.missing,
+    segments: detail.centers.map((row) => ({
+      segment: row.name,
+      revCenterId: row.name,
+      sales: row.netCents / 100,
+      traffic: row.checks,
+      avgCheck: row.checks ? row.netCents / 100 / row.checks : 0,
+      compSales: 0,
+    })),
+  };
+}
+
+export function mooyahWeeklyChannelMix(
+  report: Facts,
+  weeks: number,
+  keys?: number[],
+) {
+  const start = shift(report.date, 1 - 7 * weeks);
+  const mix = aggregateRevenueCenters(report, keys, start);
+  return {
+    brand: "mooyah",
+    asOf: report.date,
+    weeks,
+    start,
+    channels: channelMix(mix.centers),
+    missingStoreDays: mix.missing,
+  };
+}
+
+export function dailyWidgets(
+  r: Facts,
+  keys: number[] | undefined,
+  kpiRange: string,
+  trendRange: string,
+  rankRange: string,
+) {
+  const asOf = r.date;
+  const start = first(asOf, kpiRange);
+  const k = span(r, start, asOf, keys);
+  const reportingStores = new Set(k.rows.map((row) => row.storeId));
+  const matchedStores = k.prior
+    ? []
+    : r.stores
+        .filter((store) => reportingStores.has(store.id))
+        .flatMap((store) => {
+          const result = span(r, start, asOf, [Number(store.storeKey)]);
+          return result.prior ? [result] : [];
+        });
+  const comparison = k.prior
+    ? {
+        currentSales: k.sales,
+        currentTraffic: k.traffic,
+        priorSales: k.prior.sales,
+        priorTraffic: k.prior.traffic,
+      }
+    : matchedStores.length
+      ? {
+          currentSales: matchedStores.reduce(
+            (sum, store) => sum + store.sales,
+            0,
+          ),
+          currentTraffic: matchedStores.reduce(
+            (sum, store) => sum + store.traffic,
+            0,
+          ),
+          priorSales: matchedStores.reduce(
+            (sum, store) => sum + store.prior!.sales,
+            0,
+          ),
+          priorTraffic: matchedStores.reduce(
+            (sum, store) => sum + store.prior!.traffic,
+            0,
+          ),
+        }
+      : null;
+  const comparisonLabel = matchedStores.length
+    ? `vs LY · ${matchedStores.length} matched ${matchedStores.length === 1 ? "store" : "stores"}`
+    : undefined;
+  const kpis: KPIMetric[] = [];
+  const add = (
+    label: string,
+    value: number,
+    previous: number | undefined,
+    format: KPIMetric["format"],
+    comparableValue = value,
+    labelForComparison?: string,
+  ) =>
+    kpis.push({
+      label,
+      value,
+      previousValue: previous ?? 0,
+      format,
+      changePercent: change(comparableValue, previous),
+      comparisonLabel: labelForComparison,
+      hideComparison: previous === undefined,
+      supportingText:
+        previous === undefined ? "Last year unavailable" : undefined,
+    });
+  if (k.rows.length) {
+    add(
+      "Total System Sales",
+      k.sales / 100,
+      comparison ? comparison.priorSales / 100 : undefined,
+      "currency",
+      comparison ? comparison.currentSales / 100 : undefined,
+      comparisonLabel,
+    );
+    add(
+      "Total Checks",
+      k.traffic,
+      comparison?.priorTraffic,
+      "number",
+      comparison?.currentTraffic,
+      comparisonLabel,
+    );
+    add(
+      "Average Check",
+      k.traffic ? k.sales / 100 / k.traffic : 0,
+      comparison?.priorTraffic
+        ? comparison.priorSales / 100 / comparison.priorTraffic
+        : undefined,
+      "currency",
+      comparison?.currentTraffic
+        ? comparison.currentSales / 100 / comparison.currentTraffic
+        : 0,
+      comparisonLabel,
+    );
+    const compKeys = r.stores
+      .filter((s) => s.comp && (!keys || keys.includes(Number(s.storeKey))))
+      .map((s) => Number(s.storeKey));
+    const c = span(r, first(asOf, kpiRange), asOf, compKeys);
+    if (c.rows.length)
+      add(
+        "Comp Sales",
+        c.sales / 100,
+        c.prior ? c.prior.sales / 100 : undefined,
+        "currency",
+      );
+  }
+  const byDate = new Map<
+    string,
+    { date: string; sales: number; traffic: number }
+  >();
+  for (const row of span(r, first(asOf, trendRange), asOf, keys).rows) {
+    const day = byDate.get(row.date) ?? {
+      date: row.date,
+      sales: 0,
+      traffic: 0,
+    };
+    day.sales += row.netCents / 100;
+    day.traffic += row.checks;
+    byDate.set(row.date, day);
+  }
+  const ranked: StorePerformance[] = r.stores
+    .filter((s) => !keys || keys.includes(Number(s.storeKey)))
+    .flatMap((s) => {
+      const v = span(r, first(asOf, rankRange), asOf, [Number(s.storeKey)]);
+      return v.rows.length
+        ? [
+            {
+              storeId: s.storeKey,
+              storeName: s.name,
+              location: "",
+              sales: v.sales / 100,
+              compSalesPercent: change(v.sales, v.prior?.sales),
+              customerServiceRating: null,
+              rankChange: 0,
+            },
+          ]
+        : [];
+    })
+    .sort((a, b) => b.sales - a.sales);
+  const horizons: TimeHorizonData[] = [];
+  for (const horizon of ["PTD", "QTD", "YTD"] as const) {
+    const start = r.fiscal?.[horizon];
+    if (!start) continue;
+    const v = span(r, start, asOf, keys);
+    if (v.rows.length)
+      horizons.push({
+        horizon,
+        sales: v.sales / 100,
+        trafficCount: v.traffic,
+        varianceToLY: change(v.sales, v.prior?.sales),
+      });
+  }
+  return {
+    kpis,
+    trend: [...byDate.values()],
+    horizons,
+    top: ranked.slice(0, 5),
+    bottom: ranked.slice(-5).reverse(),
+  };
+}
+function weeklyStorePeriod(
+  report: Facts,
+  store: Facts["stores"][number],
+  start: string,
+  end: string,
+) {
+  const period = span(report, start, end, [Number(store.storeKey)]);
+  const isComp = store.comp === true;
+  return {
+    ...period,
+    isComp,
+    compPrior: isComp && period.rows.length === 7 ? period.prior : null,
+  };
+}
+
+function weeksData(r: Facts, weeks: number, keys?: number[]) {
+  const stores = r.stores.filter(
+    (store) => !keys || keys.includes(Number(store.storeKey)),
+  );
+  return Array.from({ length: weeks }, (_, i) => {
+    const end = shift(r.date, -7 * (weeks - i - 1)),
+      week = shift(end, -6),
+      v = span(r, week, end, keys);
+    if (!v.rows.length) return [];
+    let currentCompSales = 0;
+    let priorCompSales = 0;
+    for (const store of stores) {
+      const period = weeklyStorePeriod(r, store, week, end);
+      if (period.compPrior) {
+        currentCompSales += period.sales;
+        priorCompSales += period.compPrior.sales;
+      }
+    }
+    return [
+      {
+        week,
+        weekLabel: new Date(week + "T12:00:00Z").toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          timeZone: "UTC",
+        }),
+        sales: v.sales / 100,
+        grossSales: v.gross / 100,
+        tax: v.tax / 100,
+        traffic: v.traffic,
+        salesGrowthPercent: change(currentCompSales, priorCompSales) ?? NaN,
+      },
+    ];
+  }).flat();
+}
+export async function weeklyData(
+  weeks: number,
+  asOf?: string,
+  keys?: number[],
+  signal?: AbortSignal,
+) {
+  const r = await loadFacts("weekly", 7 * weeks, asOf, signal);
+  const weekStart = shift(r.date, -6);
+  const stores: WeeklyStore[] = r.stores
+    .filter((s) => !keys || keys.includes(Number(s.storeKey)))
+    .map((s) => {
+      const ids = [Number(s.storeKey)],
+        v = weeklyStorePeriod(r, s, weekStart, r.date),
+        last = span(r, r.date, r.date, ids);
+      return {
+        storeId: s.storeKey,
+        storeName: s.name,
+        type: s.corporate ? "corporate" : "franchise",
+        plumFranchisees: s.franchisees?.map((group) => group.name) ?? [],
+        region: "",
+        salesBand: "",
+        geography: "",
+        city: "",
+        state: "",
+        latitude: 0,
+        longitude: 0,
+        isComp: v.isComp,
+        tags: [],
+        weeklySales: v.sales / 100,
+        weeklyTraffic: v.traffic,
+        yesterdaySales: last.rows.length ? last.sales / 100 : undefined,
+        yesterdayTraffic: last.rows.length ? last.traffic : undefined,
+        lastYearWeeklySales: v.compPrior ? v.compPrior.sales / 100 : undefined,
+        lastYearWeeklyTraffic: v.compPrior?.traffic,
+        salesChangePercent: change(v.sales, v.compPrior?.sales) ?? NaN,
+        trafficChangePercent: change(v.traffic, v.compPrior?.traffic) ?? NaN,
+        weeklyHistory: weeksData(r, weeks, ids),
+        reported: v.rows.length > 0,
+      };
+    });
+  return {
+    brand: "mooyah",
+    asOf: r.date,
+    weekStart,
+    weekEnd: r.date,
+    weeks,
+    stores,
+    weeklyData: weeksData(r, weeks, keys),
+  };
+}
+
+export async function mooyahWeeklyVisuals(
+  weeks: number,
+  asOf?: string,
+  keys?: number[],
+  signal?: AbortSignal,
+) {
+  const report = await loadFacts(
+    "weekly",
+    7 * weeks,
+    asOf,
+    signal,
+    undefined,
+    true,
+  );
+  return {
+    summary: {
+      brand: "mooyah",
+      asOf: report.date,
+      weeks,
+      weeklyData: weeksData(report, weeks, keys),
+    },
+    channelMix: mooyahWeeklyChannelMix(report, weeks, keys),
+  };
+}
+
+export async function hourlyDashboard(
+  store: string,
+  period: HourlyPeriod,
+  asOf: string,
+  weekday: string,
+): Promise<DashboardResponse> {
+  const roster = await loadFacts("hourly", 1, asOf);
+  const id = roster.stores.find((s) => s.storeKey === store)?.id;
+  if (store !== "ALL" && !id) throw Error("Store unavailable");
+  const weekDay = new Date(asOf + "T12:00:00Z").getUTCDay();
+  const start =
+    period === "DAY"
+      ? asOf
+      : period === "WTD"
+        ? shift(asOf, -((weekDay + 6) % 7))
+        : roster.fiscal?.[period];
+  if (!start)
+    throw Error("No MOOYAH fiscal calendar is available for this period.");
+  const length =
+    Math.round((Date.parse(asOf) - Date.parse(start)) / 86400000) + 1;
+  const get = async (date: string) => {
+    const r =
+      date === asOf && length === 1 && !id
+        ? roster
+        : await loadFacts("hourly", length, date, undefined, id);
+    return r.hourly.filter(
+      (row) =>
+        weekday === "ALL" ||
+        new Date(row.date + "T12:00:00Z").getUTCDay() === Number(weekday),
+    );
+  };
+  const [currentRows, priorRows] = await Promise.all([
+    get(asOf),
+    get(shift(asOf, -364)),
+  ]);
+  const currentKeys = new Set(
+    currentRows.map((row) => `${row.storeId}/${row.date}`),
+  );
+  const priorKeys = new Set(
+    priorRows.map((row) => `${row.storeId}/${shift(row.date, 364)}`),
+  );
+  const matchedKeys = new Set(
+    [...currentKeys].filter((key) => priorKeys.has(key)),
+  );
+  const matchedCurrent = currentRows.filter((row) =>
+    matchedKeys.has(`${row.storeId}/${row.date}`),
+  );
+  const matchedPrior = priorRows.filter((row) =>
+    matchedKeys.has(`${row.storeId}/${shift(row.date, 364)}`),
+  );
+
+  function aggregateHours(rows: Facts["hourly"]) {
+    const hours = new Map<
+      number,
+      { hour: number; net_sales: number; orders_count: number }
+    >();
+    const dates = new Set<string>();
+    for (const row of rows) {
+      dates.add(row.date);
+      const h = hours.get(row.hour) ?? {
+        hour: row.hour,
+        net_sales: 0,
+        orders_count: 0,
+      };
+      h.net_sales += row.netCents / 100;
+      h.orders_count += row.checks;
+      hours.set(h.hour, h);
+    }
+    return { hourly: [...hours.values()], days: dates.size };
+  }
+  const current = aggregateHours(currentRows);
+  const comparison = aggregateHours(matchedCurrent);
+  const last_year = aggregateHours(matchedPrior);
+  return {
+    brand: "mooyah",
+    store,
+    range: {
+      period,
+      start,
+      end: asOf,
+      days: current.days,
+      lastYearDays: last_year.days,
+    },
+    current,
+    last_year,
+    comparison: {
+      current: comparison.hourly,
+      days: comparison.days,
+      storeDays: matchedKeys.size,
+      partial:
+        matchedKeys.size !== currentKeys.size ||
+        matchedKeys.size !== priorKeys.size,
+    },
+  };
+}

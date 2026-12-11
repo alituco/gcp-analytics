@@ -1,4 +1,4 @@
-export type DaypartBrandKey = "rusty_taco" | "dunn_brothers";
+export type DaypartBrandKey = "rusty_taco" | "dunn_brothers" | "mooyah";
 
 export type DaypartDefinition = Readonly<{
   daypart: string;
@@ -72,6 +72,7 @@ const DUNN_BROTHERS_DAYPARTS = [
 export const DAYPART_PROFILES = {
   rusty_taco: RUSTY_TACO_DAYPARTS,
   dunn_brothers: DUNN_BROTHERS_DAYPARTS,
+  mooyah: RUSTY_TACO_DAYPARTS,
 } as const satisfies Record<DaypartBrandKey, DaypartProfile>;
 
 const ALLOW_UNASSIGNED_HOURS = new Set<DaypartBrandKey>(["dunn_brothers"]);

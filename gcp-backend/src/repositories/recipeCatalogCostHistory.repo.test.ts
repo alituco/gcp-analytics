@@ -11,12 +11,69 @@ import {
   previewCatalogRecipeCost,
 } from "./recipeCatalogCostHistory.repo";
 import { contextAfterFlagAnswer } from "./recipeFlagCostPreview.repo";
+import { loadViewerStoreRoster } from "./recipeViewerStoreRoster";
 import {
   costGraphAt,
   type CostRecipeRow,
 } from "../services/recipeCatalog/costing/recipeDefinitionTimeline";
 import type { RecipeFlag } from "../services/recipeCatalog/costing/recipeFlags";
 import tractor from "../services/recipeCatalog/rules/drinks/tractorServingEstimate.v1.json";
+
+function rosterFixture(sql: string, keys: string[]) {
+  if (sql.includes("JOIN public.mooyah_plum_franchisees"))
+    return {
+      rows: keys.map((storeKey) => ({
+        storeKey,
+        displayName: storeKey,
+        included: true,
+      })),
+    };
+  if (sql.includes("FROM recipe_catalog.purchase_store_aliases"))
+    return { rows: [] };
+  return null;
+}
+
+test("recipe pricing follows the activated Daily Sales roster and resolves confirmed invoice aliases", async (t) => {
+  t.mock.method(pool, "query", async (sql: string) => {
+    if (sql.includes("JOIN public.mooyah_plum_franchisees")) {
+      return {
+        rows: [
+          { storeKey: "356", displayName: "Rockwall TX", included: true },
+          {
+            storeKey: "332",
+            displayName: "Mooyah #332 Wellington",
+            included: false,
+          },
+        ],
+      };
+    }
+    assert.match(sql, /FROM recipe_catalog\.purchase_store_aliases/);
+    return {
+      rows: [
+        {
+          invoice_store_id: "267887:MOOYAH BURGERS #356 ROCKWALL",
+          plum_store_key: "356",
+        },
+        {
+          invoice_store_id: "722738867:MOOYAH WELLINGTON",
+          plum_store_key: "332",
+        },
+      ],
+    };
+  });
+  const roster = await loadViewerStoreRoster("mooyah");
+  assert.ok(roster);
+  assert.deepEqual(roster.costLocations, [
+    { locationId: "356", name: "Rockwall TX (356)" },
+  ]);
+  assert.deepEqual(
+    roster.purchases([
+      { store_id: "267887:MOOYAH BURGERS #356 ROCKWALL", spend: "120.00" },
+      { store_id: "722738867:MOOYAH WELLINGTON", spend: "14.00" },
+    ]),
+    [{ store_id: "356", spend: "120.00" }],
+  );
+});
 
 function isMeasurementLookup(sql: string) {
   return (
@@ -65,6 +122,8 @@ test("an effective measured weight prices preview, list, detail, monthly history
     ],
   };
   t.mock.method(pool, "query", async (sql: string, params: unknown[]) => {
+    const roster = rosterFixture(sql, ["A", "B"]);
+    if (roster) return roster;
     if (sql.includes("WITH RECURSIVE"))
       return {
         rows: [
@@ -130,9 +189,20 @@ test("an effective measured weight prices preview, list, detail, monthly history
           product_name: "Extra heavy (Sysco 1)",
           month: "2025-01",
           date: "2025-01-19",
-          store_id: "A",
+          store_id: "A:MOOYAH A",
           pack: "1 x 1 GAL",
           spend: "64",
+          cases: "1",
+        },
+        {
+          ingredient_id: "mayo",
+          product_id: "1",
+          product_name: "Extra heavy (Sysco 1)",
+          month: "2025-01",
+          date: "2025-01-19",
+          store_id: "outside:MOOYAH outside",
+          pack: "1 x 1 GAL",
+          spend: "500",
           cases: "1",
         },
         {
@@ -227,6 +297,8 @@ test("one dated item conversion scales workbook portions in the list, editor and
     effectiveDate,
   });
   t.mock.method(pool, "query", async (sql: string) => {
+    const roster = rosterFixture(sql, ["1"]);
+    if (roster) return roster;
     if (sql.includes("WITH RECURSIVE")) return { rows: recipes };
     if (sql.includes("FROM recipe_catalog.recipe_unit_conversions"))
       return {
@@ -359,6 +431,8 @@ test("dated prep Batch measurements flow through menu, editor, cost history and 
     ],
   };
   t.mock.method(pool, "query", async (sql: string, params: unknown[]) => {
+    const roster = rosterFixture(sql, ["A"]);
+    if (roster) return roster;
     if (sql.includes("WITH RECURSIVE")) return { rows: [...menus, prep] };
     if (sql.includes("FROM recipe_catalog.prep_batch_measurements")) {
       assert.deepEqual(params, ["mooyah", ["sauce"]]);
@@ -464,6 +538,8 @@ test("dated prep Batch measurements flow through menu, editor, cost history and 
 test("saved good product matches clear only mapping assumptions consistently across list, detail and sold-meal prices", async (t) => {
   let decision: "good" | "unsure" | null = null;
   t.mock.method(pool, "query", async (sql: string) => {
+    const roster = rosterFixture(sql, ["A"]);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     if (sql.includes("WITH RECURSIVE"))
       return {
@@ -597,6 +673,8 @@ test("approving a product match leaves its unmeasured density, drained yield, or
     ],
   }));
   t.mock.method(pool, "query", async (sql: string) => {
+    const roster = rosterFixture(sql, ["A"]);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     if (sql.includes("WITH RECURSIVE")) return { rows: definitions };
     if (sql.includes("FROM recipe_catalog.purchase_imports"))
@@ -659,6 +737,8 @@ test("approving a product match leaves its unmeasured density, drained yield, or
 test("history restricts prices to active import and approved ingredient links, preserving monthly store totals", async (t) => {
   let calls = 0;
   t.mock.method(pool, "query", async (sql: string, params: unknown[]) => {
+    const roster = rosterFixture(sql, ["141"]);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     calls++;
     assert.equal(params[0], "mooyah");
@@ -717,6 +797,8 @@ test("history restricts prices to active import and approved ingredient links, p
 test("a rejected price is removed from list, detail and monthly history while another product still prices the ingredient", async (t) => {
   let rejected = false;
   t.mock.method(pool, "query", async (sql: string) => {
+    const roster = rosterFixture(sql, ["141"]);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     if (sql.includes("WITH RECURSIVE"))
       return {
@@ -795,6 +877,8 @@ test("a rejected price is removed from list, detail and monthly history while an
 
 test("a recipe with no remaining purchases is incomplete instead of falling back to a saved cost", async (t) => {
   t.mock.method(pool, "query", async (sql: string) => {
+    const roster = rosterFixture(sql, []);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     if (sql.includes("WITH RECURSIVE"))
       return {
@@ -842,6 +926,8 @@ test("a recipe with no remaining purchases is incomplete instead of falling back
 test("recipe list latest costs share one 2025 graph/purchase load and ignore saved prices", async (t) => {
   let calls = 0;
   t.mock.method(pool, "query", async (sql: string, params: unknown[]) => {
+    const roster = rosterFixture(sql, ["A"]);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     calls++;
     assert.equal(params[0], "mooyah");
@@ -919,6 +1005,8 @@ test("recipe list latest costs share one 2025 graph/purchase load and ignore sav
 test("Ops-confirmed portions reach list summaries and detail history through the same scoped definition graph", async (t) => {
   let calls = 0;
   t.mock.method(pool, "query", async (sql: string) => {
+    const roster = rosterFixture(sql, ["A"]);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     const phase = calls++ % 3;
     if (phase === 0)
@@ -1003,6 +1091,8 @@ test("Ops-confirmed portions reach list summaries and detail history through the
 test("explicit 2026 selection binds its active import and cutoff in price queries", async (t) => {
   let calls = 0;
   t.mock.method(pool, "query", async (sql: string, params: unknown[]) => {
+    const roster = rosterFixture(sql, ["A"]);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     calls++;
     if (calls === 1)
@@ -1076,6 +1166,8 @@ test("explicit 2026 selection binds its active import and cutoff in price querie
 test("missing selected-year import never falls back to a different year or saved costs", async (t) => {
   let calls = 0;
   t.mock.method(pool, "query", async (sql: string, params: unknown[]) => {
+    const roster = rosterFixture(sql, []);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     if (++calls === 1)
       return {
@@ -1111,6 +1203,8 @@ test("missing selected-year import never falls back to a different year or saved
 test("default latest costs combine all active imports and retain older ingredients until a newer purchase exists", async (t) => {
   let calls = 0;
   t.mock.method(pool, "query", async (sql: string, params: unknown[]) => {
+    const roster = rosterFixture(sql, ["A"]);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     if (++calls === 1)
       return {
@@ -1239,6 +1333,8 @@ test("default latest costs combine all active imports and retain older ingredien
 test("recipe purchase rows apply the same approved pickle conversion to the observed pail without changing prices", async (t) => {
   let calls = 0;
   t.mock.method(pool, "query", async (sql: string) => {
+    const roster = rosterFixture(sql, ["A"]);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     if (++calls === 1)
       return {
@@ -1301,6 +1397,8 @@ test("recipe purchase rows apply the same approved pickle conversion to the obse
 test("scoped patty evidence is loaded only for the approved menu graph and passed through its active import IDs", async (t) => {
   let calls = 0;
   t.mock.method(pool, "query", async (sql: string, params: unknown[]) => {
+    const roster = rosterFixture(sql, []);
+    if (roster) return roster;
     if (isMeasurementLookup(sql)) return { rows: [] };
     if (++calls === 1)
       return {
@@ -1359,6 +1457,8 @@ test("named Tractor detail histories load yield validation dependencies without 
       pool,
       "query",
       async (sql: string, params: unknown[]) => {
+        const roster = rosterFixture(sql, ["A"]);
+        if (roster) return roster;
         if (isMeasurementLookup(sql)) return { rows: [] };
         if (sql.includes("WITH RECURSIVE")) {
           assert.deepEqual(
@@ -1526,6 +1626,8 @@ test("current detail retains tied purchases, direct prep batch prices and prior-
     purchase("2025-08-20", "old", "Former", "7", "1"),
   ];
   t.mock.method(pool, "query", async (sql: string) => {
+    const roster = rosterFixture(sql, ["A", "Former", "No invoices"]);
+    if (roster) return roster;
     if (sql.includes("WITH RECURSIVE")) return { rows: recipes };
     if (sql.includes("FROM recipe_catalog.purchase_imports"))
       return {
@@ -1557,7 +1659,11 @@ test("current detail retains tied purchases, direct prep batch prices and prior-
   });
   const current = (await getCatalogRecipeCurrentCost("mooyah", "menu", 2025))!;
   const history = (await getCatalogRecipeCostHistory("mooyah", "menu", 2025))!;
-  assert.deepEqual(current.stores, ["A", "Former"]);
+  assert.deepEqual(current.stores, ["A", "Former", "No invoices"]);
+  assert.equal(
+    current.histories.find((s) => s.storeId === "No invoices")?.summary.total,
+    null,
+  );
   assert.deepEqual(current.stores, history.stores);
   assert.deepEqual(
     current.histories,

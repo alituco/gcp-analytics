@@ -390,3 +390,81 @@ test("brewed sweet and unsweet tea accept finished volume even when all workbook
     assert.deepEqual(flag?.allowedUnits, ["fl oz"]);
   }
 });
+
+test("a store with a usable weight price cannot mask another store's workbook ounce question", () => {
+  const recipes = ["A", "B"].map((id) => row(id, "prep", "Mix " + id, "8"));
+  const weight = {
+    ...purchase,
+    store_id: "B",
+    product_id: "bag",
+    pack: "1 x 32 OZ",
+  };
+  const purchases = [purchase, weight];
+  const getFlags = (graph: CostRecipeRow[], invoices = purchases) =>
+    collectRecipeFlags("mooyah", date, recipes, graph, choices, invoices, [], {
+      start: "2026-11-01",
+      end: date,
+    });
+  const initial = costGraphAt("mooyah", recipes, date);
+  assert.equal(
+    getFlags(initial, [purchase, { ...weight, store_id: "A" }]).length,
+    0,
+  );
+  const [flag] = getFlags(initial);
+  assert.equal(flag.id, "workbook_oz:concentrate");
+  assert.equal(flag.portionGroup?.members.length, 2);
+  for (const unit of ["oz", "fl oz"] as const) {
+    const entry: RecipeUnitConversion = {
+      ingredientId: "concentrate",
+      sourceUnit: "oz",
+      purchaseUnit: unit,
+      quantity: 1,
+      effectiveDate: date,
+      reviewKind: "workbook_unit",
+      reviewedMembers: Object.fromEntries(
+        flag.portionGroup!.members.map((m) => [
+          m.flagId,
+          { sourceQuantity: m.sourceQuantity, rule: m.unitRule },
+        ]),
+      ),
+    };
+    const reviewed = costGraphAt("mooyah", recipes, date, [entry]);
+    const [followup] = getFlags(reviewed);
+    assert.equal(followup.productId, unit === "oz" ? "carton" : "bag");
+    assert.equal(followup.purchaseUnit, "fl_oz");
+    const measurement = {
+      ingredientId: "concentrate",
+      productId: followup.productId!,
+      purchaseUnit: "fl_oz" as const,
+      weightOz: 2,
+      effectiveDate: date,
+    };
+    const cost = (storeId: string) =>
+      calculateRecipeCostHistory("A", reviewed, purchases, true, {
+        throughDate: date,
+        storeId,
+        summaryOnly: true,
+        measurements: [measurement],
+      }).histories[0].summary.total;
+    assert.equal(cost("A"), unit === "oz" ? 4 : 8);
+    assert.equal(cost("B"), unit === "oz" ? 8 : 16);
+    assert.deepEqual(
+      collectRecipeFlags(
+        "mooyah",
+        date,
+        recipes,
+        reviewed,
+        choices,
+        purchases,
+        [measurement],
+        { start: "2026-11-01", end: date },
+      ),
+      [],
+    );
+    assert.equal(
+      costGraphAt("mooyah", [row("A", "prep", "Mix A", "9")], date, [entry])[0]
+        .components[0].workbookUnitConfirmed,
+      undefined,
+    );
+  }
+});

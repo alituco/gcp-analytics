@@ -25,6 +25,7 @@ export interface RevCenterHierarchyConfig {
   labels: Record<string, string>;
   leafColors?: Record<string, string>;
   tooltips?: Record<string, string>;
+  unmatchedLabel?: string;
 }
 
 export const ROOT_NODES: HierarchyNode[] = [
@@ -168,6 +169,60 @@ export const DUNN_REV_CENTER_HIERARCHY: RevCenterHierarchyConfig = {
   tooltips: {
     qu_web_take_out: "Limited data was available on QU. Can't specify more.",
   },
+};
+
+export const MOOYAH_REV_CENTER_HIERARCHY: RevCenterHierarchyConfig = {
+  rootNodes: [
+    {
+      id: "on-premise",
+      label: "On-Premise",
+      color: "#10b981",
+      childIds: ["Dine In", "OLO Dine In"],
+    },
+    {
+      id: "off-premise",
+      label: "Off-Premise",
+      color: "#3b82f6",
+      childIds: [
+        "To Go",
+        "OLO Doordash Pickup",
+        "OLO Pickup",
+        "Drive Thru",
+        "OLO UberEats Pickup",
+        "OLO Drive-Thru",
+        "OLO Dispatch",
+        "OLO Grubhub Pickup",
+        "Call In",
+        "OLO Curbside",
+        "OLO PostMates Pickup",
+      ],
+    },
+    {
+      id: "catering",
+      label: "Catering",
+      color: "#1e40af",
+      childIds: ["EZCater", "Catering"],
+    },
+  ],
+  labels: {},
+  leafColors: {
+    "Dine In": "#10b981",
+    "OLO Dine In": "#14b8a6",
+    "To Go": "#ef4444",
+    "OLO Doordash Pickup": "#ec4899",
+    "OLO Pickup": "#3b82f6",
+    "Drive Thru": "#2563eb",
+    "OLO UberEats Pickup": "#f97316",
+    "OLO Drive-Thru": "#60a5fa",
+    "OLO Dispatch": "#0ea5e9",
+    "OLO Grubhub Pickup": "#14b8a6",
+    "Call In": "#f59e0b",
+    "OLO Curbside": "#06b6d4",
+    "OLO PostMates Pickup": "#a855f7",
+    EZCater: "#1d4ed8",
+    Catering: "#60a5fa",
+  },
+  unmatchedLabel: "Other / Unmapped",
 };
 
 export function getHierarchyLabel(

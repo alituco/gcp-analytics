@@ -5,8 +5,14 @@ import {
   markPlumIngestionRunSucceeded,
 } from "../../repositories/plumIngestion.repo";
 import { sendPlumFailureAlert } from "../rusty/rustyOpsAlert.service";
+import {
+  mooyahHourlySourceFailures,
+  recordMooyahHourlyFailure,
+  saveMooyahNativeHours,
+} from "./mooyahHourlySales.service";
 import { formatPlumError } from "./rustyPlumProxy.service";
 import {
+  addFailure,
   buildWindowDates,
   createSalesWindowAudit,
   ingestPlumSalesWindow,
@@ -17,6 +23,7 @@ export async function executeMooyahPlumIngestion(
   runId: number,
   targetBusiDate: string,
   options: PlumWindowRunOptions = {},
+  refreshHourly = saveMooyahNativeHours,
 ): Promise<void> {
   const brandKey = "mooyah";
   const audit = createSalesWindowAudit();
@@ -52,6 +59,31 @@ export async function executeMooyahPlumIngestion(
       windowDates,
       dryRun: options.dryRun,
       audit,
+      nativeHourly: {
+        capture: async (payload) => {
+          const storeKeys =
+            payload.discoveredStores?.map((store) => store.storeKey) ?? [];
+          const hourlyFailures = mooyahHourlySourceFailures(
+            payload,
+            windowDates,
+            storeKeys,
+          );
+          for (const issue of hourlyFailures)
+            addFailure(failures, issue.storeKey, issue.reason);
+          if (hourlyFailures.length)
+            await recordMooyahHourlyFailure(runId, "hourly_source_failed");
+          try {
+            await refreshHourly(runId, payload, windowDates, storeKeys);
+          } catch {
+            addFailure(
+              failures,
+              "Hourly sales",
+              "Could not save the hourly reports for this run.",
+            );
+            await recordMooyahHourlyFailure(runId, "hourly_storage_failed");
+          }
+        },
+      },
     });
     counts.rowsFailed = counts.rowsAttempted - counts.rowsUpserted;
     const failedRows = [...failures.values()];

@@ -12,6 +12,7 @@ export interface KPIMetric {
   budgetPercent?: number;
   format: "currency" | "number" | "percent" | "rating";
   supportingText?: string;
+  comparisonLabel?: string;
   hideComparison?: boolean;
 }
 
@@ -52,7 +53,7 @@ export interface DaypartSalesDatum {
   avgCheck: number;
   salesMixPercent: number;
   lastYearSales: number;
-  salesChangePercent: number;
+  salesChangePercent: number | null;
 }
 
 export interface DaypartCoverageExcludedStore {

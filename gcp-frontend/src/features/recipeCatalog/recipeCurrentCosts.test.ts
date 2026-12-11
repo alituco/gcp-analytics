@@ -51,6 +51,7 @@ test("a recipe opens with current pricing and purchasing stores before any month
     sourceLoaded: true,
     assumptions: [],
     stores: ["123"],
+    costLocations: [{ locationId: "123", name: "Preview North (123)" }],
     histories: [null, "123"].map((storeId) => ({
       storeId,
       months: [],
@@ -70,7 +71,7 @@ test("a recipe opens with current pricing and purchasing stores before any month
     })),
   });
   assert.match(html, /\$2\.50/);
-  assert.match(html, /value="store:123"/);
+  assert.match(html, /value="store:123">Preview North \(123\)/);
   assert.match(html, /aria-controls="recipe-cost-history"/);
   assert.match(html, /Cost over time/);
   assert.doesNotMatch(

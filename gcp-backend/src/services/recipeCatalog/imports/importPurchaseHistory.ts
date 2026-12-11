@@ -178,8 +178,10 @@ export function parsePurchaseObservation(
   const nameHeader = purchaseHeader(Object.keys(raw), DC_NAME_HEADERS, true)!;
   purchaseHeader(Object.keys(raw), DC_DESCRIPTION_HEADERS, year !== 2025);
   const dc = (raw[nameHeader] ?? "").trim();
-  const supplier = purchaseSupplier(dc);
   const sku = (raw.DCPN ?? "").trim();
+  const supplier =
+    purchaseSupplier(dc) ??
+    (products.has(JSON.stringify([dc, sku])) ? dc : null);
   const product = products.get(JSON.stringify([supplier, sku]));
   const quantity = (raw["DC Product Pck Qty"] ?? "").trim();
   const size = (raw["DC Product Pck Sz"] ?? "").trim();

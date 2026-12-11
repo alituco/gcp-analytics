@@ -79,12 +79,16 @@ export default function KPICard({ metric }: KPICardProps) {
                   {isPositive ? "+" : ""}
                   {changePercent.toFixed(1)}%
                 </span>
-                <span className="kpi-card__trend-meta">vs LY</span>
+                <span className="kpi-card__trend-meta">
+                  {metric.comparisonLabel ?? "vs LY"}
+                </span>
               </div>
             ) : (
               <div className="kpi-card__trend-row kpi-card__trend-row--primary text-muted">
                 <span className="kpi-card__trend-value">N/A</span>
-                <span className="kpi-card__trend-meta">vs LY</span>
+                <span className="kpi-card__trend-meta">
+                  {metric.comparisonLabel ?? "vs LY"}
+                </span>
               </div>
             )}
           </div>

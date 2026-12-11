@@ -6,8 +6,9 @@ export type Store = {
   store_key: string;
   brand_key: string;
   display_name: string;
-  owner_franchisee_id: number;
+  owner_franchisee_id: number | null;
   franchisee_name?: string | null;
+  plum_franchisees?: { id: string; name: string }[];
   is_active: boolean;
   comp?: boolean;
   tags?: string[];

@@ -64,6 +64,19 @@ export const LOCAL_PREVIEW_ACCESS_CONTEXT: ModuleAccessContext = {
   releaseChannel: "development",
 };
 
+export function canManageMooyahComp(
+  access: AccessView | undefined,
+  capabilities: readonly string[],
+): boolean {
+  return (
+    access?.version === 2 &&
+    access.canManagePlatform &&
+    (access.selectedContext === "account" ||
+      access.selectedContext === "platform") &&
+    capabilities.includes("mooyah.plum.admin")
+  );
+}
+
 export function isDbacReportingProfile(
   context: Pick<ModuleAccessContext, "role" | "accessProfile">,
 ): boolean {
@@ -136,22 +149,37 @@ export function getModuleAvailableBrands(
     entry.id === "plum-ingestion-settings"
       ? plumIngestionBrands(context.capabilities)
       : context.accessibleBrands;
-  return brands
-    .filter(isAnalyticsBrand)
-    .filter((brand) => {
-      const required = entry.requiredCapabilityByBrand?.[brand];
-      return !required || context.capabilities.includes(required);
-    })
-    .filter(
-      (brand) => !isDbacReportingProfile(context) || brand === "dunn_brothers",
-    )
-    .filter((brand) =>
-      isModuleStageVisible(
-        entry.brandAvailability[brand],
-        releaseChannel,
-        hasPreviewCapability,
-      ),
-    );
+  return (
+    brands
+      .filter(isAnalyticsBrand)
+      // The MOOYAH report routes require a store- and date-scoped V2 account.
+      .filter(
+        (brand) =>
+          brand !== "mooyah" ||
+          context.access?.version === 2 ||
+          ![
+            "daily-sales",
+            "weekly-sales",
+            "hourly-sales",
+            "daily-reports",
+          ].includes(entry.id),
+      )
+      .filter((brand) => {
+        const required = entry.requiredCapabilityByBrand?.[brand];
+        return !required || context.capabilities.includes(required);
+      })
+      .filter(
+        (brand) =>
+          !isDbacReportingProfile(context) || brand === "dunn_brothers",
+      )
+      .filter((brand) =>
+        isModuleStageVisible(
+          entry.brandAvailability[brand],
+          releaseChannel,
+          hasPreviewCapability,
+        ),
+      )
+  );
 }
 
 export function resolveActiveAnalyticsBrand(
@@ -213,7 +241,10 @@ export function getAnalyticsModuleAccess(
         ([brand, modules]) =>
           isAnalyticsBrand(brand) &&
           modules.includes(entry.id) &&
-          !(brand === "mooyah" && entry.id === "reciprofity-recipes"),
+          !(
+            brand === "mooyah" &&
+            ["reciprofity-recipes", "daily-reports"].includes(entry.id)
+          ),
       )
       .map(([brand]) => brand as AnalyticsBrand);
     if (
@@ -224,13 +255,25 @@ export function getAnalyticsModuleAccess(
     ) {
       availableBrands.push("mooyah");
     }
+    if (
+      entry.id === "daily-reports" &&
+      canManageMooyahComp(context.access, context.capabilities)
+    ) {
+      availableBrands.push("mooyah");
+    }
     const productAllowed =
       entry.id === "dbac-sales" &&
       Boolean(context.access.effectiveModulesByBrand.dbac?.includes(entry.id));
     const activeBrand =
       context.brandOverride ??
-      ((entry.id === "reciprofity-recipes" ||
-        entry.id === "plum-ingestion-settings") &&
+      ([
+        "daily-sales",
+        "weekly-sales",
+        "hourly-sales",
+        "reciprofity-recipes",
+        "daily-reports",
+        "plum-ingestion-settings",
+      ].includes(entry.id) &&
       !availableBrands.includes(preferredBrand as AnalyticsBrand)
         ? (availableBrands[0] ?? null)
         : (preferredBrand ?? availableBrands[0] ?? null));

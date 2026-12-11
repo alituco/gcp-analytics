@@ -4,11 +4,13 @@ export type StoreType = "corporate" | "franchise";
 export type StoreViewFilter = "system" | "comp";
 
 export interface Store {
+  reported?: boolean;
   storeId: string;
   storeName: string;
   type: StoreType;
   region: string;
   franchisee?: string;
+  plumFranchisees?: string[];
   salesBand: string;
   geography: string;
   state: string;
@@ -17,6 +19,7 @@ export interface Store {
   longitude: number;
   weeklySales: number;
   lastYearWeeklySales?: number;
+  lastYearWeeklyTraffic?: number;
   yesterdaySales?: number;
   salesChangePercent: number;
   weeklyTraffic: number;
@@ -78,6 +81,7 @@ export interface WeeklySalesKPI {
   salesChangePercent: number;
   totalTraffic: number;
   trafficChangePercent: number;
+  matchedCompStores: number;
   activeStores: number;
   corporateCount: number;
   franchiseCount: number;

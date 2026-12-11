@@ -183,6 +183,26 @@ def verified_metrics(row, store, day):
     return metrics
 
 
+def revenue_centers(rows):
+    if not isinstance(rows, list) or not rows:
+        return []
+    centers = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            return []
+        name = row.get("eoCustRevCenter_textDesc")
+        net_cents, checks = row.get("netSales"), row.get("transCount")
+        if (not isinstance(name, str) or not name.strip()
+                or type(net_cents) is not int or abs(net_cents) > 2**53 - 1
+                or type(checks) is not int or not 0 <= checks <= 2**31 - 1):
+            return []
+        label = name.strip()
+        total = centers.setdefault(label, {"name": label, "netCents": 0, "checks": 0})
+        total["netCents"] += net_cents
+        total["checks"] += checks
+    return list(centers.values())
+
+
 def read_report(client, store, context, action, anchor, wanted):
     is_weekly = action == WEEKLY
     selected = {
@@ -227,7 +247,9 @@ def read_report(client, store, context, action, anchor, wanted):
             # Some sites have a zero cshMain despite positive revenue center
             # sales. Ask the dashboard for the day before publishing that zero.
             continue
+        centers = revenue_centers(row.get("eoCshRevCenterDetailArray")) if is_weekly else []
         result[day] = {
+            **({"revenueCenters": centers} if centers else {}),
             **metrics,
             "busiDate": day.isoformat(),
             "store_id": store["store_key"],
@@ -239,6 +261,34 @@ def read_report(client, store, context, action, anchor, wanted):
             "action_used": action,
         }
     return result
+
+
+def read_native_hours(client, store, context, day):
+    """Return Plum's own store-local bucket indices, including any extended-hours bins."""
+    selected = {**context, "ssPK": store["site_id"], "mid": "Menu_ZipPosRpt_Dashboard"}
+    raw = client.request(DASHBOARD, selected, obj={"busiDate": day.strftime("%m/%d/%Y"), "isRefresh": True})
+    if not isinstance(raw, dict) or not raw.get("hrlDetailArray"):
+        return None
+    if report_date(raw.get("busiDate")) != day or not isinstance(raw["hrlDetailArray"], list):
+        raise ValueError("Unexpected hourly report date or shape")
+    rows = []
+    seen = set()
+    for item in [raw, *raw["hrlDetailArray"]]:
+        if not isinstance(item, dict) or any(
+            item.get(k) is not None and str(item[k]) != str(store["site_id"])
+            for k in ("ssPK", "eoSiteMainPK")
+        ) or (item.get("busiDate") is not None and report_date(item["busiDate"]) != day):
+            raise ValueError("Unexpected hourly report site or date")
+    for item in raw["hrlDetailArray"]:
+        hour, net, checks = (item.get(k) for k in ("index", "sales", "transCount"))
+        if any(type(v) is not int or abs(v) > 2**53 - 1 for v in (hour, net, checks)) or hour < 0 or checks < 0 or hour in seen:
+            raise ValueError("Invalid or duplicate Plum hourly bucket")
+        seen.add(hour)
+        rows.append({"hour": hour, "netCents": net, "checks": checks})
+    return {
+        "storeKey": store["store_key"], "businessDate": day.isoformat(),
+        "siteId": store["site_id"], "hours": sorted(rows, key=lambda r: r["hour"]),
+    }
 
 
 REPORT_ERRORS = (requests.RequestException, ValueError, KeyError, TypeError)
@@ -255,6 +305,32 @@ def fetch_store(client, store, context, days):
         except REPORT_ERRORS:
             # Weekly cash may be unavailable. Request explicit dashboard dates below.
             pass
+    # A Monday-anchored report can omit Sunday or return cash without detail.
+    # Try the missing dates as weekly report anchors before using the dashboard.
+    def needs_weekly_detail(day):
+        row = rows.get(day)
+        return row is None or (row["status_code"] == "200" and not row.get("revenueCenters"))
+
+    for day in sorted(days - set(weeks)):
+        if not needs_weekly_detail(day):
+            continue
+        try:
+            retry = read_report(
+                client, store, context, WEEKLY, day,
+                {candidate for candidate in days if needs_weekly_detail(candidate)},
+            )
+        except REPORT_ERRORS:
+            continue
+        for candidate, row in retry.items():
+            original = rows.get(candidate)
+            if original is None:
+                rows[candidate] = row
+            elif row.get("revenueCenters") and all(
+                row[key] == original[key]
+                for key in ("net_sales", "gross_sales", "tax", "trans_count")
+            ):
+                original["revenueCenters"] = row["revenueCenters"]
+
     for day in sorted(days):
         if day in rows:
             continue
@@ -391,7 +467,7 @@ def read_cross_listed_sites(client, users, listings, sales_by_site, days, confli
             source_errors.update(missing)
 
 
-def scrape(client, stores, end, lookback):
+def scrape(client, stores, end, lookback, hourly_stores=(), hourly_all_stores=False):
     start = end - timedelta(days=lookback - 1)
     days = {start + timedelta(days=n) for n in range(lookback)}
     requested = defaultdict(list)
@@ -403,6 +479,7 @@ def scrape(client, stores, end, lookback):
         for u in identity["eoFranchiseUserArray"]
         if u.get("isActive")
     }
+    group_names = {g["primaryKey"]: g.get("franchiseName") for g in identity.get("eoFranchiseGrpArray", [])}
     if stores is None:
         groups = set(users) | {g["primaryKey"] for g in identity.get("eoFranchiseGrpArray", [])}
     else:
@@ -413,6 +490,9 @@ def scrape(client, stores, end, lookback):
     cross_listed = defaultdict(dict)
     sales_by_site = {}
     results, failures = [], []
+    hourly_keys = {str(key) for key in hourly_stores}
+    hourly_by_site = {}
+    hourly_errors = []
     for group in sorted(groups):
         try:
             if group not in users:
@@ -489,6 +569,17 @@ def scrape(client, stores, end, lookback):
                 rows, missing = fetch_store(client, site, context, remaining)
                 source_rows.update(rows)
                 source_errors.update(missing)
+            # A weekly cash report and the POS hourly dashboard are independent reports.
+            # Fetch from the site's owning, authenticated franchise context, even when the cash report is absent.
+            if (hourly_all_stores or key in hourly_keys) and site_id not in hourly_by_site:
+                hours = hourly_by_site[site_id] = []
+                for day in sorted(days):
+                    try:
+                        report = read_native_hours(client, site, context, day)
+                        if report is not None:
+                            hours.append(report)
+                    except REPORT_ERRORS as exc:
+                        hourly_errors.append({"storeKey": key, "businessDate": day.isoformat(), "reason": str(exc)})
         for site_id in scoped.keys() - found:
             failures.append(
                 {
@@ -500,6 +591,7 @@ def scrape(client, stores, end, lookback):
     read_cross_listed_sites(client, users, cross_listed, sales_by_site, days, conflicted_keys)
 
     discovered = []
+    hourly_reports = []
     for key, by_site in sorted(sites_by_key.items(), key=lambda item: int(item[0])):
         if key in conflicted_keys:
             failures.append({"storeKey": key, "reason": "Ambiguous Plum restaurant number"})
@@ -511,8 +603,19 @@ def scrape(client, stores, end, lookback):
                 "storeName": sites[0]["name"],
                 "siteIds": sorted(by_site),
                 "franchiseIds": sorted({s["franchise_id"] for s in sites}),
+                "franchisees": [
+                    {"id": group, "name": group_names[group]}
+                    for group in sorted({s["franchise_id"] for s in sites})
+                    if group_names.get(group)
+                ],
             }
         )
+        if hourly_all_stores or key in hourly_keys:
+            # Distinct site histories for a single location cannot be added without alias reconciliation.
+            if len(sites) == 1:
+                hourly_reports.extend(hourly_by_site.get(sites[0]["site_id"], []))
+            else:
+                hourly_errors.append({"storeKey": key, "reason": "Multiple Plum hourly source sites"})
         rows, missing = reconcile_site_days(sites, sales_by_site, days)
         results.extend(rows)
         failures.extend(missing)
@@ -531,6 +634,7 @@ def scrape(client, stores, end, lookback):
         "discoveredStores": discovered,
         "stores": results,
         "failedStores": failures,
+        **({"hourlyReports": hourly_reports, "hourlyErrors": hourly_errors} if hourly_all_stores or hourly_keys else {}),
     }
 
 
@@ -541,6 +645,8 @@ def main():
     parser.add_argument("--end", type=date.fromisoformat, required=True)
     parser.add_argument("--lookback", type=int, choices=range(1, 36), required=True)
     parser.add_argument("--mapping", type=Path)
+    parser.add_argument("--hourly-all-stores", action="store_true")
+    parser.add_argument("--hourly-stores", nargs="+", type=int, default=[])
     scope = parser.add_mutually_exclusive_group(required=True)
     scope.add_argument("--stores", nargs="+", type=int)
     scope.add_argument("--all-stores", action="store_true")
@@ -556,7 +662,7 @@ def main():
     try:
         client = MooyahClient(json.loads(args.headers.read_text()), json.loads(args.cookies.read_text()))
         try:
-            payload = scrape(client, stores, args.end, args.lookback)
+            payload = scrape(client, stores, args.end, args.lookback, args.hourly_stores, args.hourly_all_stores)
         finally:
             client.http.close()
     except SessionExpired:
