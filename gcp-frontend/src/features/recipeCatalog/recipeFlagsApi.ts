@@ -1,6 +1,7 @@
 import { accessFetch } from "@/src/lib/access/client";
 import { ApiError, withBase } from "@/src/lib/api/client";
 import type { EditorState, RecipeDefinition } from "./recipeEditorApi";
+import { batchYieldValues } from "./recipeEditorDisplay";
 
 export type FlagKind = "portion" | "prep_yield" | "product_measurement";
 export type FlagUnit = "oz" | "lb" | "fl oz" | "ea";
@@ -332,9 +333,7 @@ export function measuredDefinition(
   if (flag.kind === "prep_yield" && def.kind === "prep" && unit !== "ea") {
     return {
       ...def,
-      batchYieldOz:
-        unit === "fl oz" ? null : quantity * (unit === "lb" ? 16 : 1),
-      batchYieldFlOz: unit === "fl oz" ? quantity : null,
+      ...batchYieldValues(quantity, unit),
     };
   }
   const index = (flag.position ?? 0) - 1;

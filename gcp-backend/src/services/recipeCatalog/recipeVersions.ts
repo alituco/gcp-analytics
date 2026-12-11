@@ -10,7 +10,6 @@ import {
 import type { PurchasePortion } from "./costing/recipeCostHistory";
 import { workbookUnitInterpretation } from "./recipeUnitConversions";
 import { acceptedBagQuantity } from "./rules/recipes/acceptedRecipeAssumptions";
-import { workbookPrepYieldUnit } from "./rules/recipes/prepMeasurementUnit";
 import { catalogId } from "./imports/importCatalog";
 import { affectedRecipes } from "./recipeDependencyGraph";
 import {
@@ -391,7 +390,7 @@ export function verifyRecipeLines(
   definition: RecipeDefinition,
   source: RecipeDefinition | null,
   ingredients: ReadonlyMap<string, "ea" | "fl oz" | null>,
-  preps: ReadonlyMap<string, "fl oz" | null>,
+  recipes: ReadonlyMap<string, "ea" | "fl oz" | null>,
   confirmPortionPosition?: number,
   weightYieldPreps: ReadonlySet<string> = new Set(),
   confirmedUnits?: readonly MeasuredPortionUnit[],
@@ -420,10 +419,10 @@ export function verifyRecipeLines(
       if (
         line.ingredientId
           ? !ingredients.has(line.ingredientId)
-          : !preps.has(line.subRecipeId!)
+          : !recipes.has(line.subRecipeId!)
       )
         invalid(
-          "This ingredient or prep is unavailable on the effective date.",
+          "This ingredient or recipe is unavailable on the effective date.",
         );
     }
     // Editor-created lines have no workbook component ID. Match their exact
@@ -438,7 +437,7 @@ export function verifyRecipeLines(
     );
     const old = index < 0 ? undefined : remaining.splice(index, 1)[0];
     if (line.sourceComponentId && !old)
-      invalid("Choose the replacement as a new ingredient or prep line.");
+      invalid("Choose the replacement as a new recipe line.");
     if (
       !confirming &&
       old &&
@@ -452,7 +451,7 @@ export function verifyRecipeLines(
       line.quantity > 0;
     const portionUnit = line.ingredientId
       ? ingredients.get(line.ingredientId)
-      : preps.get(line.subRecipeId!);
+      : recipes.get(line.subRecipeId!);
     if (confirming) {
       const allowed =
         confirmedUnits ??
@@ -470,7 +469,7 @@ export function verifyRecipeLines(
     if (old?.bagWeightOz && line.unit === "ea" && positive) continue;
     if (portionUnit === "ea") {
       if (!positive || line.unit !== "ea")
-        invalid("Enter a positive count (ea) for this ingredient.");
+        invalid("Enter a positive count (ea) for this portion.");
       continue;
     }
     if (portionUnit === "fl oz") {
@@ -520,12 +519,6 @@ async function validateTargets(
     def.kind === "prep"
   )
     conflict("Reload the recipe editor to review the finished batch volume.");
-  const checkWeightYield =
-    source &&
-    def.batchYieldOz != null &&
-    (!input.recipeId ||
-      !source.versionId ||
-      def.batchYieldOz !== source.definition.batchYieldOz);
   const ingredientIds = [
     ...new Set(
       def.lines.flatMap((l) => (l.ingredientId ? [l.ingredientId] : [])),
@@ -540,42 +533,21 @@ async function validateTargets(
     ingredients: def.alternativeIngredientId
       ? [...ingredientIds, def.alternativeIngredientId]
       : ingredientIds,
-    preps: checkWeightYield ? [...childIds, source.recipeId] : childIds,
+    recipes: childIds,
   });
   if (
     def.alternativeIngredientId &&
     !available.ingredients.some((i) => i.id === def.alternativeIngredientId)
   )
     invalid("Choose an ingredient from the active catalog.");
-  if (checkWeightYield) {
-    const prep = available.preps.find(
-      (choice) => choice.id === source.recipeId,
-    );
-    let yieldUnit = prep?.yieldUnit;
-    // A future-only copy or a copy made into a menu item has no prep choice
-    // on this date, but still carries its original workbook identity.
-    if (!prep) {
-      const {
-        rows: [origin],
-      } = await db.query<{ external_id: string }>(
-        `SELECT m.external_id FROM recipe_catalog.recipes r
-         JOIN recipe_catalog.source_mappings m ON m.brand_key=r.brand_key
-           AND m.entity_kind='recipe' AND m.source_system='mooyah_workbook'
-           AND m.recipe_id::text=COALESCE(r.source_data->>'sourceRecipeId',r.id::text)
-         WHERE r.id=$1 AND r.brand_key=$2`,
-        [source.recipeId, brand],
-      );
-      yieldUnit =
-        workbookPrepYieldUnit(brand, origin?.external_id) ?? undefined;
-    }
-    if (yieldUnit === "fl oz")
-      invalid("Enter the finished batch volume in US fl oz.");
-  }
   const ingredients = new Map(
     available.ingredients.map(({ id, portionUnit }) => [id, portionUnit]),
   );
-  const preps = new Map(
-    available.preps.map(({ id, portionUnit }) => [id, portionUnit]),
+  const recipes = new Map(
+    [...available.preps, ...available.menuItems].map(({ id, portionUnit }) => [
+      id,
+      portionUnit,
+    ]),
   );
   let confirmedUnits = groupFlagUnits;
   const position = confirmPortionPosition;
@@ -636,14 +608,14 @@ async function validateTargets(
     def,
     source?.definition ?? null,
     ingredients,
-    preps,
+    recipes,
     confirmPortionPosition,
     new Set(
       available.preps.filter((p) => p.batchWeightOz != null).map((p) => p.id),
     ),
     confirmedUnits,
   );
-  const missing = childIds.filter((childId) => !preps.has(childId));
+  const missing = childIds.filter((childId) => !recipes.has(childId));
   const retiredChildren = new Set(
     missing.length
       ? (
@@ -659,11 +631,10 @@ async function validateTargets(
   for (const line of def.lines) {
     if (
       (line.ingredientId && ingredients.has(line.ingredientId)) ||
-      (line.subRecipeId && preps.has(line.subRecipeId))
+      (line.subRecipeId && recipes.has(line.subRecipeId))
     )
       continue;
-    // Preserve an existing source MENUITEM child and historical inputs subsequently
-    // retired from the workbook. They cannot be added as new editor choices.
+    // Keep unchanged historical inputs that are no longer available to pick.
     const inheritedIndex = inherited.findIndex(
       (old) =>
         old.sourceComponentId === line.sourceComponentId &&
@@ -680,10 +651,10 @@ async function validateTargets(
       invalid(
         line.ingredientId
           ? "Choose an existing MOOYAH ingredient."
-          : "Choose a MOOYAH prep that exists on the effective date.",
+          : "Choose a MOOYAH prep or menu item that exists on the effective date.",
       );
     }
-    // Backdating a future recipe must not create a reference to a still-future prep.
+    // Backdating a future recipe must not create a reference to a still-future recipe.
     if (
       source?.firstEffectiveDate &&
       input.effectiveDate < source.firstEffectiveDate &&
@@ -703,7 +674,7 @@ async function validateTargets(
         impact.some((parent) => parent.recipeId === child),
     )
   )
-    invalid("A prep cannot contain itself through another recipe.");
+    invalid("A recipe cannot contain itself through another recipe.");
   return impact;
 }
 async function findSource(db: Query, input: RecipeInput) {

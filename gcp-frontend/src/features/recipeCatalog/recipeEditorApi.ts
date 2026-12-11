@@ -29,6 +29,7 @@ type NamedOption = { id: string; name: string };
 export type FixedPortionUnit = "ea" | "fl oz";
 export type EditorOptions = {
   ingredients: (NamedOption & { portionUnit?: FixedPortionUnit | null })[];
+  menuItems: (NamedOption & { portionUnit: "ea" })[];
   preps: (NamedOption & {
     portionUnit?: "fl oz" | null;
     yieldUnit?: "fl oz";

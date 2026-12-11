@@ -41,6 +41,39 @@ const purchases = [
   buy("bun", "B", "60", "3", "1 x 10 CT"),
 ];
 
+test("a combo prices each nested menu item using the selected store's ingredient prices", () => {
+  const fries: HistoryRecipe = {
+    id: "fries",
+    sourceId: "81",
+    name: "Personal Fries",
+    kind: "menu",
+    components: [line("potatoes", "8", "oz")],
+  };
+  const combo: HistoryRecipe = {
+    ...root,
+    components: [
+      {
+        ...line("fries-serving", "2", "ea"),
+        ingredientId: null,
+        childId: fries.id,
+      },
+    ],
+  };
+  const { histories } = calculateRecipeCostHistory(
+    combo.id,
+    [combo, fries],
+    [
+      buy("potatoes", "A", "8", "1", "1 x 4 LB"),
+      buy("potatoes", "B", "12", "1", "1 x 4 LB"),
+    ],
+    true,
+  );
+  assert.deepEqual(
+    histories.slice(1).map(({ summary }) => summary.total),
+    [2, 3],
+  );
+});
+
 test("an unusable purchase price does not ask Ops for a portion measurement", () => {
   const recipe = {
     ...root,

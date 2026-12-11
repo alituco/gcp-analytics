@@ -532,7 +532,7 @@ test("source-backed volumes with no price do not create weight requests, and con
   assert.equal(f.kind, "prep_yield");
   assert.equal(f.estimate, null);
   assert.equal(f.status, "missing");
-  assert.deepEqual(f.allowedUnits, ["fl oz"]);
+  assert.deepEqual(f.allowedUnits, ["fl oz", "oz", "lb"]);
   bottle.versions = [
     {
       effectiveDate: today,
@@ -1593,7 +1593,7 @@ test("a later incompatible batch yield requests one matching yield without rever
     );
   assert.deepEqual(
     issues("2026-11-25").map((f) => [f.id, f.allowedUnits]),
-    [[`prep_yield:${prep.id}`, ["fl oz"]]],
+    [[`prep_yield:${prep.id}`, ["fl oz", "oz", "lb"]]],
   );
   prep.versions.unshift({
     ...prep.versions[0],
