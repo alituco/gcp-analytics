@@ -897,6 +897,11 @@ export function RecipeEditor({
     previewRetry,
   ]);
 
+  const reloadAfterMeasurement = () => {
+    if (dirty && state?.definition)
+      reviewedDraft.current = { definition: state.definition, lines };
+    setRefresh((n) => n + 1);
+  };
   const refreshMeasurement = (notice: string) => {
     setMeasurementOptions(null);
     setYieldTarget(null);
@@ -1054,11 +1059,7 @@ export function RecipeEditor({
           onClose={() => setReviewTarget(null)}
           onSaved={(message) => {
             setReviewTarget(null);
-            if (mode === "edit") {
-              if (dirty && state?.definition)
-                reviewedDraft.current = { definition: state.definition, lines };
-              setRefresh((n) => n + 1);
-            }
+            if (mode === "edit") reloadAfterMeasurement();
             refreshMeasurement(message);
           }}
         />
@@ -1068,7 +1069,10 @@ export function RecipeEditor({
           prep={yieldTarget}
           date={date}
           onClose={() => setYieldTarget(null)}
-          onRefresh={refreshMeasurement}
+          onRefresh={(notice) => {
+            reloadAfterMeasurement();
+            refreshMeasurement(notice);
+          }}
         />
       )}
       {measurementOptions && (
@@ -1305,8 +1309,17 @@ export function RecipeEditor({
                             workbookAmount,
                           )
                         : null;
-                      const needsVolume =
-                        liquid && original && fluidOunces(original) === null;
+                      const draftNeedsVolume =
+                        liquid &&
+                        line.quantity !== null &&
+                        fluidOunces(line) === null &&
+                        (line.quantity !== original?.quantity ||
+                          line.unit !== original?.unit);
+                      const previousPortion = draftNeedsVolume
+                        ? line
+                        : liquid && original && fluidOunces(original) === null
+                          ? original
+                          : null;
                       const showWorkbookPortion =
                         workbookAmount?.quantity != null &&
                         !!workbookAmount.unit &&
@@ -1435,7 +1448,7 @@ export function RecipeEditor({
                                     workbookAmount?.quantity &&
                                   original.unit === workbookAmount.unit
                                 ) &&
-                                !needsVolume &&
+                                !previousPortion &&
                                 !editablePortionUnit(
                                   original.unit,
                                   fixedUnit,
@@ -1444,18 +1457,21 @@ export function RecipeEditor({
                                     Previous amount: {formatQuantity(original)}
                                   </small>
                                 )}
-                              {needsVolume && (
+                              {previousPortion && (
                                 <small id={"portion-note-" + line.key}>
-                                  {mode === "duplicate"
-                                    ? "Source portion"
-                                    : "Saved portion"}
-                                  : {formatQuantity(original)}
-                                  {recipeWeight(original)
+                                  {draftNeedsVolume
+                                    ? "Draft portion"
+                                    : mode === "duplicate"
+                                      ? "Source portion"
+                                      : "Saved portion"}
+                                  : {formatQuantity(previousPortion)}
+                                  {recipeWeight(previousPortion)
                                     ? " by weight"
-                                    : ""}.{" "}
+                                    : ""}
+                                  .{" "}
                                   {unit === "fl oz"
                                     ? "Save the recipe to apply the new volume."
-                                    : "Enter a volume to change this portion, then save the recipe."}
+                                    : "Enter the portion in fl oz to calculate its cost."}
                                 </small>
                               )}
                               {suggestedVolume !== null && (
@@ -1496,7 +1512,7 @@ export function RecipeEditor({
                                         : " quantity")
                                 }
                                 aria-describedby={
-                                  needsVolume
+                                  previousPortion
                                     ? "portion-note-" + line.key
                                     : undefined
                                 }
