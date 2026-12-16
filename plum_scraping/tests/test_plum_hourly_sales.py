@@ -97,6 +97,36 @@ class NativeHourlyTests(unittest.TestCase):
             self.assertEqual(batch["hourlyReports"], [])
             self.assertEqual(batch["hourlyErrors"], [{**PAIR, "reason": "no_data"}])
 
+    def test_only_remove_contiguous_negative_padding_when_activity_reconciles(self):
+        hours = [{"index": i, "sales": 0, "transCount": 0} for i in range(-3, 24)]
+        hours[10].update(sales=500, transCount=1)
+        hours.append(BUCKET)
+        data = {**DATA, "hrlDetailArray": hours, "sales": 375, "transCount": 3}
+        with mock.patch.object(requests.Session, "post", return_value=response(data)):
+            report = hourly.fetch_batch([PAIR], {3769: SITE}, make_client)["hourlyReports"][0]
+        self.assertEqual([h["hour"] for h in report["hours"]], list(range(25)))
+        self.assertEqual(report["hours"][-1]["netCents"], -125)
+        for changed in (
+            dict(data, sales=374), dict(data, transCount=2), dict(data, sales=None),
+            dict(data, hrlDetailArray=hours[:23]),
+            dict(data, hrlDetailArray=hours[:2]+hours[3:]),
+            dict(data, hrlDetailArray=[dict(hours[0], sales=1), *hours[1:]], sales=376),
+            dict(data, hrlDetailArray=[dict(hours[0], transCount=1), *hours[1:]], transCount=4),
+        ):
+            with self.subTest(change=changed), self.assertRaises(ValueError):
+                hourly.reconcile_native_hours(changed)
+
+    def test_fractional_cent_noise_requires_exact_daily_totals(self):
+        row = {"index": 0, "sales": 237732.00000000003, "transCount": 99}
+        data = {**DATA, "hrlDetailArray": [row], "sales": 237732, "transCount": 99}
+        with mock.patch.object(requests.Session, "post", return_value=response(data)):
+            report = hourly.fetch_batch([PAIR], {3769: SITE}, make_client)["hourlyReports"][0]
+        self.assertEqual(report["hours"], [{"hour": 0, "netCents": 237732, "checks": 99}])
+        for bad in (dict(data, sales=237733), dict(data, transCount=100),
+                    dict(data, hrlDetailArray=[dict(row, sales=237732.01)])):
+            with self.assertRaises(ValueError):
+                hourly.reconcile_native_hours(bad)
+
     def test_empty_malformed_unmapped_and_failed_are_distinct(self):
         pairs = [dict(PAIR, storeKey=str(key)) for key in range(10, 15)]
         by_site = {10: SITE, 11: 998, 12: 997, 13: 996}

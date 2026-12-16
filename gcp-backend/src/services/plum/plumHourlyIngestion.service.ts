@@ -263,11 +263,14 @@ export async function collectHourly(
     await saveBatch(db, brand, lease, batch, rows);
     const errors = rows.filter((r) => r.error);
     status = errors.length ? "partial" : "succeeded";
-    delay = errors.some(
-      (r) => r.error === "request_failed" || r.error === "invalid_report",
-    )
-      ? 900
-      : 2;
+    // Keep the site/date cooldown for malformed reports. Pause the whole
+    // queue only on transport failure or a batch-wide format problem.
+    delay =
+      errors.some((r) => r.error === "request_failed") ||
+      (errors.every((r) => r.error === "invalid_report") &&
+        errors.length === rows.length)
+        ? 900
+        : 2;
     return {
       status,
       delay,
