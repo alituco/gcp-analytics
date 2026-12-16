@@ -35,7 +35,7 @@ export interface WeeklyStoreDataPoint {
   weekLabel: string;
   sales: number;
   grossSales: number;
-  tax: number;
+  tax: number | null;
   traffic: number;
   salesGrowthPercent: number;
 }
@@ -55,7 +55,7 @@ export interface WeeklyDataPoint {
   weekLabel: string;
   sales: number;
   grossSales: number;
-  tax: number;
+  tax: number | null;
   traffic: number;
   salesGrowthPercent: number;
 }

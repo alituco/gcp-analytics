@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dunnWeeklySalesTestUtils } from "./dunnWeeklySales.service";
+import { pool } from "../../config/db";
+import { adapterExecution } from "../accessV2/adapterTestSupport";
+import { runWithAccessExecution } from "../accessV2/runtime";
+import { withSharedSales } from "../sales/dashboardSources";
+import {
+  dunnWeeklySalesTestUtils,
+  getDunnWeeklyStores,
+  getDunnWeeklySummary,
+} from "./dunnWeeklySales.service";
 
 test("weekly stores exclude activity without an assigned report region", () => {
   const baseRow = {
@@ -59,4 +67,32 @@ test("weekly channel mix preserves revenue-center IDs and calculates mix", () =>
       pct: 25,
     },
   ]);
+});
+
+test("Dunn weekly switch reads latest date, summary and store detail from scoped daily facts", async (t) => {
+  const brand = "dunn_brothers";
+  const asOf = "2026-11-06";
+  const queries: string[] = [];
+  t.mock.method(pool, "query", async (sql: string, values: unknown[]) => {
+    queries.push(sql);
+    assert.equal(values[0], brand);
+    assert.match(
+      sql,
+      /FROM sales_history\.sales_daily\s+WHERE brand_key = 'dunn_brothers'/,
+    );
+    assert.match(sql, /access_window\.store_id = d\.store_id/);
+    assert.match(sql, /d\.business_date < access_window\.end_date/);
+    assert.doesNotMatch(sql, /sales_hourly|public\.dunn_daily_store_sales/);
+    return {
+      rows: sql.includes("max(d.business_date)") ? [{ as_of: asOf }] : [],
+    };
+  });
+  await runWithAccessExecution(adapterExecution(brand), () =>
+    withSharedSales(brand, "weekly", async () => {
+      await getDunnWeeklySummary({ weeks: 1, storeIds: [1] });
+      await getDunnWeeklyStores({ asOf, storeIds: [1] });
+    }),
+  );
+  assert.equal(queries.length, 3);
+  assert.match(queries[2], /LEFT JOIN public\.dunn_daily_report_store_groups/);
 });

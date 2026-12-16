@@ -7,7 +7,7 @@ export interface WeeklyPoint {
   weekLabel: string;
   sales: number;
   grossSales: number;
-  tax: number;
+  tax: number | null;
   traffic: number;
   salesGrowthPercent: number;
 }

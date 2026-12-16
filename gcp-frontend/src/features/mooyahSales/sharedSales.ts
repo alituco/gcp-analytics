@@ -68,9 +68,13 @@ function total(rows: Row[]) {
       sales: a.sales + r.netCents,
       traffic: a.traffic + r.checks,
       gross: a.gross + r.grossCents,
-      tax: a.tax + r.taxCents,
+      // A single PAR day makes the tax total for this interval unknown.
+      tax:
+        a.tax === null || r.taxCents === null
+          ? null
+          : a.tax + (r.taxCents ?? 0),
     }),
-    { sales: 0, traffic: 0, gross: 0, tax: 0 },
+    { sales: 0, traffic: 0, gross: 0, tax: 0 as number | null },
   );
 }
 function span(report: Facts, from: string, to: string, keys?: number[]) {
@@ -256,7 +260,7 @@ function aggregateRevenueCenters(
       selected(row) &&
       (row.netCents !== 0 ||
         row.grossCents !== 0 ||
-        row.taxCents !== 0 ||
+        (row.taxCents ?? 0) !== 0 ||
         row.checks !== 0) &&
       !reports.has(row.storeId + "/" + row.date),
   );
@@ -538,7 +542,7 @@ function weeksData(r: Facts, weeks: number, keys?: number[]) {
         }),
         sales: v.sales / 100,
         grossSales: v.gross / 100,
-        tax: v.tax / 100,
+        tax: v.tax === null ? null : v.tax / 100,
         traffic: v.traffic,
         salesGrowthPercent: change(currentCompSales, priorCompSales) ?? NaN,
       },

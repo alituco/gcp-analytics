@@ -4,6 +4,7 @@ import {
   queryWithAccessScope,
 } from "../accessV2/sqlScope";
 import { pool } from "../../config/db";
+import { dunnDailySourceSql } from "./dunnSalesSources";
 
 const BRAND_KEY = "dunn_brothers";
 const REPORT_TIMEZONE = "America/Los_Angeles";
@@ -242,7 +243,7 @@ async function resolveLatestBusinessDate(storeIds?: number[]): Promise<string> {
     BRAND_KEY,
     `
       SELECT max(d.business_date)::text AS as_of
-      FROM public.dunn_daily_store_sales d
+      FROM ${dunnDailySourceSql("weekly")} d
       JOIN public.stores s
         ON s.id = d.store_id
        AND s.brand_key = d.brand_key
@@ -286,7 +287,7 @@ async function queryDailyMetrics(
         round(COALESCE(sum(d.gross_sales), 0) * 100)::bigint AS gross_sales_cents,
         round(COALESCE(sum(d.tax), 0) * 100)::bigint AS taxes_cents,
         COALESCE(sum(d.trans_count), 0)::bigint AS check_count
-      FROM public.dunn_daily_store_sales d
+      FROM ${dunnDailySourceSql("weekly")} d
       JOIN public.stores s
         ON s.id = d.store_id
        AND s.brand_key = d.brand_key
@@ -419,7 +420,7 @@ async function queryWeeklyStoreAgg(input: {
       LEFT JOIN public.dunn_daily_report_store_groups groups
         ON groups.store_id = s.id
        AND groups.brand_key = s.brand_key
-      LEFT JOIN public.dunn_daily_store_sales d
+      LEFT JOIN ${dunnDailySourceSql("weekly")} d
         ON d.store_id = s.id
        AND d.brand_key = s.brand_key
        AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}

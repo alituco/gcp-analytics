@@ -1,32 +1,31 @@
 # Shared sales history
 
 The shared views live in a private reporting schema. The separate PAR
-registration step also adds restaurants to the application store directory. No report
-reader has been changed. Use a store and business date access predicate on
-any future reader, including aggregate queries, exports and comparisons.
+registration step also adds restaurants to the application store directory. Dashboard routes can opt in separately after reconciliation. Keep a store
+and business date access predicate on every reader, including comparisons.
 
 ## Data contract
 
-* `sales_history.sales_daily` has one row per brand, internal store ID and
+- `sales_history.sales_daily` has one row per brand, internal store ID and
   business date. Weekly totals can roll up these days. Net, gross and tax
   use integer cents. PAR tax is unknown. Sales and traffic retain separate
   source labels so a store's corrected sales need not change its check count.
-* `sales_history.sales_hourly` adds the source business hour to the key.
+- `sales_history.sales_hourly` adds the source business hour to the key.
   Hours can exceed 23. Grouping by clock time requires a separate decision
   about dayparts. These rows can differ from daily sales. Never scale to fit.
-* Both views reflect upstream changes immediately. The original reports
+- Both views reflect upstream changes immediately. The original reports
   stay in their current tables. The PAR archive is a single frozen release.
   Additional PAR exports require a separate ingestion path.
-* `par_period` stores annual and year-to-date control totals. A missing
+- `par_period` stores annual and year-to-date control totals. A missing
   daily extract is recorded as NULL daily_rows. `par_period_hour` holds
   the PAR time-of-day totals across the whole period. Summing either into
   the dated facts would double count revenue.
 
-| Brand | Daily input | Hourly input |
-| --- | --- | --- |
-| Dunn | Resolved daily history with separate metric sources, including legacy checks and audited corrections | Existing serving hours |
-| Rusty Taco | Canonical daily POS, active per-field overrides, serving traffic fallback on eligible Plum days | Toast during assigned periods. Otherwise use a whole valid native Plum report, falling back to serving hours when unavailable |
-| MOOYAH | Plum by default, including confirmed zeroes. A reviewed PAR interval takes priority before its Plum start date. PAR also fills missing days within mapped dates | Dated Plum hours only |
+| Brand      | Daily input                                                                                                                                                     | Hourly input                                                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Dunn       | Resolved daily history with separate metric sources, including legacy checks and audited corrections                                                            | Existing serving hours                                                                                                        |
+| Rusty Taco | Canonical daily POS, active per-field overrides, serving traffic fallback on eligible Plum days                                                                 | Toast during assigned periods. Otherwise use a whole valid native Plum report, falling back to serving hours when unavailable |
+| MOOYAH     | Plum by default, including confirmed zeroes. A reviewed PAR interval takes priority before its Plum start date. PAR also fills missing days within mapped dates | Dated Plum hours only                                                                                                         |
 
 ## Import and verify
 
@@ -112,6 +111,48 @@ retain its source. Reconciliation counts the five replacements separately
 from new dates. A repeat invocation verifies the transition without rewriting
 it. Other stores retain their original source rules.
 
+## Dashboard rollout
+
+Apply 0103 and 0104 in order after 0102. The first creates nine disabled
+switches. The second narrows the MOOYAH lookup to approved transitions.
+When applying 0104 in an owner transaction, snapshot the previous daily view
+in a temporary table and compare every column in both directions with
+`EXCEPT ALL`. Roll back if any rows differ. Verify the report sources using
+`sales:history -- --verify` before enabling dashboards.
+
+Each authenticated sales request chooses one reader for its duration. The
+application caches only the list of enabled pages for ten seconds. Without
+this configuration the original readers remain active. No request parameter
+can choose a reader. Scheduled reports, invoices, royalties and exports are
+outside the opt-in routes.
+
+- Dunn uses the independently resolved daily sales and traffic for daily
+  and weekly metrics. Dayparts and hours retain the hourly feed.
+- Rusty Taco weekly metrics use the resolved daily figures and keep the old
+  store-day only when a shared record is missing. This preserves 2024 and
+  periods with no report. Explicit zeroes take priority. The weekly store
+  list still requires activity this year or last year. Newly covered dates
+  can therefore surface a previously authorized restaurant in an old week.
+  Late business hours wrap to local clock hours on the same business date.
+  Sales channels and revenue centers keep their own detailed sources.
+- MOOYAH preserves the current roster for each page and account. Only a
+  reviewed transition allows dated PAR history before a store's first
+  Plum date. PAR-only locations, annual totals and period-hour summaries
+  cannot supply dashboard facts. Weeks including an unknown tax amount
+  omit the cash-flow breakdown. Reported sales and checks remain available.
+
+Check all stores, one authorized store with bounded dates, prior-year
+comparisons, and the cutover window on an isolated copy. Compare response
+data with the deployed code, original readers, and enabled switches.
+After deployment change one brand or page at a time, then check the
+running backend. A rollback uses the same update with false.
+
+```sql
+UPDATE sales_history.dashboard_sources SET enabled = true
+WHERE brand_key = 'dunn_brothers' AND dashboard = 'daily';
+SELECT * FROM sales_history.dashboard_sources ORDER BY brand_key, dashboard;
+```
+
 ## Exceptions and rollback
 
 ```sql
@@ -127,8 +168,8 @@ numbers. The mapping is limited to the first and last dates in the daily
 archive for that store. If a directory match disappears, the row returns to
 review. Keep the original PAR and Plum values for overlapping dates.
 
-Each operation rolls back its own transaction on failure. The existing
-sales readers continue to use their original sources. After registration,
+Each operation rolls back its own transaction on failure. Disable all dashboard
+switches and allow outstanding requests to finish before isolating the schema. After registration,
 renaming the reporting schema alone does not reverse directory additions.
 Check for new references and ownership before any directory correction.
 If the new schema must be isolated, first check for new consumers and

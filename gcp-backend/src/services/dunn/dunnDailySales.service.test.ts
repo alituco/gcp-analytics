@@ -4,6 +4,9 @@ import test, { type TestContext } from "node:test";
 import type { QueryConfig } from "pg";
 
 import { pool } from "../../config/db";
+import { adapterExecution } from "../accessV2/adapterTestSupport";
+import { runWithAccessExecution } from "../accessV2/runtime";
+import { withSharedSales } from "../sales/dashboardSources";
 import { dunnDailySalesTestUtils, getDunnKpis } from "./dunnDailySales.service";
 
 function queryText(query: string | QueryConfig): string {
@@ -171,5 +174,56 @@ test("Dunn daypart coverage compares sales-bearing finalized days to usable hour
   assert.deepEqual(dunnDailySalesTestUtils.mapDaypartCoverageRows([]), {
     isComplete: true,
     excludedStores: [],
+  });
+});
+
+test("Dunn daily metrics and dayparts use separate shared facts with store and date boundaries", () => {
+  const brand = "dunn_brothers";
+  runWithAccessExecution(adapterExecution(brand), () => {
+    withSharedSales(brand, "daily", () => {
+      for (const sql of [
+        dunnDailySalesTestUtils.periodAggSql(),
+        dunnDailySalesTestUtils.dailyAggSql(),
+        dunnDailySalesTestUtils.storePeriodAggSql(),
+        dunnDailySalesTestUtils.daypartCoverageSql(),
+      ]) {
+        assert.match(
+          sql,
+          /FROM sales_history\.sales_daily\s+WHERE brand_key = 'dunn_brothers'/,
+        );
+        assert.match(sql, /access_window\.store_id = d\.store_id/);
+        assert.match(sql, /d\.business_date < access_window\.end_date/);
+        assert.doesNotMatch(sql, /public\.dunn_daily_store_sales/);
+      }
+      for (const sql of [
+        dunnDailySalesTestUtils.hourlyAggSql(),
+        dunnDailySalesTestUtils.daypartCoverageSql(),
+      ]) {
+        assert.match(
+          sql,
+          /FROM sales_history\.sales_hourly\s+WHERE brand_key = 'dunn_brothers'/,
+        );
+        assert.match(sql, /access_window\.store_id = h\.store_id/);
+        assert.match(sql, /h\.business_date < access_window\.end_date/);
+      }
+      assert.doesNotMatch(
+        dunnDailySalesTestUtils.revCenterAggSql(),
+        /sales_history/,
+      );
+    });
+  });
+});
+
+test("Dunn hourly switch preserves weekday filtering and leaves daily totals alone", () => {
+  withSharedSales("dunn_brothers", "hourly", () => {
+    const sql = dunnDailySalesTestUtils.hourlyAggSql();
+    assert.match(sql, /FROM sales_history\.sales_hourly/);
+    assert.match(sql, /trans_count AS check_count/);
+    assert.match(sql, /EXTRACT\(DOW FROM h\.business_date\) = \$5/);
+    assert.doesNotMatch(sql, /sales_daily|fact_store_hour/);
+    assert.match(
+      dunnDailySalesTestUtils.periodAggSql(),
+      /FROM public\.dunn_daily_store_sales d/,
+    );
   });
 });

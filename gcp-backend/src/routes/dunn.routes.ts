@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { dashboardSource } from "../services/sales/dashboardSources";
 import {
   hello,
   listStores,
@@ -95,7 +96,12 @@ dunnRoutes.post(
 
 dunnRoutes.get("/dunn/dashboard", requireAuth, getDashboard);
 
-dunnRoutes.get("/dunn/hourly-sales", requireAuth, getHourlySales);
+dunnRoutes.get(
+  "/dunn/hourly-sales",
+  requireAuth,
+  dashboardSource("dunn_brothers", "hourly"),
+  getHourlySales,
+);
 
 dunnRoutes.get(
   "/dunn/historical-checks",
@@ -150,20 +156,66 @@ dunnRoutes.get(
 );
 
 // Daily Sales (finalized daily metrics plus serving-layer dimensions)
-dunnRoutes.get("/dunn/kpis", requireAuth, getKpis);
-dunnRoutes.get("/dunn/daily-trend", requireAuth, getDailyTrend);
-dunnRoutes.get("/dunn/time-horizons", requireAuth, getTimeHorizons);
-dunnRoutes.get("/dunn/leaderboard", requireAuth, getLeaderboard);
+dunnRoutes.get(
+  "/dunn/kpis",
+  requireAuth,
+  dashboardSource("dunn_brothers", "daily"),
+  getKpis,
+);
+dunnRoutes.get(
+  "/dunn/daily-trend",
+  requireAuth,
+  dashboardSource("dunn_brothers", "daily"),
+  getDailyTrend,
+);
+dunnRoutes.get(
+  "/dunn/time-horizons",
+  requireAuth,
+  dashboardSource("dunn_brothers", "daily"),
+  getTimeHorizons,
+);
+dunnRoutes.get(
+  "/dunn/leaderboard",
+  requireAuth,
+  dashboardSource("dunn_brothers", "daily"),
+  getLeaderboard,
+);
 dunnRoutes.get("/dunn/sales-channels", requireAuth, getSalesChannels);
-dunnRoutes.get("/dunn/daypart-sales", requireAuth, getDaypartSales);
+dunnRoutes.get(
+  "/dunn/daypart-sales",
+  requireAuth,
+  dashboardSource("dunn_brothers", "daily"),
+  getDaypartSales,
+);
 dunnRoutes.get("/dunn/quartiles", requireAuth, getQuartiles);
-dunnRoutes.get("/dunn/segments", requireAuth, getSegments);
-dunnRoutes.get("/dunn/weekly-summary", requireAuth, getWeeklySummary);
-dunnRoutes.get("/dunn/weekly-stores", requireAuth, getWeeklyStores);
-dunnRoutes.get("/dunn/weekly-channel-mix", requireAuth, getWeeklyChannelMix);
+dunnRoutes.get(
+  "/dunn/segments",
+  requireAuth,
+  dashboardSource("dunn_brothers", "daily"),
+  getSegments,
+);
+dunnRoutes.get(
+  "/dunn/weekly-summary",
+  requireAuth,
+  dashboardSource("dunn_brothers", "weekly"),
+  getWeeklySummary,
+);
+dunnRoutes.get(
+  "/dunn/weekly-stores",
+  requireAuth,
+  dashboardSource("dunn_brothers", "weekly"),
+  getWeeklyStores,
+);
+dunnRoutes.get(
+  "/dunn/weekly-channel-mix",
+  requireAuth,
+  dashboardSource("dunn_brothers", "weekly"),
+  getWeeklyChannelMix,
+);
 dunnRoutes.get(
   "/dunn/store-weekly-history",
   requireAuth,
+  dashboardSource("dunn_brothers", "weekly"),
   getStoreWeeklyHistory,
 );
 dunnRoutes.get(

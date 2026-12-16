@@ -24,7 +24,8 @@ interface Props {
   title?: string;
 }
 
-function fmt(v: number): string {
+function fmt(v: number | null): string {
+  if (v === null || !Number.isFinite(v)) return "—";
   if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
   if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}K`;
   return `$${v.toFixed(0)}`;
@@ -39,10 +40,13 @@ const SalesCashFlowChart: React.FC<Props> = ({
     [weeklyData],
   );
 
-  // Derive each component per week
+  const missingTax = weeklyData.some((d) => d.tax === null);
+  // Keep a gap for every component of a week with no tax breakdown.
+  // Partial stacks would make gross sales appear lower than reported.
   const netRevenue = useMemo(
     () =>
       weeklyData.map((d) => {
+        if (d.tax === null) return null;
         const nr = d.sales - (d.tax ?? 0);
         return Math.max(0, Math.round(nr * 100) / 100);
       }),
@@ -51,13 +55,18 @@ const SalesCashFlowChart: React.FC<Props> = ({
 
   const taxData = useMemo(
     () =>
-      weeklyData.map((d) => Math.max(0, Math.round((d.tax ?? 0) * 100) / 100)),
+      weeklyData.map((d) =>
+        d.tax === null
+          ? null
+          : Math.max(0, Math.round((d.tax ?? 0) * 100) / 100),
+      ),
     [weeklyData],
   );
 
   const discounts = useMemo(
     () =>
       weeklyData.map((d) => {
+        if (d.tax === null) return null;
         const disc = (d.grossSales ?? d.sales) - d.sales;
         return Math.max(0, Math.round(disc * 100) / 100);
       }),
@@ -71,13 +80,14 @@ const SalesCashFlowChart: React.FC<Props> = ({
       (s, d) => s + Math.max(0, (d.grossSales ?? d.sales) - d.sales),
       0,
     );
+    if (missingTax) return { gross, disc, tax: null, net: null };
     const tax = weeklyData.reduce((s, d) => s + (d.tax ?? 0), 0);
     const net = weeklyData.reduce(
       (s, d) => s + Math.max(0, d.sales - (d.tax ?? 0)),
       0,
     );
     return { gross, disc, tax, net };
-  }, [weeklyData]);
+  }, [weeklyData, missingTax]);
 
   const chartOptions: ApexCharts.ApexOptions = useMemo(
     () => ({
@@ -176,6 +186,12 @@ const SalesCashFlowChart: React.FC<Props> = ({
         </div>
       </Card.Header>
       <Card.Body className="p-3">
+        {missingTax && (
+          <p className="text-muted fs-12">
+            Weeks with missing tax data have no bar. Tax and net revenue totals
+            are unavailable for this period.
+          </p>
+        )}
         <SpkApexcharts
           chartOptions={chartOptions}
           chartSeries={series}

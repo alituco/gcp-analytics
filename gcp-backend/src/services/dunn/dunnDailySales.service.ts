@@ -11,6 +11,7 @@ import {
  * expects.
  */
 import { pool } from "../../config/db";
+import { dunnDailySourceSql, dunnHourlySourceSql } from "./dunnSalesSources";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 import {
   getDaypartForHour,
@@ -145,7 +146,7 @@ SELECT
   )::bigint                                                    AS comp_net_sales_cents,
   round(COALESCE(SUM(d.gross_sales), 0) * 100)::bigint        AS gross_sales_cents,
   round(COALESCE(SUM(d.tax), 0) * 100)::bigint                AS taxes_cents
-FROM public.dunn_daily_store_sales d
+FROM ${dunnDailySourceSql("daily")} d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
     AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
@@ -166,7 +167,7 @@ SELECT
   d.business_date::text                                      AS busi_date,
   round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
   COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count
-FROM public.dunn_daily_store_sales d
+FROM ${dunnDailySourceSql("daily")} d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
     AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
@@ -200,7 +201,7 @@ SELECT
   round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
   round(COALESCE(SUM(d.gross_sales), 0) * 100)::bigint        AS gross_sales_cents,
   round(COALESCE(SUM(d.tax), 0) * 100)::bigint                AS taxes_cents
-FROM public.dunn_daily_store_sales d
+FROM ${dunnDailySourceSql("daily")} d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
     AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
@@ -295,7 +296,7 @@ SELECT
   h.hour_of_day::int                    AS hour,
   COALESCE(SUM(h.net_sales_cents), 0)   AS net_sales_cents,
   COALESCE(SUM(h.check_count), 0)       AS orders_count
-FROM serving.fact_store_hour h
+FROM ${dunnHourlySourceSql()} h
 JOIN public.stores s ON s.id = h.store_id AND s.brand_key = h.brand_key
 WHERE h.brand_key = $1
     AND ${postgresAccessPredicate({ store: "h.store_id", date: "h.business_date" })}
@@ -319,7 +320,7 @@ WITH sales_days AS (
   SELECT
     d.store_id,
     d.business_date
-  FROM public.dunn_daily_store_sales d
+  FROM ${dunnDailySourceSql("daily")} d
   JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
   WHERE d.brand_key = $1
     AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
@@ -337,7 +338,7 @@ hourly_days AS (
   SELECT
     h.store_id,
     h.business_date
-  FROM serving.fact_store_hour h
+  FROM ${dunnHourlySourceSql()} h
   WHERE h.brand_key = $1
     AND ${postgresAccessPredicate({ store: "h.store_id", date: "h.business_date" })}
     AND h.business_date BETWEEN $2::date AND $3::date

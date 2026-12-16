@@ -109,3 +109,33 @@ test("MOOYAH group totals retain sales when no comp comparison is available", ()
   assert.ok(Number.isNaN(totals.salesChangePercent));
   assert.ok(Number.isNaN(totals.trafficChangePercent));
 });
+
+test("MOOYAH sales remain available when a historical day has no tax breakdown", async (t) => {
+  const current = storeDays(1, days, 1234, 2);
+  const prior = storeDays(
+    1,
+    days.map((day) => shift(day, -7)),
+    2345,
+    4,
+  );
+  const allDays = [...prior, ...current];
+  const report: SalesReport = {
+    date: weekEnd,
+    start: prior[0].date,
+    end: weekEnd,
+    stores: [{ id: 1, storeKey: "257", name: "Transition" }],
+    days: allDays.map((day, i) => (i === 0 ? { ...day, taxCents: null } : day)),
+    expected: allDays,
+    hourly: [],
+    history: [],
+    comparison: null,
+  };
+  t.mock.method(globalThis, "fetch", async () => Response.json(report));
+  const { stores, weeklyData: trend } = await weeklyData(2, weekEnd);
+  for (const weeks of [trend, stores[0].weeklyHistory]) {
+    assert.equal(weeks[0].sales, 164.15);
+    assert.equal(weeks[0].traffic, 28);
+    assert.equal(weeks[0].tax, null);
+    assert.equal(weeks[1].tax, 0);
+  }
+});

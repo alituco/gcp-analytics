@@ -1,7 +1,7 @@
 export type SalesGrain = "daily" | "weekly" | "hourly";
 type StoreDay = { storeId: number; date: string };
 type Amounts = { netCents: number; checks: number };
-type DailyAmounts = Amounts & { grossCents: number; taxCents: number };
+type DailyAmounts = Amounts & { grossCents: number; taxCents: number | null };
 export type SalesReport = {
   history: {
     start: string;
