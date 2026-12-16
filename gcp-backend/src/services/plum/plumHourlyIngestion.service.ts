@@ -70,6 +70,9 @@ export async function hourlyCandidates(
          AND d.id<>s.id AND ltrim(d.store_key,'0')=ltrim(s.store_key,'0'))
     AND ($5 OR r.hours IS NULL OR r.last_error IS NOT NULL OR
          ($6 AND c.business_date>=j.today-3 AND (r.scraped_at AT TIME ZONE j.tz)::date<j.today))
+    -- A historic day with neither daily nor hourly source data needs no
+    -- repeated polling. A revised daily row makes it eligible again.
+    AND ($5 OR (r.last_error='no_data' AND r.hours IS NULL AND c.no_data AND c.business_date<j.today-7) IS NOT TRUE)
     AND ($5 OR r.last_error IS NULL OR r.attempted_at<now()-CASE
          WHEN r.failure_count<3 THEN interval '1 hour'
          WHEN c.business_date>=j.today-3 THEN interval '6 hours'

@@ -80,9 +80,15 @@ class RustyHourlyClient:
         message = envelope.get("responseMsg") or {}
         if not isinstance(message, dict) or message.get("isError"):
             raise ValueError("Plum rejected hourly report")
-        data = decode_object(envelope["responseResult"])["result"]["data"]
-        # Only an explicitly empty array for the correct store/day means no
-        # report. A missing array or another day's data is an invalid response.
+        result = decode_object(envelope["responseResult"])["result"]
+        # Rusty also returns a successful but empty result on holidays and
+        # inactive sites. It carries no dated hours, so never publish a zero.
+        if message.get("isError") is False and (
+            result in (None, {}) or
+            (isinstance(result, dict) and "data" in result and result["data"] in (None, {}, []))
+        ):
+            return {}
+        data = result["data"]
         if (not isinstance(data, dict) or not isinstance(data.get("hrlDetailArray"), list)
                 or report_date(data.get("busiDate")) != report_date(obj["busiDate"])
                 or any(data.get(k) is not None and str(data[k]) != str(selected["ssPK"])

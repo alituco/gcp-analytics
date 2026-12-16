@@ -171,6 +171,11 @@ test(
         "UPDATE public.plum_hourly_reports SET attempted_at=now()-interval '2 hours'",
       );
       await due();
+      assert.equal((await run()).status, "no_due_work");
+      await db.query(
+        "UPDATE public.pos_daily_store_sales_canonical SET no_data=false WHERE no_data",
+      );
+      await due();
       assert.equal((await run()).stored, 1);
       await due();
       assert.equal((await run()).status, "no_due_work");

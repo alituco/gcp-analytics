@@ -86,6 +86,17 @@ class NativeHourlyTests(unittest.TestCase):
                 self.assertEqual(result["hourlyReports"], [])
                 self.assertEqual(result["hourlyErrors"], [{**PAIR, "reason": "invalid_report"}])
 
+    def test_success_without_a_dated_report_is_not_zero_sales(self):
+        for value in (None, {}, {"data": None}, {"data": {}}, {"data": []}):
+            reply = response({})
+            reply._content = json.dumps({
+                "responseMsg": {"isError": False}, "responseResult": {"result": value},
+            }).encode()
+            with mock.patch.object(requests.Session, "post", return_value=reply):
+                batch = hourly.fetch_batch([PAIR], {3769: SITE}, make_client)
+            self.assertEqual(batch["hourlyReports"], [])
+            self.assertEqual(batch["hourlyErrors"], [{**PAIR, "reason": "no_data"}])
+
     def test_empty_malformed_unmapped_and_failed_are_distinct(self):
         pairs = [dict(PAIR, storeKey=str(key)) for key in range(10, 15)]
         by_site = {10: SITE, 11: 998, 12: 997, 13: 996}

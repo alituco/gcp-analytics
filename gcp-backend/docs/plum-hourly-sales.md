@@ -34,7 +34,9 @@ batch. It uses canonical daily rows to determine eligibility even for closed
 locations and skips days belonging to Toast. A day absent from that roster
 becomes eligible when daily ingestion supplies it. The most recent three
 completed days are refreshed daily. Missing or rejected reports retry on a
-cooldown. No incoming response can erase a previous good report on failure.
+cooldown. If both daily and hourly sources have no data on a day older than
+seven days, polling resumes only after a daily correction or manual refresh.
+No incoming response can erase a previous good report on failure.
 
 ## Operations
 
