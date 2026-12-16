@@ -1,7 +1,7 @@
 # Shared sales history
 
-This is a private reporting schema. Existing application tables, dashboards,
-billing, store permissions and scheduled jobs remain independent. No report
+The shared views live in a private reporting schema. The separate PAR
+registration step also adds restaurants to the application store directory. No report
 reader has been changed. Use a store and business date access predicate on
 any future reader, including aggregate queries, exports and comparisons.
 
@@ -61,6 +61,37 @@ to the previous sources and replay intended differences from raw reports.
 includes authenticated brand-wide facts before viewer-specific restrictions.
 Run viewer-scope and report-specific checks separately before adopting a view.
 
+## Register the reviewed PAR locations
+
+After importing the archive, migration 0101 adds the twelve identified
+restaurants and links their dated history. Run the preview on a test branch.
+A preview rolls back the rows and schema, but PostgreSQL sequences may
+advance. Use the explicit branch ID for every invocation.
+
+```sh
+npm run sales:history -- --branch "$BRANCH_ID" --register-stores
+npm run sales:history -- --branch "$BRANCH_ID" --register-stores --apply
+```
+
+The command rejects pre-existing restaurant keys and unexpected Plum
+eligibility. It compares every old daily row to the proposed result and
+requires exactly 5,911 additional days. It checks the registered IDs against
+access, reporting and invoice enrollments. Repeating the command after
+registration checks the original rollout conditions without rewriting later
+changes. Use `--verify` for ongoing sales checks after future directory changes.
+
+Ten stores are active. Skillman and Houma retain separate closure statuses.
+The new IDs can appear in staff directory lists. All twelve start outside
+comp reporting with the inactive compatibility owner used by other
+unassigned MOOYAH stores. Access remains governed by the ownership ledger.
+Join `sales_history.store_directory` to the daily view on `brand_key` and
+`store_id` to retrieve operator labels and evidence. These labels are a
+dated snapshot. Historical owners may differ. Never derive permissions,
+invoices or royalty obligations from the labels.
+
+The five Northborough dates retain their prior Plum values. No change to
+the POS transition rule is part of the directory migration.
+
 ## Exceptions and rollback
 
 ```sql
@@ -70,14 +101,16 @@ FROM sales_history.par_review WHERE disposition <> 'included'
 GROUP BY 1,2,3 ORDER BY 1,2;
 ```
 
-No directory entry is created by the import. Store numbers identify locations
+The archive import alone creates no directory entries. Store numbers identify locations
 within MOOYAH only. Keep supplier codes separate even when they resemble store
 numbers. The mapping is limited to the first and last dates in the daily
 archive for that store. If a directory match disappears, the row returns to
 review. Keep the original PAR and Plum values for overlapping dates.
 
-On failure the initial transaction rolls back. After commit, application
-rollback requires no data restoration because the old readers are still live.
+Both operations roll back their own transaction on failure. The existing
+sales readers continue to use their original sources. After registration,
+renaming the reporting schema alone does not reverse directory additions.
+Check for new references and ownership before any directory correction.
 If the new schema must be isolated, first check for new consumers and
 dependencies, then rename the private schema in an owner transaction. Keep
 the archive available and do not drop dependent objects.

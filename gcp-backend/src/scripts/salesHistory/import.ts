@@ -120,22 +120,28 @@ async function main() {
     options: {
       apply: { type: "boolean" },
       verify: { type: "boolean" },
+      "register-stores": { type: "boolean" },
       branch: { type: "string" },
     },
   });
-  assert(!(flags.apply && flags.verify), "Choose --apply or --verify");
+  const directory = flags["register-stores"];
   assert(
-    flags.branch && positionals.length === (flags.verify ? 0 : 2),
-    "Expected --branch <Neon branch ID> and either --verify or [--apply] <history dir> <current dir>",
+    !(flags.verify && (flags.apply || directory)),
+    "--verify cannot be combined with a write mode",
+  );
+  assert(
+    flags.branch && positionals.length === (flags.verify || directory ? 0 : 2),
+    "Expected --branch <Neon branch ID> and --verify, [--apply] --register-stores or [--apply] <history dir> <current dir>",
   );
   const url = process.env.DATABASE_URL_UNPOOLED;
   assert(
     url && !new URL(url).hostname.includes("-pooler."),
     "A direct DATABASE_URL_UNPOOLED is required",
   );
-  const archive = flags.verify
-    ? null
-    : readParArchive(positionals[0], positionals[1]);
+  const archive =
+    flags.verify || directory
+      ? null
+      : readParArchive(positionals[0], positionals[1]);
   if (archive) {
     for (const part of ["days", "periods", "hours"] as const)
       assert.equal(archive[part].length, release[part], part);
@@ -164,11 +170,13 @@ async function main() {
     );
     assert.equal(target.rows[0].branch, flags.branch, "Wrong Neon branch");
     let initial = false;
-    if (archive) {
+    if (archive || directory) {
       const lock = await db.query(
         "SELECT pg_try_advisory_xact_lock(hashtext('sales_history.par_archive')) AS acquired",
       );
       assert(lock.rows[0].acquired, "Concurrent sales archive run");
+    }
+    if (archive) {
       initial = !target.rows[0].installed;
       if (initial)
         await db.query(
@@ -200,8 +208,66 @@ async function main() {
         );
       }
     }
+    if (directory) {
+      assert(
+        target.rows[0].installed,
+        "Import PAR history before registering stores",
+      );
+      const state = await db.query(
+        "SELECT to_regclass('sales_history.par_store_profiles') IS NULL AS missing",
+      );
+      initial = state.rows[0].missing;
+      if (initial) {
+        await db.query(
+          "CREATE TEMP TABLE prior_daily ON COMMIT DROP AS TABLE sales_history.sales_daily",
+        );
+        await db.query(
+          readFileSync(
+            join(__dirname, "../../migrations/0101_mooyah_par_directory.sql"),
+            "utf8",
+          ),
+        );
+        const delta = await db.query(`
+          WITH added AS (TABLE sales_history.sales_daily EXCEPT ALL TABLE pg_temp.prior_daily),
+          removed AS (TABLE pg_temp.prior_daily EXCEPT ALL TABLE sales_history.sales_daily)
+          SELECT (SELECT count(*)::int FROM removed) AS lost,
+            count(*)::int AS gained,
+            count(*) FILTER (WHERE a.brand_key<>'mooyah' OR p.store_id IS NULL OR a.sales_source<>'par_pos')::int AS outside_roster
+          FROM added a LEFT JOIN sales_history.par_store_profiles p USING (store_id)`);
+        assert.deepEqual(
+          delta.rows,
+          [{ lost: 0, gained: 5911, outside_roster: 0 }],
+          "Existing sales changed or an unapproved store was included",
+        );
+      }
+      const check = await db.query(
+        readFileSync(join(__dirname, "directory-control.sql"), "utf8"),
+      );
+      console.table(check.rows);
+      assert.deepEqual(
+        check.rows,
+        [
+          {
+            registered: 12,
+            active: 10,
+            temporary: "227",
+            permanent: "277",
+            enrollments: 0,
+            days: 5911,
+            differences: 0,
+          },
+        ],
+        "Directory checks failed",
+      );
+    }
     const review = await verify(db);
-    if (initial) {
+    if (initial && directory) {
+      assert.deepEqual(
+        Object.fromEntries(review.map((r) => [r.disposition, r.days])),
+        { included: 33403, overlap: 5 },
+        "Unexpected PAR coverage after registration",
+      );
+    } else if (initial) {
       assert.deepEqual(
         Object.fromEntries(review.map((r) => [r.disposition, r.days])),
         { included: 27492, unmapped: 5911, overlap: 5 },
@@ -210,7 +276,11 @@ async function main() {
     }
     if (flags.apply && initial) {
       await db.query("COMMIT");
-      console.log("Committed verified sales history.");
+      console.log(
+        directory
+          ? "Committed verified restaurant directory."
+          : "Committed verified sales history.",
+      );
     } else {
       await db.query("ROLLBACK");
       console.log(
