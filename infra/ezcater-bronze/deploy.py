@@ -24,9 +24,13 @@ FUNCTION = "gcp-ezcater-raw-to-bronze"
 SCHEDULE = "gcp-ezcater-raw-to-bronze-daily"
 BUCKET = "gcp-lake-dev"
 STATE_KEY = "operational/ezcater/bronze-ingestion/state.json"
-FILES = (
+PREVIOUS_FILES = (
     "caterer_map.py", "customer_data.py", "handler.py",
     "sql/006_merge_new_snapshots.sql", "sql/007_validate.sql",
+)
+FILES = PREVIOUS_FILES + (
+    "incremental_sql.py", "receipt_dates.py",
+    "shared-sql/003_create_webhook_events_view.sql", "shared-sql/004_create_sanitized_view.sql",
 )
 PROTECTED_CONFIG = (
     "Runtime", "Role", "Handler", "Timeout", "MemorySize", "Environment",
@@ -62,9 +66,9 @@ def build(source):
 
 def check_artifact(body):
     with zipfile.ZipFile(io.BytesIO(body)) as archive:
-        if sorted(archive.namelist()) != sorted(FILES):
-            raise RuntimeError("Artifact must contain exactly the five runtime files")
-        for name in FILES:
+        if sorted(archive.namelist()) not in (sorted(FILES), sorted(PREVIOUS_FILES)):
+            raise RuntimeError("Expected exactly the current or previous runtime files")
+        for name in archive.namelist():
             if name.endswith(".py"):
                 ast.parse(archive.read(name), filename=name)
 

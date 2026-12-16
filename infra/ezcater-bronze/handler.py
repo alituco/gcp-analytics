@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 import boto3
 from customer_data import merge_sql, validation_sql
 from caterer_map import CATERER_BRANDS
+from incremental_sql import scoped_statements
+import receipt_dates
 
 ACCOUNT = "377790490017"
 REGION = "us-west-1"
@@ -159,26 +161,59 @@ class Runner:
         return {"status": "succeeded", "brands": results,
                 "inserted_rows": sum(result["inserted_rows"] for result in results.values())}
 
+    def start_run(self, mode, brand):
+        checkpoint = (self.state or {}).get("checkpoint")
+        cutoff = datetime.now(timezone.utc) - timedelta(minutes=2)
+        current, days = None, None
+        if mode == "ingest":
+            try:
+                current = receipt_dates.inventory(self.s3, BUCKET, brand, cutoff)
+                days = receipt_dates.plan(checkpoint, current, cutoff.date())
+            except Exception as error:
+                # The original pipeline requires no manifest. A listing error
+                # must never be interpreted as a successfully empty inventory.
+                print(json.dumps({"brand": brand, "full_scan_reason": type(error).__name__}))
+                current = None
+        self.state = {
+            "run_id": str(uuid.uuid4()), "status": "running", "mode": mode,
+            "cutoff": cutoff.strftime("%Y-%m-%d %H:%M:%S.%f"), "queries": {},
+            "checkpoint": checkpoint, "inventory": current, "receipt_dates": days,
+        }
+        self.save()
+
     def run_one(self, mode, brand):
         if self.state and self.state["status"] == "running":
             if mode != self.state["mode"]:
                 raise ValueError("An unfinished run exists; resume with its original mode")
         else:
-            self.state = {
-                "run_id": str(uuid.uuid4()), "status": "running", "mode": mode,
-                "cutoff": (datetime.now(timezone.utc) - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S.%f"),
-                "queries": {},
-            }
-            self.save()
+            self.start_run(mode, brand)
         sql = statements(self.state["cutoff"], brand)
-        preflight = self.query("preflight", sql["preflight"])
+        days = self.state.get("receipt_dates")
+        if days:
+            scoped = scoped_statements(sql, brand, days)
+            preflight = self.query("scoped_preflight", scoped["preflight"])
+            try:
+                validate_counts(preflight)
+            except ValueError:
+                # A detail may reference a webhook outside the chosen dates.
+                # Recheck the full source before any writes. A second stage
+                # name gives this fallback a distinct persisted Athena token.
+                self.state["receipt_dates"] = days = None
+                self.save()
+            else:
+                sql = scoped
         try:
-            validate_counts(preflight)
+            if not days:
+                preflight = self.query("preflight", sql["preflight"])
+                validate_counts(preflight)
+            counts = self.query("pending", sql["pending"])
+            if days and int(counts["other_date_duplicates"]):
+                raise ValueError("Duplicate notification ID across receipt dates")
+            pending = int(counts["pending_rows"])
         except ValueError:
             self.state["status"] = "failed"
             self.save()
             raise
-        pending = int(self.query("pending", sql["pending"])["pending_rows"])
         inserted = 0
         if mode == "ingest":
             # On resume, pending retains its original result for this run.
@@ -197,7 +232,13 @@ class Runner:
                 raise
         else:
             verification = preflight
+        if mode == "ingest":
+            current = self.state.pop("inventory", None)
+            if current is not None:
+                current["last_full"] = self.state["checkpoint"]["last_full"] if days else self.state["cutoff"][:10]
+            self.state["checkpoint"] = current
         result = {"brand_key": brand, "run_id": self.state["run_id"], "mode": mode, "cutoff_utc": self.state["cutoff"],
+                  "scope": "incremental" if days else "full", "receipt_dates": days,
                   "pending_rows": pending, "inserted_rows": inserted, "validation": verification,
                   "query_ids": {k: v["id"] for k, v in self.state["queries"].items()},
                   "bytes_scanned": sum(v.get("bytes_scanned", 0) for v in self.state["queries"].values())}

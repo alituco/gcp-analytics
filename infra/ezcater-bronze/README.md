@@ -1,5 +1,80 @@
 # ezCater Bronze order snapshots
 
+## Incremental ingestion and weekly reconciliation (December 2026)
+
+This release changes only the code of `gcp-ezcater-raw-to-bronze` in
+`us-west-1`. The existing schedule remains daily at 05:30 America/Phoenix
+with two retries and a one-hour event age. It needs no new resources, table
+changes, IAM changes, bootstrap, or backfill. Webhook delivery and the
+separate portal import continue independently.
+
+For each brand the existing Lambda role lists S3 object metadata under
+`raw/landing/ezcater/<brand>/received_date=` and
+`raw/landing/ezcater/<brand>/order_details/received_date=` in
+`gcp-lake-dev`. These prefixes are covered by the existing ListBucket policy.
+A digest per UTC receipt date covers both file types, keys, ETags, sizes and
+modification times. The runner stores only dates and digests from these
+listings in the existing `operational/ezcater/bronze-ingestion/state.json`.
+It never downloads raw order bodies for change detection.
+
+- The first run and every seven UTC days after a successful full run use
+  the original full-history queries. Missing inventory, an unrecognized
+  partition, a listing failure, or more than 14 selected dates also trigger a
+  full run. Inspect `full_scan_reason` in the Lambda logs for listing failures.
+- Other days scan today, yesterday, changed or removed receipt dates, and
+  dates with uploads at or after the previous run's two-minute safety cutoff.
+  Dates always refer to receipt partitions, including old partitions with
+  late arrivals. The physical scans use the bundled shared view definitions
+  with brand and date predicates. Keep those definitions in sync with Glue.
+- A failed scoped source validation retries against all history before any
+  merge, covering lineage that spans receipt dates. The global notification
+  check blocks cross-date duplicates. The existing insert-only merge never
+  updates or deletes historical events. Overwrites or deletions of immutable
+  source records may require investigation if reconciliation fails.
+- The run freezes its scope and candidate inventory alongside saved SQL and
+  query IDs. It advances a brand's checkpoint only after ingestion and all
+  validation gates succeed. Resume timed-out runs in the same mode. Dry runs
+  still check the full source and preserve the checkpoint.
+- Each result reports `scope` and `receipt_dates`. On incremental runs the
+  validation counts describe only the selected dates. A full run returns
+  null dates. Check CloudWatch for failed brands and unexpected repeated
+  full runs. A weekly full check remains the safety net for changes to
+  historical Bronze data independent of the raw files.
+
+### Verification and release
+
+From this package, install the pinned test dependencies in a virtual
+environment and run the following commands with an unused output directory.
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 -m py_compile handler.py receipt_dates.py incremental_sql.py deploy.py verify_incremental.py
+python3 verify_incremental.py --profile dev --output /path/to/new-verification-directory
+python3 deploy.py build --output /path/to/new-lambda.zip
+python3 deploy.py deploy --profile dev --artifact /path/to/new-lambda.zip
+```
+
+The verifier submits aggregate Athena SELECTs using the latest successful
+ingest cutoff for each brand. It compares the deployed Glue views with the
+optimized projections and checks all inserted columns, order counts, financial
+values, preflight, pending, reconciliation and customer checks. Financial
+sums are latest per order within the receipt sample. Verification incurs
+normal Athena and S3 charges. It never submits a write or prints customer
+fields. The last command is a read-only plan. Use the guarded deployment and
+rollback procedure below. Keep the original ZIP and revision metadata
+outside Git. The deployment tool accepts the previous five-file release
+for rollback. Never rewind the state file or deploy during active runs.
+
+On December 16 the two-day comparison matched 62 snapshots across 31 orders,
+including all 59 inserted fields. The four read stages across the three
+brands used 16.55 MB of Athena runtime input versus 401.15 MB for the saved
+full-history jobs. Runtime input is not a measure of billed requests.
+Expect fewer projected hourly listings and fewer object reads. The metadata
+listing still scales with object count. Compare at least seven complete days
+of ListBucket and GetObject costs with the preceding normal week so both
+daily and weekly processing are represented. Exclude rollout verification
+queries from the baseline.
+
 ## Validation request reduction — October 19, 2026
 
 The daily reconciliation now combines related checks into aggregate scans
@@ -12,7 +87,7 @@ Item and fee checks use independent BIGINT array reductions within the same
 physical details scan. Empty inputs still return one aggregate row with zero
 error counts and nullable informational aggregates.
 
-Full-history coverage and existing brand/capture-cutoff rules remain in effect.
+The October release retained full-history coverage and brand/capture-cutoff rules.
 Late arrivals and backfills in old detail-date partitions continue to be
 checked. The insert-only merge, customer projection/validation, source views,
 Bronze schema, operational state format and retry/resume behavior retain their
@@ -23,7 +98,7 @@ America/Phoenix with its existing two retries and one-hour event age.
 
 The runtime files in this directory were recovered from the saved multi-brand
 source and verified byte-for-byte against the deployed Lambda before editing.
-The package is self-contained: `handler.py`, `customer_data.py`,
+The October package was self-contained: `handler.py`, `customer_data.py`,
 `caterer_map.py`, and SQL `006`/`007`. Other SQL files describe earlier catalog
 setup and migrations; deploying this optimization does not execute them.
 
@@ -406,10 +481,8 @@ snapshots, 78 orders, zero pending inserts, zero duplicates, and all validation
 error counters at zero. Because concurrency is not reserved, do not manually
 invoke the function while the daily run is active.
 
-Each current full-history run scans roughly 46 MB. Daily scheduling has a very
-small Athena cost at current volume, but scan bytes will grow with history; replace
-the full-history scan with a bounded incremental window before materially
-increasing frequency or volume.
+The schedule triggers both the daily incremental check and the weekly full
+check. The per-brand checkpoint determines which one runs.
 
 ## Ingestion Lambda (September 9, 2026)
 
@@ -452,11 +525,9 @@ unexpected caterer names rather than assigning another brand to Rusty. This is
 not a multi-brand ingestion implementation. Full-history scans cost more as
 history grows; add bounded ingestion and periodic reconciliation before scaling.
 
-Package `handler.py`, `customer_data.py`, `caterer_map.py` (from the webhook
-package), `sql/006_merge_new_snapshots.sql`, and
-`sql/007_validate.sql` into a ZIP; verify CLI account and region before uploading
-and updating the function. Keep ZIPs outside Git. Existing Glue objects/table
-must be bootstrapped first. Run tests with:
+Use the current `deploy.py build` command above for the complete runtime
+package. Keep ZIPs outside Git. Existing Glue objects and tables must be
+bootstrapped first. Run tests with
 
 ```sh
 python3 -m unittest discover -s infra/ezcater-bronze/tests -v
