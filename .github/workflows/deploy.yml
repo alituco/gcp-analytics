@@ -152,6 +152,7 @@ jobs:
           ls -la plum_scraping/scripts/fetch_daily_labor.py
           ls -la plum_scraping/scripts/backfill_dunn_daily_sales.py
           ls -la plum_scraping/scripts/fetch_mooyah_daily_sales.py
+          ls -la plum_scraping/scripts/fetch_plum_hourly_sales.py
           ls -la plum_scraping/scripts/fetch_dunn_daily_labor.py
           ls -la plum_scraping/scripts/fetch_dunn_item_mix.py
           ls -la plum_scraping/scripts/fetch_toast_daily_metrics.py
@@ -179,6 +180,7 @@ jobs:
           sudo -n cp plum_scraping/scripts/fetch_daily_labor.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/backfill_dunn_daily_sales.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/fetch_mooyah_daily_sales.py /opt/gcp-analytics/plum_scraping/scripts/
+          sudo -n cp plum_scraping/scripts/fetch_plum_hourly_sales.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/fetch_dunn_daily_labor.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/fetch_dunn_item_mix.py /opt/gcp-analytics/plum_scraping/scripts/
           sudo -n cp plum_scraping/scripts/fetch_toast_daily_metrics.py /opt/gcp-analytics/plum_scraping/scripts/

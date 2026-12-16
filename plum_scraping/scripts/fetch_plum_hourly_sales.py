@@ -1,0 +1,160 @@
+"""Read native Plum dashboard hours without fetching or publishing daily rollups."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timezone
+import re
+from threading import Event
+import time
+
+import requests
+
+from fetch_daily_sales import (
+    REPORT_VARIANTS, build_cookie_header, build_cookie_subset, build_payload, build_request_headers,
+)
+# Both Plum dashboards have the same native bucket format. The HTTP adapter
+# supplies Rusty's authenticated context; no MOOYAH client or mapping is used.
+from fetch_mooyah_daily_sales import SessionExpired, decode_object, read_native_hours, report_date
+
+DASHBOARD, DASHBOARD_PATH = REPORT_VARIANTS["dashboard"]
+MAX_BATCH = 30
+
+
+def parse_requests(body: dict) -> list[dict]:
+    pairs = body.get("requests")
+    if set(body) != {"requests"} or not isinstance(pairs, list) or not 1 <= len(pairs) <= MAX_BATCH:
+        raise ValueError("Expected 1 to 30 hourly requests")
+    seen = set()
+    for pair in pairs:
+        if not isinstance(pair, dict) or set(pair) != {"storeKey", "businessDate"}:
+            raise ValueError("Each request needs a storeKey and businessDate")
+        key, day = pair["storeKey"], pair["businessDate"]
+        if not isinstance(key, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", key):
+            raise ValueError("Expected a normalized restaurant number")
+        if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
+            raise ValueError("Expected a YYYY-MM-DD business date")
+        if (key, day) in seen:
+            raise ValueError("Duplicate hourly request")
+        seen.add((key, day))
+    return pairs
+
+
+class RustyHourlyClient:
+    """A single persistent connection, scoped to a validated Rusty session."""
+
+    def __init__(self, http, metadata, cookies, *, full_cookie_jar, send_csrf_headers):
+        host = metadata.get("host")
+        context = metadata.get("selected_object_hash")
+        if (
+            host not in ("gcpu1.plumpos.com", "gcpu2.plumpos.com")
+            or metadata.get("app_root") != "hwot007"
+            or not isinstance(context, dict) or not context.get("scuPK")
+            or not any(k.upper().startswith("JSESSIONID") and v for k, v in cookies.items())
+        ):
+            raise SessionExpired("Rusty Plum session unavailable")
+        self.context = context
+        self.url = f"https://{host}{DASHBOARD_PATH}"
+        self.http = http
+        csrf = metadata.get("csrf") or ""
+        jar = dict(cookies) if full_cookie_jar else build_cookie_subset(cookies)
+        if csrf and full_cookie_jar:
+            jar.setdefault("csrf", csrf)
+        http.headers.update(build_request_headers(host, csrf, send_csrf_headers, build_cookie_header(jar)))
+
+    def request(self, route, selected, *, obj):
+        if route != DASHBOARD:
+            raise ValueError("Expected the POS Dashboard")
+        payload = build_payload(
+            busi_date=obj["busiDate"], store_id=selected["ssPK"], meta=self.context,
+            action_id=DASHBOARD, is_refresh=True, w_index=None, mid=selected["mid"],
+            is_sso_multiple_org_exists=None, validated_context=self.context,
+        )
+        response = self.http.post(self.url, json=payload, timeout=(5, 20), allow_redirects=False)
+        if response.is_redirect:
+            raise SessionExpired("Rusty Plum session expired")
+        response.raise_for_status()
+        envelope = decode_object(response.json())
+        if envelope.get("doLogOut"):
+            raise SessionExpired("Rusty Plum session expired")
+        message = envelope.get("responseMsg") or {}
+        if not isinstance(message, dict) or message.get("isError"):
+            raise ValueError("Plum rejected hourly report")
+        data = decode_object(envelope["responseResult"])["result"]["data"]
+        # Only an explicitly empty array for the correct store/day means no
+        # report. A missing array or another day's data is an invalid response.
+        if (not isinstance(data, dict) or not isinstance(data.get("hrlDetailArray"), list)
+                or report_date(data.get("busiDate")) != report_date(obj["busiDate"])
+                or any(data.get(k) is not None and str(data[k]) != str(selected["ssPK"])
+                       for k in ("ssPK", "eoSiteMainPK"))):
+            raise ValueError("Unexpected hourly dashboard response")
+        return data
+
+
+def fetch_batch(pairs, mapping, make_client, *, timeout_sec=90, fresh_session=False):
+    """Read explicit store-days only. The caller owns authentication and retries."""
+    stop = Event()
+    deadline = time.monotonic() + timeout_sec
+
+    def worker(chunk):
+        results = []
+        denied = set()
+        authenticated = False
+        with requests.Session() as http:
+            client = make_client(http)
+            for pair in chunk:
+                key = pair["storeKey"]
+                site = mapping.get(int(key))
+                reason = "request_failed"
+                if not site:
+                    reason = "unmapped"
+                elif site not in denied and not stop.is_set() and time.monotonic() < deadline:
+                    try:
+                        report = read_native_hours(
+                            client, {"store_key": key, "site_id": site}, client.context,
+                            date.fromisoformat(pair["businessDate"]),
+                        )
+                        authenticated = True
+                        if report is not None:
+                            results.append(report)
+                            continue
+                        reason = "no_data"
+                    except SessionExpired:
+                        stop.set()
+                        raise
+                    except requests.RequestException as exc:
+                        status = exc.response.status_code if exc.response is not None else None
+                        if status == 429:
+                            stop.set()
+                        if status == 401:
+                            # A single location can lose access while the rest
+                            # of the roster still works. Skip its other dates.
+                            denied.add(site)
+                            if not fresh_session and not authenticated and (workers > 1 or len(denied) >= 2):
+                                stop.set()
+                                raise SessionExpired("Rusty Plum session expired") from None
+                    except (TypeError, ValueError, KeyError):
+                        reason = "invalid_report"
+                results.append({**pair, "reason": reason})
+        # The helper validates a new session against Plum before returning.
+        # Repeated 401s on that session are retryable site errors; otherwise a
+        # closed historical store could strand every subsequent batch.
+        if denied and not authenticated and not fresh_session:
+            raise SessionExpired("Rusty Plum session expired")
+        return results
+
+    # Keep separate connections and avoid concurrent store changes on one
+    # login. Parallelize only same-site history, never different restaurants.
+    workers = min(3, len(pairs)) if len({p["storeKey"] for p in pairs}) == 1 else 1
+    if workers == 1:
+        results = worker(pairs)
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            chunks = pool.map(worker, [pairs[i::workers] for i in range(workers)])
+            results = [result for chunk in chunks for result in chunk]
+    return {
+        "reportType": "rusty_hourly_sales",
+        "generatedAt": datetime.now(timezone.utc).isoformat(),
+        "hourlyReports": [r for r in results if "hours" in r],
+        "hourlyErrors": [r for r in results if "reason" in r],
+    }

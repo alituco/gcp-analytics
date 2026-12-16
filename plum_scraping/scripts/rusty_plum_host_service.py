@@ -5,6 +5,7 @@ Host-side service for Rusty Taco, Dunn Brothers, and Mooyah Plum ingestion.
 Endpoints:
   GET  /healthz
   POST /rusty_plum_daily_sales_report
+  POST /rusty_plum_hourly_sales_report
   POST /rusty_plum_daily_flash_report
   POST /rusty_plum_daily_labor_report
   POST /toast_daily_metrics
@@ -18,6 +19,7 @@ Endpoints:
 from __future__ import annotations
 
 import importlib.util
+import ipaddress
 import json
 import os
 import re
@@ -46,6 +48,7 @@ from ezcater_browser_host import browser_host, handle_browser_request
 
 HELPER_SCRIPT = SCRIPT_DIR / "plumpos_get_session_chrome.py"
 SALES_SCRIPT = SCRIPT_DIR / "fetch_daily_sales.py"
+HOURLY_ENDPOINT = "/rusty_plum_hourly_sales_report"
 LABOR_SCRIPT = SCRIPT_DIR / "fetch_daily_labor.py"
 DUNN_ITEM_MIX_SCRIPT = SCRIPT_DIR / "fetch_dunn_item_mix.py"
 DUNN_SALES_SCRIPT = SCRIPT_DIR / "backfill_dunn_daily_sales.py"
@@ -154,6 +157,7 @@ SALES_FAIL_ON_ALL_401 = os.getenv("PLUM_SALES_FAIL_ON_ALL_401", "0").strip().low
 DEPENDENCY_FILES: Dict[str, Path] = {
     "sessionHelper": HELPER_SCRIPT,
     "rustySalesScript": SALES_SCRIPT,
+    "hourlySalesScript": SCRIPT_DIR / "fetch_plum_hourly_sales.py",
     "rustyLaborScript": LABOR_SCRIPT,
     "mooyahSalesScript": MOOYAH_SALES_SCRIPT,
     "dunnSalesScript": DUNN_SALES_SCRIPT,
@@ -165,6 +169,9 @@ DEPENDENCY_FILES: Dict[str, Path] = {
 }
 
 ENDPOINT_DEPENDENCIES: Dict[str, tuple[str, ...]] = {
+    HOURLY_ENDPOINT: (
+        "sessionHelper", "hourlySalesScript", "rustySalesScript", "mooyahSalesScript", "rustyStoreMapping",
+    ),
     "/rusty_plum_daily_sales_report": (
         "sessionHelper",
         "rustySalesScript",
@@ -537,7 +544,7 @@ def _parse_store_ids(value: Any) -> list[int] | None:
     return sorted(out)
 
 
-def _store_id_to_sspk_map() -> Dict[int, int]:
+def _store_id_to_sspk_map(*, require_unique: bool = False) -> Dict[int, int]:
     try:
         payload = _load_json(STORE_MAPPING_FILE)
     except Exception as exc:
@@ -560,6 +567,8 @@ def _store_id_to_sspk_map() -> Dict[int, int]:
                 continue
             if store_id_num is None or ss_pk <= 0:
                 continue
+            if require_unique and (store_id_num in out or ss_pk in out.values()):
+                raise RuntimeError("Ambiguous Rusty store mapping")
             out[store_id_num] = ss_pk
     return out
 
@@ -679,6 +688,34 @@ def _run_daily_sales_fetch(
         }
         payload.update(_load_auth_debug_payload())
         return payload
+
+
+def _run_hourly_sales_fetch(pairs: list[dict]) -> dict:
+    from fetch_plum_hourly_sales import RustyHourlyClient, SessionExpired, fetch_batch
+
+    mapping = _store_id_to_sspk_map(require_unique=True)
+    refresh = RUN_SESSION_HELPER or not (COOKIES_FILE.is_file() and HEADERS_FILE.is_file())
+    while True:
+        if refresh:
+            _run_session_helper(org="rusty", cookies_file=COOKIES_FILE, headers_file=HEADERS_FILE)
+        try:
+            metadata = _load_json(HEADERS_FILE)
+            cookies = _load_json(COOKIES_FILE)
+
+            def make_client(http):
+                return RustyHourlyClient(
+                    http, metadata, cookies, full_cookie_jar=SALES_FULL_COOKIE_JAR,
+                    send_csrf_headers=SALES_SEND_CSRF_HEADERS,
+                )
+
+            return fetch_batch(
+                pairs, mapping, make_client, timeout_sec=min(90, SALES_TIMEOUT_SEC),
+                fresh_session=refresh,
+            )
+        except (SessionExpired, json.JSONDecodeError):
+            if refresh or not SALES_REFRESH_ON_401:
+                raise RuntimeError("Rusty hourly session unavailable") from None
+            refresh = True
 
 
 def _run_daily_flash_fetch(
@@ -1123,6 +1160,7 @@ class Handler(BaseHTTPRequestHandler):
             handle_browser_request(self)
             return
         if self.path not in {
+            HOURLY_ENDPOINT,
             "/rusty_plum_daily_sales_report",
             "/rusty_plum_daily_flash_report",
             "/rusty_plum_daily_labor_report",
@@ -1135,6 +1173,13 @@ class Handler(BaseHTTPRequestHandler):
         }:
             self._write_json(404, {"error": "not_found"})
             return
+
+        if self.path == HOURLY_ENDPOINT:
+            # Only the local host and the backend Docker bridge call this API.
+            peer = ipaddress.ip_address(self.client_address[0])
+            if not peer.is_loopback and peer not in ipaddress.ip_network("172.16.0.0/12"):
+                self._write_json(403, {"error": "forbidden"})
+                return
 
         missing_dependencies = _missing_endpoint_dependencies(self.path)
         if missing_dependencies:
@@ -1160,7 +1205,16 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         toast_request: Dict[str, Any] | None = None
-        if self.path == "/toast_daily_metrics":
+        if self.path == HOURLY_ENDPOINT:
+            from fetch_plum_hourly_sales import parse_requests
+            try:
+                hourly_pairs = parse_requests(body)
+            except ValueError:
+                self._write_json(400, {"error": "bad_request", "detail": "Invalid hourly requests"})
+                return
+            busi_date = ",".join(sorted({item["businessDate"] for item in hourly_pairs}))
+            store_ids = sorted({int(item["storeKey"]) for item in hourly_pairs})
+        elif self.path == "/toast_daily_metrics":
             raw_dates = body.get("business_dates")
             if raw_dates is None:
                 raw_dates = [body.get("business_date") or body.get("busi_date")]
@@ -1260,6 +1314,8 @@ class Handler(BaseHTTPRequestHandler):
         queue_priority = 1 if self.path.startswith("/dunn_plum_") else 0
         if self.path == "/mooyah_plum_daily_sales_report":
             queue_priority = 2
+        if self.path == HOURLY_ENDPOINT:
+            queue_priority = 3  # Always yield to daily jobs for every brand.
         try:
             queue_meta = _request_queue.acquire(
                 label=queue_label,
@@ -1286,6 +1342,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         try:
             if RUN_SESSION_HELPER and self.path not in {
+                HOURLY_ENDPOINT,
                 "/toast_daily_metrics", "/mooyah_plum_daily_sales_report", "/dunn_plum_item_mix_report",
                 "/dunn_plum_store_item_mix_reports",
             }:
@@ -1297,7 +1354,13 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 else:
                     _run_session_helper()
-            if self.path == "/toast_daily_metrics":
+            if self.path == HOURLY_ENDPOINT:
+                try:
+                    payload = _run_hourly_sales_fetch(hourly_pairs)
+                except Exception as exc:
+                    # The login helper's output can contain session diagnostics.
+                    raise RuntimeError(f"Hourly report unavailable ({type(exc).__name__})") from None
+            elif self.path == "/toast_daily_metrics":
                 if toast_request is None:
                     raise RuntimeError("Toast request was not initialized")
                 payload = _run_toast_daily_metrics_fetch(**toast_request)
