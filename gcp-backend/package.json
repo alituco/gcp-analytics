@@ -4,6 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "sales:history": "node --import tsx src/scripts/salesHistory/import.ts",
+    "test:sales-history": "node --import tsx --test src/scripts/salesHistory/*.test.ts",
     "backfill:mooyah-daily-sales": "tsx src/scripts/backfill_mooyah_daily_sales.ts",
     "dev": "nodemon --watch src --ext ts,json --exec tsx src/server.ts",
     "dev:staging": "APP_ENV=staging nodemon --watch src --ext ts,json --exec tsx src/server.ts",
