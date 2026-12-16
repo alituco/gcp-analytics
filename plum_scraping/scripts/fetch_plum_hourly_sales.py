@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
+import math
 import re
 from threading import Event
 import time
@@ -40,7 +41,7 @@ def parse_requests(body: dict) -> list[dict]:
     return pairs
 
 
-def strip_empty_prehistory(data):
+def reconcile_native_hours(data):
     """Plum sometimes pads a day with every hour since 1970, indexed below 0.
 
     Only remove a contiguous prefix with no sales or checks. Require the
@@ -50,8 +51,29 @@ def strip_empty_prehistory(data):
     if not hours or not isinstance(hours[0], dict):
         return data
     first = hours[0].get("index")
-    if type(first) is not int or first >= 0:
+    if type(first) is not int:
         return data
+    # Some historical reports contain binary floating-point noise in their
+    # cents, e.g. 237732.00000000003. Only accept an adjacent representable
+    # float and only when every cent and check ties to the integer day header.
+    if first >= 0:
+        if not any(isinstance(h, dict) and type(h.get("sales")) is float for h in hours):
+            return data
+        normalized = []
+        for h in hours:
+            value = h.get("sales") if isinstance(h, dict) else None
+            if type(value) is float and math.isfinite(value) and abs(value) < 2**40:
+                cents = round(value)
+                if abs(cents-value) <= math.ulp(value):
+                    h = {**h, "sales": cents}
+            if not isinstance(h, dict) or type(h.get("sales")) is not int or type(h.get("transCount")) is not int:
+                raise ValueError("Invalid Plum fractional cents")
+            normalized.append(h)
+        if (type(data.get("sales")) is not int or type(data.get("transCount")) is not int
+                or sum(h["sales"] for h in normalized) != data["sales"]
+                or sum(h["transCount"] for h in normalized) != data["transCount"]):
+            raise ValueError("Plum fractional cents do not reconcile")
+        return {**data, "hrlDetailArray": normalized}
     if (len(hours) + first < 24
             or type(data.get("sales")) is not int or type(data.get("transCount")) is not int):
         raise ValueError("Incomplete Plum hourly report")
@@ -123,7 +145,7 @@ class RustyHourlyClient:
                 or any(data.get(k) is not None and str(data[k]) != str(selected["ssPK"])
                        for k in ("ssPK", "eoSiteMainPK"))):
             raise ValueError("Unexpected hourly dashboard response")
-        return strip_empty_prehistory(data)
+        return reconcile_native_hours(data)
 
 
 def fetch_batch(pairs, mapping, make_client, *, timeout_sec=90, fresh_session=False):

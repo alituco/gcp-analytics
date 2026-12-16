@@ -114,7 +114,18 @@ class NativeHourlyTests(unittest.TestCase):
             dict(data, hrlDetailArray=[dict(hours[0], transCount=1), *hours[1:]], transCount=4),
         ):
             with self.subTest(change=changed), self.assertRaises(ValueError):
-                hourly.strip_empty_prehistory(changed)
+                hourly.reconcile_native_hours(changed)
+
+    def test_fractional_cent_noise_requires_exact_daily_totals(self):
+        row = {"index": 0, "sales": 237732.00000000003, "transCount": 99}
+        data = {**DATA, "hrlDetailArray": [row], "sales": 237732, "transCount": 99}
+        with mock.patch.object(requests.Session, "post", return_value=response(data)):
+            report = hourly.fetch_batch([PAIR], {3769: SITE}, make_client)["hourlyReports"][0]
+        self.assertEqual(report["hours"], [{"hour": 0, "netCents": 237732, "checks": 99}])
+        for bad in (dict(data, sales=237733), dict(data, transCount=100),
+                    dict(data, hrlDetailArray=[dict(row, sales=237732.01)])):
+            with self.assertRaises(ValueError):
+                hourly.reconcile_native_hours(bad)
 
     def test_empty_malformed_unmapped_and_failed_are_distinct(self):
         pairs = [dict(PAIR, storeKey=str(key)) for key in range(10, 15)]
