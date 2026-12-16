@@ -1,12 +1,9 @@
 import { pool } from "../../config/db";
 import type { PlumSessionPayload } from "./rustyPlumProxy.service";
 
-type NativeHour = { hour: number; netCents: number; checks: number };
-export type NativeHourlyDay = {
-  storeKey: string;
-  businessDate: string;
-  hours: NativeHour[];
-};
+import { parseNativeHours, type NativeHourlyDay } from "./nativePlumHours";
+export type { NativeHourlyDay } from "./nativePlumHours";
+
 /** Plum's hourly dashboard is its own source. Its cash-report totals can
  * legitimately differ. Preserve signed cents, native indices and explicit zeros. */
 export function nativeMooyahHourlyDays(
@@ -36,36 +33,9 @@ export function nativeMooyahHourlyDays(
       continue;
     }
     seen.add(key);
-    if (
-      !sitesByKey.get(storeKey)?.has(String(r.siteId)) ||
-      !Array.isArray(r.hours) ||
-      !r.hours.length
-    )
-      continue;
-    const used = new Set<number>();
-    const hours: NativeHour[] = [];
-    for (const h of r.hours) {
-      if (
-        !h ||
-        !Number.isSafeInteger(h.hour) ||
-        h.hour < 0 ||
-        h.hour > 2147483647 ||
-        used.has(h.hour) ||
-        !Number.isSafeInteger(h.netCents) ||
-        !Number.isSafeInteger(h.checks) ||
-        h.checks < 0 ||
-        h.checks > 2147483647
-      )
-        break;
-      used.add(h.hour);
-      hours.push({ hour: h.hour, netCents: h.netCents, checks: h.checks });
-    }
-    if (hours.length === r.hours.length)
-      days.set(key, {
-        storeKey,
-        businessDate,
-        hours: hours.sort((a, b) => a.hour - b.hour),
-      });
+    if (!sitesByKey.get(storeKey)?.has(String(r.siteId))) continue;
+    const hours = parseNativeHours(r.hours);
+    if (hours) days.set(key, { storeKey, businessDate, hours });
   }
   return [...days.values()];
 }

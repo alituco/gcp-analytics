@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 
 import {
+  type NativeHourlyDay,
+  type PlumHourlyRequest,
+  parseNativeHours,
+} from "./nativePlumHours";
+import {
   enqueuePlumHostRequest,
   type PlumHostQueuePriority,
 } from "./plumHostQueue.service";
@@ -501,7 +506,12 @@ export const rustyPlumProxyTestUtils = {
   parsePayload,
 };
 
+type QueuedReportOptions = PlumReportOptions & {
+  hourlyRequests?: PlumHourlyRequest[];
+};
+
 type PlumReportEndpoint =
+  | "/rusty_plum_hourly_sales_report"
   | "/rusty_plum_daily_sales_report"
   | "/rusty_plum_daily_flash_report"
   | "/rusty_plum_daily_labor_report"
@@ -515,7 +525,7 @@ async function requestPlumReport(
   endpointPath: PlumReportEndpoint,
   busiDate: string,
   storeIds?: number[],
-  options: PlumReportOptions = {},
+  options: QueuedReportOptions = {},
 ): Promise<unknown> {
   const urls = buildServiceUrls(endpointPath);
   const headers: Record<string, string> = {
@@ -532,7 +542,11 @@ async function requestPlumReport(
     20_000,
   );
   const busyRetryMs = parseTimeoutEnv("PLUM_HOST_BUSY_RETRY_MS", 2_000);
-  const overallTimeoutMs = sanitizeTimeoutMs(options.timeoutMs);
+  // Docker may reach the host only at a gateway alias. An hourly batch needs
+  // the full report budget there too, shared across the initial connection attempts.
+  const hourly = endpointPath === "/rusty_plum_hourly_sales_report";
+  const overallTimeoutMs =
+    sanitizeTimeoutMs(options.timeoutMs) ?? (hourly ? primaryTimeoutMs : null);
   const overallDeadlineAt =
     overallTimeoutMs !== null ? Date.now() + overallTimeoutMs : null;
 
@@ -545,7 +559,8 @@ async function requestPlumReport(
   const busyErrors: string[] = [];
   for (let i = 0; i < urls.length; i += 1) {
     const url = urls[i];
-    const configuredTimeoutMs = i === 0 ? primaryTimeoutMs : fallbackTimeoutMs;
+    const configuredTimeoutMs =
+      i === 0 || hourly ? primaryTimeoutMs : fallbackTimeoutMs;
     const timeoutMs = Math.min(configuredTimeoutMs, remainingOverallMs());
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
       throw new PlumProxyError(
@@ -565,7 +580,9 @@ async function requestPlumReport(
 
       let response: Response;
       try {
-        const body: Record<string, unknown> = { busi_date: busiDate };
+        const body: Record<string, unknown> = hourly
+          ? { requests: options.hourlyRequests }
+          : { busi_date: busiDate };
         if (endpointPath === "/mooyah_plum_daily_sales_report" && !storeIds)
           body.all_stores = true;
         if (
@@ -662,7 +679,7 @@ async function fetchQueuedReport(
   endpointPath: PlumReportEndpoint,
   busiDate: string,
   storeIds?: number[],
-  options: PlumReportOptions = {},
+  options: QueuedReportOptions = {},
 ): Promise<unknown> {
   const priority = options.queuePriority ?? "production";
   const waitTimeoutMs = parseTimeoutEnv(
@@ -825,4 +842,118 @@ export async function runMooyahPlumDailySalesReport(
     storeIds,
     options,
   );
+}
+
+export type PlumHourlyBatch = {
+  generatedAt: string;
+  hourlyReports: (NativeHourlyDay & { siteId: number })[];
+  hourlyErrors: (PlumHourlyRequest & { reason: string })[];
+};
+
+function validDay(day: string): boolean {
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    !day.startsWith("0000-") &&
+    Number.isFinite(Date.parse(day)) &&
+    new Date(day).toISOString().slice(0, 10) === day
+  );
+}
+
+const hourlyFailureCodes = new Set([
+  "no_data",
+  "invalid_report",
+  "request_failed",
+  "unmapped",
+]);
+
+/** One typed result per requested store-day, including source failures. Never
+ * forward raw host diagnostics or silently interpret a missing day as zero. */
+export async function fetchRustyHourlyReports(
+  requests: PlumHourlyRequest[],
+): Promise<PlumHourlyBatch> {
+  if (!Array.isArray(requests) || !requests.length || requests.length > 30)
+    throw new PlumProxyError("Request 1 to 30 Plum hourly reports", 400);
+
+  const pending = new Map<string, PlumHourlyRequest>();
+  for (const request of requests) {
+    const { storeKey, businessDate } = request ?? {};
+    const key = storeKey + "/" + businessDate;
+    if (
+      typeof storeKey !== "string" ||
+      !/^[1-9]\d{0,8}$/.test(storeKey) ||
+      typeof businessDate !== "string" ||
+      !validDay(businessDate) ||
+      pending.has(key)
+    )
+      throw new PlumProxyError("Invalid or duplicate Plum hourly request", 400);
+    pending.set(key, { storeKey, businessDate });
+  }
+
+  const result = await fetchQueuedReport(
+    "/rusty_plum_hourly_sales_report",
+    requests[0].businessDate,
+    undefined,
+    { hourlyRequests: [...pending.values()], queuePriority: "dry_run" },
+  ).catch((error: unknown) => {
+    // HTTP errors may include host URLs or authentication diagnostics.
+    if (error instanceof PlumProxyError)
+      throw new PlumProxyError(error.message, error.statusCode);
+    throw error;
+  });
+
+  const payload = result as Partial<PlumHourlyBatch> & { reportType?: unknown };
+  if (
+    payload?.reportType !== "rusty_hourly_sales" ||
+    typeof payload.generatedAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(
+      payload.generatedAt,
+    ) ||
+    !validDay(payload.generatedAt.slice(0, 10)) ||
+    !Number.isFinite(Date.parse(payload.generatedAt)) ||
+    !Array.isArray(payload.hourlyReports) ||
+    !Array.isArray(payload.hourlyErrors)
+  )
+    throw new PlumProxyError("Unexpected Rusty hourly payload");
+
+  function consume(row: PlumHourlyRequest) {
+    const key = row?.storeKey + "/" + row?.businessDate;
+    const expected = pending.get(key);
+    if (
+      !expected ||
+      row.storeKey !== expected.storeKey ||
+      row.businessDate !== expected.businessDate
+    )
+      throw new PlumProxyError("Unexpected or duplicate Plum hourly result");
+    pending.delete(key);
+    return expected;
+  }
+
+  const sites = new Map<number, string>();
+  const stores = new Map<string, number>();
+  const hourlyReports = payload.hourlyReports.map((row) => {
+    const identity = consume(row);
+    const { siteId, storeKey } = row;
+    const hours = parseNativeHours(row.hours);
+    if (
+      !hours ||
+      !Number.isSafeInteger(siteId) ||
+      siteId <= 0 ||
+      (sites.has(siteId) && sites.get(siteId) !== storeKey) ||
+      (stores.has(storeKey) && stores.get(storeKey) !== siteId)
+    )
+      throw new PlumProxyError("Invalid Plum hourly site or buckets");
+    sites.set(siteId, storeKey);
+    stores.set(storeKey, siteId);
+    return { ...identity, siteId, hours };
+  });
+
+  const hourlyErrors = payload.hourlyErrors.map((row) => {
+    const identity = consume(row);
+    if (!hourlyFailureCodes.has(row.reason))
+      throw new PlumProxyError("Unexpected Plum hourly error code");
+    return { ...identity, reason: row.reason };
+  });
+  if (pending.size) throw new PlumProxyError("Incomplete Plum hourly response");
+
+  return { generatedAt: payload.generatedAt, hourlyReports, hourlyErrors };
 }

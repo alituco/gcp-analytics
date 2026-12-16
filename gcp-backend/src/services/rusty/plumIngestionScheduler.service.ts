@@ -31,6 +31,7 @@ import {
   chainedPlumBrandKeys,
   runChainedIngestions,
 } from "../plum/chainedPlumIngestion";
+import { startHourlyCollector } from "../plum/plumHourlyIngestion.service";
 import { biRefreshSlot } from "../dunn/itemSales/biRefresh";
 import { formatPlumError } from "../plum/rustyPlumProxy.service";
 
@@ -463,6 +464,7 @@ async function runSchedulerTick(now = new Date()): Promise<void> {
 
 // ── public start / stop ─────────────────────────────────────────────────────
 
+let stopHourlyCollector: (() => void) | undefined;
 let schedulerRefreshTimer: NodeJS.Timeout | null = null;
 let schedulerDueTimer: NodeJS.Timeout | null = null;
 let schedulerRunning = false;
@@ -672,6 +674,7 @@ export function startPlumIngestionScheduler(): void {
     return;
   }
 
+  stopHourlyCollector = startHourlyCollector();
   const intervalMs = schedulerRefreshIntervalMs();
   schedulerRefreshTimer = setInterval(() => {
     void refreshPlumIngestionScheduler("periodic_refresh");
@@ -682,6 +685,8 @@ export function startPlumIngestionScheduler(): void {
 }
 
 export function stopPlumIngestionScheduler(): void {
+  stopHourlyCollector?.();
+  stopHourlyCollector = undefined;
   if (schedulerRefreshTimer) {
     clearInterval(schedulerRefreshTimer);
     schedulerRefreshTimer = null;
