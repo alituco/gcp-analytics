@@ -40,6 +40,35 @@ def parse_requests(body: dict) -> list[dict]:
     return pairs
 
 
+def strip_empty_prehistory(data):
+    """Plum sometimes pads a day with every hour since 1970, indexed below 0.
+
+    Only remove a contiguous prefix with no sales or checks. Require the
+    remaining complete day to tie to Plum's own totals before normal validation.
+    """
+    hours = data["hrlDetailArray"]
+    if not hours or not isinstance(hours[0], dict):
+        return data
+    first = hours[0].get("index")
+    if type(first) is not int or first >= 0:
+        return data
+    if (len(hours) + first < 24
+            or type(data.get("sales")) is not int or type(data.get("transCount")) is not int):
+        raise ValueError("Incomplete Plum hourly report")
+    net = checks = 0
+    for index, hour in enumerate(hours, start=first):
+        if (not isinstance(hour, dict) or type(hour.get("index")) is not int or hour["index"] != index
+                or type(hour.get("sales")) is not int or type(hour.get("transCount")) is not int):
+            raise ValueError("Invalid padded Plum report")
+        if index < 0 and (hour["sales"] or hour["transCount"]):
+            raise ValueError("Unexpected activity before business day")
+        net += hour["sales"]
+        checks += hour["transCount"]
+    if net != data["sales"] or checks != data["transCount"]:
+        raise ValueError("Padded Plum report does not reconcile")
+    return {**data, "hrlDetailArray": hours[-first:]}
+
+
 class RustyHourlyClient:
     """A single persistent connection, scoped to a validated Rusty session."""
 
@@ -94,7 +123,7 @@ class RustyHourlyClient:
                 or any(data.get(k) is not None and str(data[k]) != str(selected["ssPK"])
                        for k in ("ssPK", "eoSiteMainPK"))):
             raise ValueError("Unexpected hourly dashboard response")
-        return data
+        return strip_empty_prehistory(data)
 
 
 def fetch_batch(pairs, mapping, make_client, *, timeout_sec=90, fresh_session=False):
@@ -136,7 +165,7 @@ def fetch_batch(pairs, mapping, make_client, *, timeout_sec=90, fresh_session=Fa
                             # A single location can lose access while the rest
                             # of the roster still works. Skip its other dates.
                             denied.add(site)
-                            if not fresh_session and not authenticated and (workers > 1 or len(denied) >= 2):
+                            if not fresh_session and (single_site or (not authenticated and len(denied) >= 2)):
                                 stop.set()
                                 raise SessionExpired("Rusty Plum session expired") from None
                     except (TypeError, ValueError, KeyError):
@@ -151,7 +180,8 @@ def fetch_batch(pairs, mapping, make_client, *, timeout_sec=90, fresh_session=Fa
 
     # Keep separate connections and avoid concurrent store changes on one
     # login. Parallelize only same-site history, never different restaurants.
-    workers = min(3, len(pairs)) if len({p["storeKey"] for p in pairs}) == 1 else 1
+    single_site = len({p["storeKey"] for p in pairs}) == 1
+    workers = min(3, len(pairs)) if single_site else 1
     if workers == 1:
         results = worker(pairs)
     else:
