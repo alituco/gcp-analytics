@@ -163,7 +163,7 @@ export default function StoreDashboard({
       weekLabel: h.weekLabel,
       sales: h.sales,
       grossSales: h.grossSales ?? h.sales,
-      tax: h.tax ?? 0,
+      tax: h.tax === undefined ? 0 : h.tax,
       traffic: h.traffic,
       salesGrowthPercent: h.salesGrowthPercent,
     }));

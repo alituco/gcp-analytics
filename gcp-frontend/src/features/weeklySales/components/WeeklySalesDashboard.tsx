@@ -175,7 +175,7 @@ function mapWeeklyPoint(w: WeeklyPoint): WeeklyDataPoint {
     weekLabel: w.weekLabel,
     sales: w.sales,
     grossSales: w.grossSales ?? w.sales,
-    tax: w.tax ?? 0,
+    tax: w.tax === undefined ? 0 : w.tax,
     traffic: w.traffic,
     salesGrowthPercent: w.salesGrowthPercent,
   };

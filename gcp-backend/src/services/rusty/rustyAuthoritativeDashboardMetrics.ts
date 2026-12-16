@@ -1,5 +1,12 @@
 import type { DbRustyAuthoritativeDailySalesTrafficRow } from "../../repositories/plumIngestion.repo";
 
+// Dashboard aggregates only consume resolved fields. The report/export
+// reader also supplies source metadata that the dashboard doesn't need.
+export type RustyDashboardDailyRow = Pick<
+  DbRustyAuthoritativeDailySalesTrafficRow,
+  "store_key" | "business_date" | "net_sales" | "trans_count" | "no_data"
+>;
+
 export type RustyAuthoritativeDailyTotals = {
   netSalesCents: number;
   checkCount: number;
@@ -63,7 +70,7 @@ function allowedStoreIds(storeIds?: Iterable<number>): Set<string> | null {
 }
 
 function matchesFilter(
-  row: DbRustyAuthoritativeDailySalesTrafficRow,
+  row: RustyDashboardDailyRow,
   filter: RowFilter,
   storeIdSet: Set<string> | null,
 ): boolean {
@@ -74,7 +81,7 @@ function matchesFilter(
 }
 
 export function aggregateRustyAuthoritativeRows(
-  rows: DbRustyAuthoritativeDailySalesTrafficRow[],
+  rows: RustyDashboardDailyRow[],
   filter: RowFilter = {},
 ): RustyAuthoritativeDailyTotals {
   const storeIdSet = allowedStoreIds(filter.storeIds);
@@ -93,7 +100,7 @@ export function aggregateRustyAuthoritativeRows(
 }
 
 export function aggregateRustyAuthoritativeRowsByDate(
-  rows: DbRustyAuthoritativeDailySalesTrafficRow[],
+  rows: RustyDashboardDailyRow[],
 ): Map<string, RustyAuthoritativeDailyTotals> {
   const byDate = new Map<string, RustyAuthoritativeDailyTotals>();
   for (const row of rows) {
@@ -110,7 +117,7 @@ export function aggregateRustyAuthoritativeRowsByDate(
 }
 
 export function aggregateRustyAuthoritativeRowsByStore(
-  rows: DbRustyAuthoritativeDailySalesTrafficRow[],
+  rows: RustyDashboardDailyRow[],
 ): Map<string, RustyAuthoritativeStoreTotals> {
   const byStore = new Map<string, RustyAuthoritativeStoreTotals>();
   for (const row of rows) {
@@ -129,7 +136,7 @@ export function aggregateRustyAuthoritativeRowsByStore(
 }
 
 export function getValidRustyStoreIds(
-  rows: DbRustyAuthoritativeDailySalesTrafficRow[],
+  rows: RustyDashboardDailyRow[],
   allowedIds?: Iterable<number>,
 ): Set<number> {
   const allowed = allowedStoreIds(allowedIds);
@@ -145,7 +152,7 @@ export function getValidRustyStoreIds(
 }
 
 export function buildRustyDaypartCoverage(input: {
-  dailyRows: DbRustyAuthoritativeDailySalesTrafficRow[];
+  dailyRows: RustyDashboardDailyRow[];
   hourlyRows: RustyHourlyCoverageRow[];
   storeNames: Map<string, string>;
 }): RustyDaypartCoverage {

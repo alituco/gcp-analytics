@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Pool, QueryResultRow } from "pg";
+import { withSharedSales } from "../services/sales/dashboardSources";
 import { adapterExecution } from "../services/accessV2/adapterTestSupport";
 import {
   accessDatabaseConfigured,
@@ -70,7 +71,7 @@ test("MOOYAH sales rejects unscoped callers and grants for a different report", 
 test(
   "MOOYAH queries clip roster, date defaults, daily, weekly and hourly to rollout and ownership",
   { skip: !accessDatabaseConfigured },
-  async () => {
+  async (t) => {
     const pool = createAccessTestPool();
     const client = await pool.connect();
     try {
@@ -109,7 +110,12 @@ test(
         CROSS JOIN generate_series(0,23) h;`);
       const db = {
         query: <T extends QueryResultRow>(sql: string, params: unknown[]) =>
-          client.query<T>(sql.replaceAll("public.", "pg_temp."), params),
+          client.query<T>(
+            sql
+              .replaceAll("public.", "pg_temp.")
+              .replaceAll("sales_history.", "pg_temp."),
+            params,
+          ),
       } as Pick<Pool, "query">;
       for (const view of ["daily", "weekly", "hourly"] as const) {
         const base = execution(view);
@@ -355,6 +361,157 @@ test(
           [],
         );
       });
+      await t.test(
+        "shared reports preserve ownership, roster and the reviewed PAR cutover",
+        async () => {
+          await client.query(`
+          CREATE TEMP TABLE par_store_map(store_id bigint,plum_start_date date);
+          INSERT INTO par_store_map VALUES (21,'2026-12-09'),(24,NULL),(25,NULL);
+          CREATE TEMP TABLE sales_daily(brand_key text,store_id bigint,business_date date,
+            sales_source text,net_sales_cents bigint,gross_sales_cents bigint,tax_cents bigint,trans_count integer);
+          INSERT INTO sales_daily VALUES
+            ('mooyah',21,'2025-12-09','par_pos',900,940,NULL,1),
+            ('mooyah',21,'2026-12-07','par_pos',200,200,NULL,1),
+            ('mooyah',21,'2026-12-08','par_pos',1234,1299,NULL,2),
+            ('mooyah',21,'2026-12-09','plum_pos',1100,1200,50,3),
+            ('mooyah',21,'2026-12-11','par_pos',4500,5000,NULL,1),
+            ('rusty_taco',21,'2026-12-09','plum_pos',800,800,0,1),
+            ('mooyah',24,'2026-12-09','par_pos',9100,9100,NULL,1),
+            ('mooyah',25,'2026-12-09','par_pos',8200,8200,NULL,1);
+          CREATE TEMP TABLE sales_hourly(brand_key text,store_id bigint,business_date date,
+            hour integer,net_sales_cents bigint,trans_count integer);
+          INSERT INTO sales_hourly VALUES
+            ('mooyah',21,'2026-12-07',9,100,1),
+            ('mooyah',21,'2026-12-08',27,350,1),
+            ('mooyah',21,'2026-12-09',12,1010,2),
+            ('mooyah',21,'2026-12-10',12,200,1),
+            ('dunn_brothers',21,'2026-12-09',12,2100,5);
+        `);
+          for (const view of ["daily", "weekly", "hourly"] as const) {
+            const base = execution(view);
+            const platform = {
+              ...base,
+              context: adapterExecution(brand).context,
+              loaded: {
+                ...base.loaded,
+                stores: [21, 22, 23, 24, 25].map((storeId) => ({
+                  ...base.loaded.stores[0],
+                  storeId,
+                  storeKey: String(storeId),
+                })),
+              },
+              scopes: {
+                [brand]: {
+                  ...base.scopes[brand],
+                  windows: [21, 22, 23, 24, 25].map((storeId) => ({
+                    storeId,
+                    startDate: null,
+                    endDateExclusive: null,
+                  })),
+                },
+              },
+            };
+            await runWithAccessExecution(platform, async () => {
+              const legacy = await readMooyahSales(
+                view,
+                "2026-12-09",
+                null,
+                db,
+              );
+              await withSharedSales(brand, view, async () => {
+                const shared = await readMooyahSales(view, null, null, db);
+                assert.deepEqual(shared.stores, legacy.stores);
+                assert.ok(shared.stores.some((s) => s.id === 24));
+                assert.ok(!shared.stores.some((s) => s.id === 25));
+                assert.ok(shared.days.every((d) => d.storeId === 21));
+                assert.equal(
+                  shared.date,
+                  view === "hourly" ? "2026-12-10" : "2026-12-09",
+                );
+                await assert.rejects(
+                  readMooyahSales(view, null, 25, db),
+                  SalesScopeError,
+                );
+              });
+            });
+            await runWithAccessExecution(base, () =>
+              withSharedSales(brand, view, async () => {
+                const shared = await readMooyahSales(
+                  view,
+                  null,
+                  21,
+                  db,
+                  "DAY",
+                  null,
+                  7,
+                );
+                assert.deepEqual(
+                  shared.stores.map((s) => s.id),
+                  [21],
+                );
+                assert.equal(shared.date, "2026-12-09");
+                if (view === "hourly") {
+                  assert.deepEqual(
+                    shared.hourly.map((h) => [h.hour, h.netCents]),
+                    [
+                      [27, 350],
+                      [12, 1010],
+                    ],
+                  );
+                  assert.deepEqual(shared.days, []);
+                } else {
+                  assert.deepEqual(
+                    shared.days.map((d) => [
+                      d.date,
+                      d.netCents,
+                      d.grossCents,
+                      d.taxCents,
+                      d.checks,
+                    ]),
+                    [
+                      ["2026-12-08", 1234, 1299, null, 2],
+                      ["2026-12-09", 1100, 1200, 50, 3],
+                    ],
+                  );
+                  assert.deepEqual(shared.comparison?.days, []);
+                  assert.equal(
+                    shared.history.reduce(
+                      (sum, day) => sum + (day.netCents ?? 0),
+                      0,
+                    ),
+                    2334,
+                  );
+                  if (view === "daily") {
+                    assert.deepEqual(
+                      shared.dayparts
+                        ?.map((d) => d.netCents)
+                        .sort((a, b) => a - b),
+                      [350, 1010],
+                    );
+                  }
+                }
+              }),
+            );
+            if (view !== "hourly") {
+              await runWithAccessExecution(execution(view, true), () =>
+                withSharedSales(brand, view, async () => {
+                  const report = await readMooyahSales(
+                    view,
+                    "2026-12-08",
+                    21,
+                    db,
+                  );
+                  assert.deepEqual(
+                    report.comparison?.days.map((d) => d.netCents),
+                    [900],
+                  );
+                  assert.equal(report.history.at(-1)?.priorNetCents, 900);
+                }),
+              );
+            }
+          }
+        },
+      );
     } finally {
       client.release();
       await pool.end();

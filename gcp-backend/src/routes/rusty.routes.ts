@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { dashboardSource } from "../services/sales/dashboardSources";
 import {
   hello,
   getDashboard,
@@ -97,22 +98,68 @@ rustyRoutes.get("/rusty/dashboard", requireAuth, getDashboard);
 rustyRoutes.get("/rusty/annual", requireAuth, getAnnual);
 
 // Granular endpoints (for partial refreshes when a filter changes)
-rustyRoutes.get("/rusty/kpis", requireAuth, getKpis);
-rustyRoutes.get("/rusty/hourly-sales", requireAuth, getHourlySales);
-rustyRoutes.get("/rusty/daily-trend", requireAuth, getDailyTrend);
-rustyRoutes.get("/rusty/time-horizons", requireAuth, getTimeHorizons);
-rustyRoutes.get("/rusty/leaderboard", requireAuth, getLeaderboard);
+rustyRoutes.get(
+  "/rusty/kpis",
+  requireAuth,
+  dashboardSource("rusty_taco", "daily"),
+  getKpis,
+);
+rustyRoutes.get(
+  "/rusty/hourly-sales",
+  requireAuth,
+  dashboardSource("rusty_taco", "hourly"),
+  getHourlySales,
+);
+rustyRoutes.get(
+  "/rusty/daily-trend",
+  requireAuth,
+  dashboardSource("rusty_taco", "daily"),
+  getDailyTrend,
+);
+rustyRoutes.get(
+  "/rusty/time-horizons",
+  requireAuth,
+  dashboardSource("rusty_taco", "daily"),
+  getTimeHorizons,
+);
+rustyRoutes.get(
+  "/rusty/leaderboard",
+  requireAuth,
+  dashboardSource("rusty_taco", "daily"),
+  getLeaderboard,
+);
 rustyRoutes.get("/rusty/sales-channels", requireAuth, getSalesChannels);
-rustyRoutes.get("/rusty/daypart-sales", requireAuth, getDaypartSales);
+rustyRoutes.get(
+  "/rusty/daypart-sales",
+  requireAuth,
+  dashboardSource("rusty_taco", "daily"),
+  getDaypartSales,
+);
 rustyRoutes.get("/rusty/quartiles", requireAuth, getQuartiles);
 rustyRoutes.get("/rusty/segments", requireAuth, getSegments);
 rustyRoutes.get("/rusty/royalty", requireAuth, getRoyalty);
-rustyRoutes.get("/rusty/weekly-summary", requireAuth, getWeeklySummary);
-rustyRoutes.get("/rusty/weekly-stores", requireAuth, getWeeklyStores);
-rustyRoutes.get("/rusty/weekly-channel-mix", requireAuth, getWeeklyChannelMix);
+rustyRoutes.get(
+  "/rusty/weekly-summary",
+  requireAuth,
+  dashboardSource("rusty_taco", "weekly"),
+  getWeeklySummary,
+);
+rustyRoutes.get(
+  "/rusty/weekly-stores",
+  requireAuth,
+  dashboardSource("rusty_taco", "weekly"),
+  getWeeklyStores,
+);
+rustyRoutes.get(
+  "/rusty/weekly-channel-mix",
+  requireAuth,
+  dashboardSource("rusty_taco", "weekly"),
+  getWeeklyChannelMix,
+);
 rustyRoutes.get(
   "/rusty/store-weekly-history",
   requireAuth,
+  dashboardSource("rusty_taco", "weekly"),
   getStoreWeeklyHistory,
 );
 rustyRoutes.get("/rusty/catering/customers", requireAuth, getCateringCustomers);

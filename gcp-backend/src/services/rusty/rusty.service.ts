@@ -4,6 +4,7 @@ import {
   queryWithAccessScope,
 } from "../accessV2/sqlScope";
 import { getAccessExecution } from "../accessV2/runtime";
+import { useSharedSales } from "../sales/dashboardSources";
 import {
   momosCoversRequestedStores,
   momosReadableStoreNumbers,
@@ -11,18 +12,14 @@ import {
 /**
  * Rusty Taco service layer.
  *
- * Reads Rusty daily sales/traffic through the report/export authoritative
- * resolver and richer breakdowns from source-routed or serving-layer tables,
- * returning the response shape the frontend expects.
+ * Only opted-in sales dashboards use shared facts. Report, export, annual
+ * and royalty calculations keep their existing readers.
  */
 import { pool } from "../../config/db";
 import { getMomosRatingsMap } from "../momos/momos.service";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 import { getBrandStoreMetadata } from "../../repositories/stores.repo";
-import {
-  getRustyAuthoritativeDailySalesTrafficForDates,
-  type DbRustyAuthoritativeDailySalesTrafficRow,
-} from "../../repositories/plumIngestion.repo";
+import { getRustyAuthoritativeDailySalesTrafficForDates } from "../../repositories/plumIngestion.repo";
 import {
   getDaypartForHour,
   getDaypartProfile,
@@ -32,6 +29,7 @@ import {
   aggregateRustyAuthoritativeRowsByDate,
   aggregateRustyAuthoritativeRowsByStore,
   buildRustyDaypartCoverage,
+  type RustyDashboardDailyRow,
   type RustyDaypartCoverage,
   type RustyHourlyCoverageRow,
 } from "./rustyAuthoritativeDashboardMetrics";
@@ -108,8 +106,35 @@ async function fetchAuthoritativeDailyRows(
   startDate: string,
   endDate: string,
   storeIds?: number[],
-): Promise<DbRustyAuthoritativeDailySalesTrafficRow[]> {
+): Promise<RustyDashboardDailyRow[]> {
   if (Array.isArray(storeIds) && storeIds.length === 0) return [];
+  if (useSharedSales(BRAND_KEY, "daily")) {
+    // sales_daily already excludes missing reports and resolves independent
+    // traffic/sales overrides. Keep the legacy store-key filter and ordering.
+    const sql = `
+      SELECT s.store_key, d.business_date::text AS business_date,
+             (d.net_sales_cents * 0.01)::text AS net_sales,
+             d.trans_count::int AS trans_count, false AS no_data
+      FROM sales_history.sales_daily d
+      JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
+      WHERE d.brand_key = $1
+        AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
+        AND d.business_date BETWEEN $2::date AND $3::date
+        AND (
+          $4::text[] IS NULL
+          OR s.store_key = ANY($4)
+          OR COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') = ANY($4)
+        )
+      ORDER BY d.business_date, s.store_key
+    `;
+    const { rows } = await queryWithAccessScope<RustyDashboardDailyRow>(
+      pool,
+      BRAND_KEY,
+      sql,
+      [BRAND_KEY, startDate, endDate, storeIds?.map(String) ?? null],
+    );
+    return rows;
+  }
   return getRustyAuthoritativeDailySalesTrafficForDates(
     startDate,
     endDate,
@@ -1357,28 +1382,13 @@ type RustyHourlyTotals = {
 
 const DAYPART_DEFINITIONS = getDaypartProfile(BRAND_KEY);
 
-/**
- * Select the hourly source using the same store/date routing periods that feed
- * the canonical daily table. The legacy serving table remains the default;
- * when a store is explicitly routed to Toast, its direct Toast hourly rows
- * replace serving rows for that effective period.
- */
 function selectedHourlyCteSql() {
-  return `
-selected_hourly AS (
-  SELECT
-    h.store_id,
-    s.store_key,
-    h.business_date,
-    h.hour_of_day::int AS hour_index,
-    COALESCE(h.net_sales_cents, 0)::bigint AS net_sales_cents,
-    COALESCE(h.check_count, 0)::bigint AS orders_count
-  FROM serving.fact_store_hour h
+  const scope = `
   JOIN public.stores s
     ON s.id = h.store_id
    AND s.brand_key = h.brand_key
   WHERE h.brand_key = $1
-  AND ${postgresAccessPredicate({ store: "h.store_id", date: "h.business_date" })}
+    AND ${postgresAccessPredicate({ store: "h.store_id", date: "h.business_date" })}
     AND h.business_date BETWEEN $2::date AND $3::date
     AND (
       $4::int[] IS NULL
@@ -1393,7 +1403,33 @@ selected_hourly AS (
         s.store_key ~ '^[0-9]+$'
         AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = $5::int
       )
-    )
+    )`;
+  // Dayparts are part of the daily dashboard. Both use the hourly feed,
+  // including late Plum buckets, grouped by clock hour on the business date.
+  if (
+    useSharedSales(BRAND_KEY, "daily") ||
+    useSharedSales(BRAND_KEY, "hourly")
+  ) {
+    return `
+selected_hourly AS (
+  SELECT h.store_id, s.store_key, h.business_date,
+         (h.hour % 24)::int AS hour_index,
+         h.net_sales_cents, h.trans_count AS orders_count
+  FROM sales_history.sales_hourly h${scope}
+)`.trim();
+  }
+
+  // Original serving + Toast reader for rollback and other consumers.
+  return `
+selected_hourly AS (
+  SELECT
+    h.store_id,
+    s.store_key,
+    h.business_date,
+    h.hour_of_day::int AS hour_index,
+    COALESCE(h.net_sales_cents, 0)::bigint AS net_sales_cents,
+    COALESCE(h.check_count, 0)::bigint AS orders_count
+  FROM serving.fact_store_hour h${scope}
     AND NOT EXISTS (
       SELECT 1
       FROM public.pos_store_source_periods source_period
@@ -1417,27 +1453,7 @@ selected_hourly AS (
     h.hour_index::int,
     ROUND(COALESCE(h.net_sales, 0) * 100)::bigint AS net_sales_cents,
     COALESCE(h.trans_count, 0)::bigint AS orders_count
-  FROM public.toast_hourly_store_metrics h
-  JOIN public.stores s
-    ON s.id = h.store_id
-   AND s.brand_key = h.brand_key
-  WHERE h.brand_key = $1
-  AND ${postgresAccessPredicate({ store: "h.store_id", date: "h.business_date" })}
-    AND h.business_date BETWEEN $2::date AND $3::date
-    AND (
-      $4::int[] IS NULL
-      OR (
-        s.store_key ~ '^[0-9]+$'
-        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-      )
-    )
-    AND (
-      $5::int IS NULL
-      OR (
-        s.store_key ~ '^[0-9]+$'
-        AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = $5::int
-      )
-    )
+  FROM public.toast_hourly_store_metrics h${scope}
     AND EXISTS (
       SELECT 1
       FROM public.pos_store_source_periods source_period
@@ -2185,10 +2201,35 @@ function buildWeeklyPointsFromDailyMetrics(input: {
   return points;
 }
 
+/**
+ * Weekly reports predate the daily POS archive. Preserve every previously
+ * reported day without a shared row, including 2024 and gaps in Plum. An
+ * explicit zero in the shared feed wins. Apply the same store/date scope to
+ * both sources in the calling query, before aggregation.
+ */
+function weeklyFactsSql() {
+  if (!useSharedSales(BRAND_KEY, "weekly")) return "serving.fact_store_day";
+  return `(
+    SELECT brand_key, store_id, business_date, net_sales_cents, gross_sales_cents,
+           tax_cents AS taxes_cents, trans_count AS check_count
+    FROM sales_history.sales_daily
+    WHERE brand_key = $1
+    UNION ALL
+    SELECT f.brand_key, f.store_id, f.business_date, f.net_sales_cents,
+           f.gross_sales_cents, f.taxes_cents, f.check_count
+    FROM serving.fact_store_day f
+    WHERE f.brand_key = $1 AND NOT EXISTS (
+      SELECT 1 FROM sales_history.sales_daily p
+      WHERE p.brand_key = f.brand_key AND p.store_id = f.store_id
+        AND p.business_date = f.business_date
+    )
+  )`;
+}
+
 async function resolveLatestBusinessDate(storeIds?: number[]): Promise<string> {
   const sql = `
 SELECT MAX(d.business_date)::text AS as_of
-FROM serving.fact_store_day d
+FROM ${weeklyFactsSql()} d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
   AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
@@ -2231,7 +2272,7 @@ SELECT
   COALESCE(SUM(d.gross_sales_cents), 0) AS gross_sales_cents,
   COALESCE(SUM(d.taxes_cents), 0)      AS taxes_cents,
   COALESCE(SUM(d.check_count), 0)      AS check_count
-FROM serving.fact_store_day d
+FROM ${weeklyFactsSql()} d
 JOIN public.stores s ON s.id = d.store_id
 WHERE d.brand_key = $1
   AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
@@ -2302,7 +2343,7 @@ LEFT JOIN public.franchisees f
   ON f.id = s.owner_franchisee_id
 LEFT JOIN public.store_site_profile p
   ON p.store_id = s.id
-LEFT JOIN serving.fact_store_day d
+LEFT JOIN ${weeklyFactsSql()} d
   ON d.store_id = s.id
  AND d.brand_key = $1
  AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}

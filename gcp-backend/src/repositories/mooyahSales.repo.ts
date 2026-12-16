@@ -1,5 +1,6 @@
 import { getDaypartProfile } from "../services/dayparts/daypartProfiles";
 import { pool } from "../config/db";
+import { useSharedSales } from "../services/sales/dashboardSources";
 import type { Pool } from "pg";
 import { getAccessExecution } from "../services/accessV2/runtime";
 import {
@@ -20,7 +21,7 @@ type StoreDay = { storeId: number; date: string };
 type SalesDay = StoreDay & {
   netCents: number;
   grossCents: number;
-  taxCents: number;
+  taxCents: number | null;
   checks: number;
 };
 type SalesHour = StoreDay & { hour: number; netCents: number; checks: number };
@@ -42,6 +43,11 @@ type SalesReport = {
   expected: StoreDay[];
   days: SalesDay[];
   hourly: SalesHour[];
+  dayparts?: (StoreDay & {
+    part: number | null;
+    netCents: number;
+    checks: number;
+  })[];
   revenue_centers?: (StoreDay & {
     centers: { name: string; netCents: number; checks: number }[];
   })[];
@@ -93,13 +99,28 @@ export async function readMooyahSales(
     date: "d.day",
   });
   const periodScope = postgresAccessPredicate({ store: "d.id", date: "d.day" });
-  // This scraper persists verified four-zero cash reports with no_data=true.
-  // A missing cash report produces no fact row at all.
-  const dailySource = `f.brand_key = 'mooyah' AND f.source = 'plum_pos'
-    AND (NOT f.no_data OR (f.net_sales = 0 AND f.gross_sales = 0 AND f.tax = 0 AND f.trans_count = 0))`;
-  const latestDaily = `SELECT max(f.business_date) FROM public.plum_daily_store_sales f
-    JOIN selected s ON s.id = f.store_id WHERE ${dailySource} AND ${factScope}`;
-  const latestHourly = `SELECT max(f.business_date) FROM public.mooyah_plum_hourly_sales f
+  const shared = useSharedSales("mooyah", view);
+  // The archive contains PAR-only restaurants. Require a reviewed Plum
+  // transition for their historical days, even for a store already on a
+  // Plum checklist with missing reports. Never infer eligibility from PAR.
+  const dailySource = shared
+    ? `(SELECT store_id,business_date,net_sales_cents,gross_sales_cents,tax_cents,trans_count
+        FROM sales_history.sales_daily sales WHERE brand_key='mooyah'
+          AND (sales_source='plum_pos' OR (sales_source='par_pos' AND EXISTS (
+            SELECT 1 FROM reviewed_transitions transition
+            WHERE transition.store_id=sales.store_id AND sales.business_date < transition.plum_start_date
+          ))))`
+    : `(SELECT store_id,business_date,net_sales*100 AS net_sales_cents,
+          gross_sales*100 AS gross_sales_cents,tax*100 AS tax_cents,trans_count
+        FROM public.plum_daily_store_sales
+        WHERE brand_key='mooyah' AND source='plum_pos'
+          AND (NOT no_data OR (net_sales=0 AND gross_sales=0 AND tax=0 AND trans_count=0)))`;
+  const hourlySource = shared
+    ? `(SELECT store_id,business_date,hour,net_sales_cents,trans_count
+        FROM sales_history.sales_hourly WHERE brand_key='mooyah')`
+    : `(SELECT store_id,business_date,hour,net_sales*100 AS net_sales_cents,trans_count
+        FROM public.mooyah_plum_hourly_sales)`;
+  const latest = `SELECT max(f.business_date) FROM ${view === "hourly" ? hourlySource : dailySource} f
     JOIN selected s ON s.id = f.store_id WHERE ${factScope}`;
   const weekStart = "date_trunc('week', day::timestamp)::date";
   const reportStart =
@@ -117,7 +138,7 @@ export async function readMooyahSales(
   const historyBucket =
     view === "weekly" ? "date_trunc('week', c.day::timestamp)::date" : "c.day";
 
-  // Both reports share their store and calendar scope, but read independent Plum sources.
+  // The report roster remains independent of the source of its facts.
   const context = execution.context;
   const platform =
     context?.kind === "platform" ||
@@ -147,8 +168,17 @@ export async function readMooyahSales(
       : lookback
         ? "LEFT JOIN public.mooyah_plum_franchisees plum ON plum.store_key = ltrim(s.store_key,'0')"
         : "";
+  // Resolve the small set of reviewed transitions once per statement.
+  // An inline correlated scan otherwise visits the directory for every PAR day.
+  const transitions =
+    shared && view !== "hourly"
+      ? `reviewed_transitions AS MATERIALIZED (
+      SELECT store_id,plum_start_date FROM sales_history.par_store_map
+      WHERE plum_start_date IS NOT NULL
+    ),`
+      : "";
   const calendar = `
-    WITH roster AS MATERIALIZED (
+    WITH ${transitions} roster AS MATERIALIZED (
       SELECT s.id, s.store_key, s.display_name
       ${lookback ? ",s.comp,plum.groups AS franchisees,exists(select 1 from public.mooyah_sales_reporting_stores m where m.store_id=s.id) as corporate" : ""}
       FROM ${roster} approved
@@ -157,8 +187,8 @@ export async function readMooyahSales(
       WHERE s.brand_key = 'mooyah' AND ${storeScope}
     ), selected AS (
       SELECT id FROM roster WHERE $2::bigint IS NULL OR id = $2
-    ), target AS (
-      SELECT coalesce($1::date, (${view === "hourly" ? latestHourly : latestDaily}),
+    ), target AS MATERIALIZED (
+      SELECT coalesce($1::date, (${latest}),
         (now() AT TIME ZONE 'UTC')::date - 1) AS day
     ), bounds AS (
       SELECT greatest(DATE '0001-01-01',${rangeStart}) AS start, day AS finish,
@@ -179,9 +209,9 @@ export async function readMooyahSales(
       coalesce((SELECT jsonb_agg(jsonb_build_object('storeId',id,'date',day) ORDER BY day,id)
         FROM authorized_days), '[]'::jsonb) AS expected,
       coalesce((SELECT jsonb_agg(jsonb_build_object(
-        'storeId',h.store_id,'date',h.business_date,'hour',h.hour,'netCents',(h.net_sales*100)::bigint,
+        'storeId',h.store_id,'date',h.business_date,'hour',h.hour,'netCents',h.net_sales_cents::bigint,
         'checks',h.trans_count) ORDER BY h.business_date,h.store_id,h.hour)
-        FROM public.mooyah_plum_hourly_sales h
+        FROM ${hourlySource} h
         JOIN authorized_days d ON d.id=h.store_id AND d.day=h.business_date), '[]'::jsonb) AS hourly,
       '[]'::jsonb AS days, '[]'::jsonb AS history, NULL::jsonb AS comparison
     FROM bounds b WHERE ${allowedSelection}`;
@@ -200,8 +230,8 @@ export async function readMooyahSales(
       AND (b.finish - CASE WHEN d.previous THEN 364 ELSE 0 END)
   ), daypart_totals AS (
     SELECT h.store_id,h.business_date,CASE ${daypartCase} END AS part,
-      (sum(h.net_sales)*100)::bigint AS net_cents,sum(h.trans_count) AS checks
-    FROM public.mooyah_plum_hourly_sales h
+      sum(h.net_sales_cents)::bigint AS net_cents,sum(h.trans_count) AS checks
+    FROM ${hourlySource} h
     JOIN hourly_dayparts d ON d.id=h.store_id AND d.day=h.business_date
     GROUP BY 1,2,3
   )`
@@ -224,26 +254,26 @@ export async function readMooyahSales(
       SELECT false AS previous,id,day FROM authorized_days
       UNION ALL SELECT true,id,day - 364 FROM authorized_days WHERE day - 364 >= DATE '0001-01-01'
     ), facts AS MATERIALIZED (
-      SELECT d.previous,d.id,d.day, f.net_sales,f.gross_sales,f.tax,f.trans_count
-      FROM candidates d LEFT JOIN public.plum_daily_store_sales f
-        ON f.store_id=d.id AND f.business_date=d.day AND ${dailySource}
+      SELECT d.previous,d.id,d.day, f.net_sales_cents,f.gross_sales_cents,f.tax_cents,f.trans_count
+      FROM candidates d LEFT JOIN ${dailySource} f
+        ON f.store_id=d.id AND f.business_date=d.day
       WHERE ${periodScope}
     ), totals AS (
       SELECT f.previous,
         jsonb_agg(jsonb_build_object('storeId',f.id,'date',f.day) ORDER BY f.day,f.id) AS expected,
         jsonb_agg(jsonb_build_object('storeId',f.id,'date',f.day,
-          'netCents',(f.net_sales * 100)::bigint,'grossCents',(f.gross_sales * 100)::bigint,
-          'taxCents',(f.tax * 100)::bigint,'checks',f.trans_count)
-          ORDER BY f.day,f.id) FILTER (WHERE f.net_sales IS NOT NULL) AS days
+          'netCents',f.net_sales_cents::bigint,'grossCents',f.gross_sales_cents::bigint,
+          'taxCents',f.tax_cents::bigint,'checks',f.trans_count)
+          ORDER BY f.day,f.id) FILTER (WHERE f.net_sales_cents IS NOT NULL) AS days
       FROM facts f CROSS JOIN bounds b
       WHERE f.day >= CASE WHEN f.previous THEN b.start - 364 ELSE b.start END
       GROUP BY f.previous
     ), history AS (
       SELECT ${historyBucket} AS start, max(c.day) AS finish,
-        count(*) AS expected, count(c.net_sales) AS reported,
-        (sum(c.net_sales) * 100)::bigint AS net, sum(c.trans_count) AS checks,
-        CASE WHEN count(c.net_sales)=count(*) AND count(p.net_sales)=count(*)
-          THEN (sum(p.net_sales)*100)::bigint END AS prior_net
+        count(*) AS expected, count(c.net_sales_cents) AS reported,
+        sum(c.net_sales_cents)::bigint AS net, sum(c.trans_count) AS checks,
+        CASE WHEN count(c.net_sales_cents)=count(*) AND count(p.net_sales_cents)=count(*)
+          THEN sum(p.net_sales_cents)::bigint END AS prior_net
       FROM facts c LEFT JOIN facts p ON p.previous AND p.id=c.id AND p.day=c.day-364
       WHERE NOT c.previous GROUP BY ${historyBucket}
     )
