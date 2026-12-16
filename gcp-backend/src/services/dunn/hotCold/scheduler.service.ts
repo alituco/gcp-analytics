@@ -20,11 +20,13 @@ const CORRECTION_WINDOW_WEEKS = 6;
 const POLL_MS = 30_000;
 const IDLE_RECHECK_MS = 6 * 60 * 60_000;
 const RETRY_MS = 15 * 60_000;
+const THANKSGIVING_WEEK = "2026-11-23";
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
 let activeScheduleDate: string | null = null;
 let nextLookupAt = 0;
+let thanksgivingRetryAt = 0;
 
 type LocalParts = {
   year: string;
@@ -170,7 +172,12 @@ export async function runDunnHotColdScheduledRefresh(
   }
   if (now.getTime() < nextLookupAt) return;
   running = true;
-  let complete = false;
+  let idle = false;
+  // Keep this one historical gap on its own deadline. A daily boundary or a
+  // retry for a different week should not expand the Athena range back to it.
+  if (now.getTime() >= thanksgivingRetryAt) thanksgivingRetryAt = 0;
+  const runnable = (weekStart: string) =>
+    weekStart !== THANKSGIVING_WEEK || thanksgivingRetryAt === 0;
   try {
     const result = await withDunnHotColdScheduleLock(
       plan.scheduleDate,
@@ -178,7 +185,9 @@ export async function runDunnHotColdScheduledRefresh(
       async () => {
         // Recheck after acquiring the schedule-wide lock so two replicas never
         // split the weeks and perform duplicate Athena extractions.
-        const due = await listDunnHotColdScheduledWeeksDue(plan);
+        const due = (await listDunnHotColdScheduledWeeksDue(plan)).filter(
+          runnable,
+        );
         if (due.length === 0) return true;
 
         try {
@@ -189,46 +198,54 @@ export async function runDunnHotColdScheduledRefresh(
             now,
           });
         } catch (error) {
-          if (error instanceof DunnHotColdBatchRefreshError) {
-            for (const failure of error.failures) {
-              // The only acknowledged gap in this week is Thanksgiving Day.
-              // Keep retrying publication in case more source data arrives.
-              if (
-                failure.weekStart === "2026-11-23" &&
-                failure.error instanceof DunnHotColdError &&
-                failure.error.code === "source_incomplete" &&
-                failure.error.incompleteDates?.length === 1 &&
-                failure.error.incompleteDates[0] === "2026-11-26"
-              ) {
-                continue;
-              }
+          if (!(error instanceof DunnHotColdBatchRefreshError)) {
+            const detail =
+              error instanceof Error ? error.message : String(error);
+            for (const weekStart of due) {
               await alertScheduledRefreshFailure({
                 scheduleDate: plan.scheduleDate,
-                summary: `Hot/cold refresh failed for ${failure.weekStart}`,
-                detail: failure.error.message,
-                weekStart: failure.weekStart,
+                summary: `Hot/cold source extraction failed for ${weekStart}`,
+                detail,
+                weekStart,
               });
             }
             return false;
           }
-          const detail = error instanceof Error ? error.message : String(error);
-          for (const weekStart of due) {
+
+          let retryNeeded = false;
+          for (const failure of error.failures) {
+            if (
+              failure.weekStart === THANKSGIVING_WEEK &&
+              failure.error instanceof DunnHotColdError &&
+              failure.error.code === "source_incomplete" &&
+              failure.error.incompleteDates?.length === 1 &&
+              failure.error.incompleteDates[0] === "2026-11-26"
+            ) {
+              // Leave the week unpublished and check for late arrivals again.
+              thanksgivingRetryAt = clock().getTime() + IDLE_RECHECK_MS;
+              console.log(
+                `[dunn/hot-cold] Thanksgiving source gap; weekStart=${failure.weekStart}; retryAfter=${new Date(thanksgivingRetryAt).toISOString()}`,
+              );
+              continue;
+            }
+            retryNeeded = true;
             await alertScheduledRefreshFailure({
               scheduleDate: plan.scheduleDate,
-              summary: `Hot/cold source extraction failed for ${weekStart}`,
-              detail,
-              weekStart,
+              summary: `Hot/cold refresh failed for ${failure.weekStart}`,
+              detail: failure.error.message,
+              weekStart: failure.weekStart,
             });
           }
-          return false;
+          if (retryNeeded) return false;
+          if (!due.some(runnable)) return true;
         }
 
-        // A successful publication can still stop short of the requested WTD
-        // cutoff. Only persisted, complete coverage earns the idle interval.
-        return (await listDunnHotColdScheduledWeeksDue(plan)).length === 0;
+        // Even in a mixed batch, a successful WTD publication can still stop
+        // short of the requested cutoff. Retry any unfinished runnable week.
+        return !(await listDunnHotColdScheduledWeeksDue(plan)).some(runnable);
       },
     );
-    complete = result.acquired && result.value;
+    idle = result.acquired && result.value;
   } catch (error) {
     // Connection, lookup and lock/unlock errors also need a cooldown, rather
     // than an unhandled timer rejection or another database call in 30 seconds.
@@ -241,11 +258,14 @@ export async function runDunnHotColdScheduledRefresh(
     });
   } finally {
     // Measure the wait after work and lock release, not before a long refresh.
-    const delay = complete ? IDLE_RECHECK_MS : RETRY_MS;
+    const delay = idle ? IDLE_RECHECK_MS : RETRY_MS;
     nextLookupAt = clock().getTime() + delay;
+    if (idle && thanksgivingRetryAt) {
+      nextLookupAt = Math.min(nextLookupAt, thanksgivingRetryAt);
+    }
     running = false;
     console.log(
-      `[dunn/hot-cold] scheduler ${complete ? "idle" : "retry"}; scheduleDate=${plan.scheduleDate}; recheckAfter=${new Date(nextLookupAt).toISOString()}; next 06:00 ${TIMEZONE} boundary takes precedence`,
+      `[dunn/hot-cold] scheduler ${idle ? "idle" : "retry"}; scheduleDate=${plan.scheduleDate}; recheckAfter=${new Date(nextLookupAt).toISOString()}; next 06:00 ${TIMEZONE} boundary takes precedence`,
     );
   }
 }
@@ -270,4 +290,5 @@ export function stopDunnHotColdSchedulerForTests(): void {
   running = false;
   activeScheduleDate = null;
   nextLookupAt = 0;
+  thanksgivingRetryAt = 0;
 }

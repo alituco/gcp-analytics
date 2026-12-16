@@ -443,7 +443,7 @@ test("failed refresh retries after fifteen minutes and then returns to six-hour 
   assert.equal(h.state.queries.length, queriesAfterRecovery);
 });
 
-test("Thanksgiving alone skips email on every retry, while additional gaps still alert", async (t) => {
+test("Thanksgiving alone waits six hours without polling, while additional gaps alert and retry in fifteen minutes", async (t) => {
   const h = harness(t, "2026-12-04T17:22:00Z");
   const weekStart = "2026-11-23";
   h.state.missingWeeks.add(weekStart);
@@ -473,15 +473,121 @@ test("Thanksgiving alone skips email on every retry, while additional gaps still
   };
 
   await h.check();
-  h.state.now += RETRY_DELAY;
+  const queriesAfterGap = h.state.queries.length;
+  h.state.now += SIX_HOURS - 1;
+  await h.check();
+  assert.equal(h.state.queries.length, queriesAfterGap);
+  h.state.now++;
   await h.check();
   assert.equal(h.state.refreshes.length, 2);
   assert.deepEqual(h.state.alerts, []);
 
   incompleteDates.push("2026-11-27");
-  h.state.now += RETRY_DELAY;
+  h.state.now += SIX_HOURS;
   await h.check();
   assert.equal(h.state.alerts.length, 1);
+  h.state.now += RETRY_DELAY;
+  await h.check();
+  assert.equal(h.state.alerts.length, 2);
+  assert.equal(h.state.refreshes.length, 4);
+});
+
+const thanksgivingGap = {
+  weekStart: "2026-11-23",
+  error: new DunnHotColdError("source_incomplete", "Thanksgiving", [
+    "2026-11-26",
+  ]),
+};
+
+for (const currentFailure of ["partial publication", "source error"]) {
+  test(`a mixed batch retries only a current ${currentFailure} after fifteen minutes`, async (t) => {
+    const h = harness(t, "2026-12-16T13:00:00Z");
+    const current = "2026-12-14";
+    h.state.missingWeeks = new Set([current, thanksgivingGap.weekStart]);
+    const startedAt = h.state.now;
+    h.state.onRefresh = async () => {
+      if (h.state.refreshes.length === 1) {
+        // A WTD publication can stop short without appearing in failures.
+        const failures: Array<{ weekStart: string; error: Error }> = [
+          thanksgivingGap,
+        ];
+        if (currentFailure === "source error") {
+          failures.push({
+            weekStart: current,
+            error: new Error("source not ready"),
+          });
+        }
+        throw new StubBatchRefreshError(failures);
+      }
+      h.state.missingWeeks.delete(current);
+    };
+
+    await h.check();
+    assert.deepEqual(h.state.refreshes[0].weekStarts, [
+      current,
+      thanksgivingGap.weekStart,
+    ]);
+    assert.equal(
+      h.state.alerts.length,
+      currentFailure === "source error" ? 1 : 0,
+    );
+    h.state.now += RETRY_DELAY;
+    await h.check();
+    assert.deepEqual(h.state.refreshes[1].weekStarts, [current]);
+    const queriesAfterRecovery = h.state.queries.length;
+    h.state.now = startedAt + SIX_HOURS - 1;
+    await h.check();
+    assert.equal(h.state.queries.length, queriesAfterRecovery);
+    h.state.now++;
+    await h.check();
+    assert.deepEqual(h.state.refreshes[2].weekStarts, [
+      thanksgivingGap.weekStart,
+    ]);
+  });
+}
+
+test("Tuesday's 06:00 sweep still runs while the known gap retries only four times a day", async (t) => {
+  const h = harness(t, "2026-12-15T11:45:00Z");
+  h.state.missingWeeks.add(thanksgivingGap.weekStart);
+  h.state.onRefresh = async ({ weekStarts }) => {
+    if (weekStarts.includes(thanksgivingGap.weekStart)) {
+      throw new StubBatchRefreshError([thanksgivingGap]);
+    }
+    h.state.missingWeeks = new Set([thanksgivingGap.weekStart]);
+  };
+  await h.check();
+  const tuesday = dunnHotColdSchedulePlan(new Date(h.state.now + RETRY_DELAY));
+  h.state.missingWeeks = new Set([
+    ...tuesday.weekStarts,
+    ...tuesday.correctionWeekStarts,
+  ]);
+  for (
+    let elapsed = RETRY_DELAY;
+    elapsed < 24 * 60 * MINUTE;
+    elapsed += RETRY_DELAY
+  ) {
+    h.state.now += RETRY_DELAY;
+    await h.check();
+  }
+  assert.deepEqual(
+    h.state.refreshes.map(({ weekStarts }) => weekStarts),
+    [
+      [thanksgivingGap.weekStart],
+      [
+        "2026-12-14",
+        "2026-12-07",
+        "2026-11-30",
+        "2026-11-16",
+        "2026-11-09",
+        "2026-11-02",
+      ],
+      [thanksgivingGap.weekStart],
+      [thanksgivingGap.weekStart],
+      [thanksgivingGap.weekStart],
+    ],
+  );
+  assert.equal(h.state.connections, 5);
+  assert.deepEqual(h.state.alerts, []);
 });
 
 test("successful but incomplete publication retries only the unfinished week", async (t) => {
