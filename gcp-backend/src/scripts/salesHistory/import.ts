@@ -89,11 +89,11 @@ async function verify(db: Client) {
     ),
     "Source comparison failed",
   );
+  const mooyah = audit.rows.find(
+    (r) => r.brand_key === "mooyah" && r.grain === "daily",
+  );
   assert.equal(
-    Number(
-      audit.rows.find((r) => r.brand_key === "mooyah" && r.grain === "daily")
-        .par_added,
-    ),
+    Number(mooyah.par_added) + Number(mooyah.par_replaced),
     review.rows.find((r) => r.disposition === "included")?.days,
   );
   const controls = await db.query(
@@ -114,6 +114,48 @@ async function verify(db: Client) {
   return review.rows;
 }
 
+async function northborough(db: Client) {
+  const state = await db.query(
+    "SELECT to_regclass('sales_history.mooyah_plum_reports') IS NULL AS initial, to_regclass('sales_history.par_store_profiles') IS NOT NULL AS registered",
+  );
+  assert(
+    state.rows[0].registered,
+    "Register the PAR stores before applying their POS transition",
+  );
+  if (state.rows[0].initial) {
+    await db.query(
+      "CREATE TEMP TABLE prior_daily ON COMMIT DROP AS TABLE sales_history.sales_daily",
+    );
+    await db.query(
+      readFileSync(
+        join(
+          __dirname,
+          "../../migrations/0102_northborough_pos_transition.sql",
+        ),
+        "utf8",
+      ),
+    );
+    const delta = await db.query(
+      readFileSync(join(__dirname, "transition-delta.sql"), "utf8"),
+    );
+    console.table(delta.rows);
+    assert.deepEqual(
+      delta.rows,
+      [{ removed: 5, added: 5, replacements: 5, checks_delta: 402 }],
+      "Unexpected daily changes during PAR cutover",
+    );
+  }
+  const check = await db.query(
+    readFileSync(join(__dirname, "transition-control.sql"), "utf8"),
+  );
+  assert.deepEqual(
+    check.rows,
+    [{ matches_par: true, matches_plum: true, preserved: 5 }],
+    "PAR or Plum cutover checks failed",
+  );
+  return state.rows[0].initial as boolean;
+}
+
 async function main() {
   const { values: flags, positionals } = parseArgs({
     allowPositionals: true,
@@ -121,27 +163,30 @@ async function main() {
       apply: { type: "boolean" },
       verify: { type: "boolean" },
       "register-stores": { type: "boolean" },
+      northborough: { type: "boolean" },
       branch: { type: "string" },
     },
   });
   const directory = flags["register-stores"];
+  const transition = flags.northborough;
+  assert(!(directory && transition), "Choose a single migration");
+  const noFiles = flags.verify || directory || transition;
   assert(
-    !(flags.verify && (flags.apply || directory)),
+    !(flags.verify && (flags.apply || directory || transition)),
     "--verify cannot be combined with a write mode",
   );
   assert(
-    flags.branch && positionals.length === (flags.verify || directory ? 0 : 2),
-    "Expected --branch <Neon branch ID> and --verify, [--apply] --register-stores or [--apply] <history dir> <current dir>",
+    flags.branch && positionals.length === (noFiles ? 0 : 2),
+    "Expected --branch <Neon branch ID> and --verify, [--apply] --register-stores or [--apply] --northborough or [--apply] <history dir> <current dir>",
   );
   const url = process.env.DATABASE_URL_UNPOOLED;
   assert(
     url && !new URL(url).hostname.includes("-pooler."),
     "A direct DATABASE_URL_UNPOOLED is required",
   );
-  const archive =
-    flags.verify || directory
-      ? null
-      : readParArchive(positionals[0], positionals[1]);
+  const archive = noFiles
+    ? null
+    : readParArchive(positionals[0], positionals[1]);
   if (archive) {
     for (const part of ["days", "periods", "hours"] as const)
       assert.equal(archive[part].length, release[part], part);
@@ -170,7 +215,7 @@ async function main() {
     );
     assert.equal(target.rows[0].branch, flags.branch, "Wrong Neon branch");
     let initial = false;
-    if (archive || directory) {
+    if (archive || directory || transition) {
       const lock = await db.query(
         "SELECT pg_try_advisory_xact_lock(hashtext('sales_history.par_archive')) AS acquired",
       );
@@ -260,8 +305,15 @@ async function main() {
         "Directory checks failed",
       );
     }
+    if (transition) initial = await northborough(db);
     const review = await verify(db);
-    if (initial && directory) {
+    if (initial && transition) {
+      assert.deepEqual(
+        Object.fromEntries(review.map((r) => [r.disposition, r.days])),
+        { included: 33408 },
+        "Expected all archived PAR days to be selected",
+      );
+    } else if (initial && directory) {
       assert.deepEqual(
         Object.fromEntries(review.map((r) => [r.disposition, r.days])),
         { included: 33403, overlap: 5 },
@@ -277,9 +329,11 @@ async function main() {
     if (flags.apply && initial) {
       await db.query("COMMIT");
       console.log(
-        directory
-          ? "Committed verified restaurant directory."
-          : "Committed verified sales history.",
+        transition
+          ? "Committed verified Northborough POS transition."
+          : directory
+            ? "Committed verified restaurant directory."
+            : "Committed verified sales history.",
       );
     } else {
       await db.query("ROLLBACK");

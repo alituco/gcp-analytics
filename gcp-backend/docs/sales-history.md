@@ -26,7 +26,7 @@ any future reader, including aggregate queries, exports and comparisons.
 | --- | --- | --- |
 | Dunn | Resolved daily history with separate metric sources, including legacy checks and audited corrections | Existing serving hours |
 | Rusty Taco | Canonical daily POS, active per-field overrides, serving traffic fallback on eligible Plum days | Toast during assigned periods. Otherwise use a whole valid native Plum report, falling back to serving hours when unavailable |
-| MOOYAH | Eligible Plum days, including confirmed zeroes, then PAR within mapped historical dates | Dated Plum hours only |
+| MOOYAH | Plum by default, including confirmed zeroes. A reviewed PAR interval takes priority before its Plum start date. PAR also fills missing days within mapped dates | Dated Plum hours only |
 
 ## Import and verify
 
@@ -89,8 +89,28 @@ Join `sales_history.store_directory` to the daily view on `brand_key` and
 dated snapshot. Historical owners may differ. Never derive permissions,
 invoices or royalty obligations from the labels.
 
-The five Northborough dates retain their prior Plum values. No change to
-the POS transition rule is part of the directory migration.
+## Northborough daily POS transition
+
+After registration, apply migration 0102 separately on a test branch and
+then on the intended reporting branch.
+
+```sh
+npm run sales:history -- --branch "$BRANCH_ID" --northborough
+npm run sales:history -- --branch "$BRANCH_ID" --northborough --apply
+```
+
+Store 257 uses PAR through January 20, 2026, and Plum from January 21.
+The mapping stores the first Plum business date. The selection only
+excludes a Plum row when an eligible PAR day actually exists for that store.
+The five original Plum amounts and transaction counts remain visible in
+`par_review` next to the PAR amounts. The hourly view is independent.
+
+The migration checks full-row differences against the previous daily result
+for every brand and requires exactly five dated replacements. The corrected
+totals must match both PAR summaries, and the first positive Plum day must
+retain its source. Reconciliation counts the five replacements separately
+from new dates. A repeat invocation verifies the transition without rewriting
+it. Other stores retain their original source rules.
 
 ## Exceptions and rollback
 
@@ -107,7 +127,7 @@ numbers. The mapping is limited to the first and last dates in the daily
 archive for that store. If a directory match disappears, the row returns to
 review. Keep the original PAR and Plum values for overlapping dates.
 
-Both operations roll back their own transaction on failure. The existing
+Each operation rolls back its own transaction on failure. The existing
 sales readers continue to use their original sources. After registration,
 renaming the reporting schema alone does not reverse directory additions.
 Check for new references and ownership before any directory correction.

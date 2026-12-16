@@ -87,7 +87,11 @@ WITH toast AS (
     AS b(hour integer, "netCents" bigint, checks integer)
   UNION ALL
   SELECT 'import', 'mooyah', m.store_id, d.business_date, NULL,
-         d.net_sales_cents, d.trans_count, 'par_pos', 'par_pos', false
+         d.net_sales_cents, d.trans_count, 'par_pos', 'par_pos',
+         -- Independent replay of the single approved cutover. Older archive
+         -- installs have no plum_start_date column and keep Plum priority.
+         d.store_number='257' AND d.business_date < DATE '2026-01-21'
+           AND (to_jsonb(m)->>'plum_start_date')::date IS NOT DISTINCT FROM DATE '2026-01-21'
   FROM sales_history.par_daily d JOIN sales_history.par_store_map m
     ON d.store_number = m.store_number AND d.business_date >= m.valid_from
     AND (m.valid_through IS NULL OR d.business_date <= m.valid_through)
@@ -125,8 +129,8 @@ WITH toast AS (
               WHEN new_n > 0 AND old_n = 0 THEN 'added'
               WHEN new_n > 0 AND (old_cents, old_checks) IS DISTINCT FROM (new_cents, new_checks) THEN 'mismatched'
               WHEN new_n > 0 THEN 'matched' END AS outcome,
-         -- Only Rusty's routed native reports can supersede existing rows.
-         -- An overlapping PAR day must leave MOOYAH Plum untouched.
+         -- A prior row can only be retired by a native Rusty report
+         -- or a reviewed PAR day preceding the Plum cutover.
          retired OR (old_n = 0 AND import_n > 0) AS use_import
   FROM per_key
 ), validated AS (
@@ -146,10 +150,11 @@ SELECT brand_key, grain, sum(old_n)::bigint AS existing_rows, sum(new_n)::bigint
        count(*) FILTER (WHERE outcome = 'missing') AS missing,
        count(*) FILTER (WHERE outcome = 'mismatched') AS mismatched,
        count(*) FILTER (WHERE outcome = 'added') AS added,
-       count(*) FILTER (WHERE NOT unexpected AND retired AND outcome = 'missing') AS native_removed,
-       count(*) FILTER (WHERE NOT unexpected AND retired AND outcome = 'mismatched') AS native_changed,
+       count(*) FILTER (WHERE NOT unexpected AND retired AND grain = 'hourly' AND outcome = 'missing') AS native_removed,
+       count(*) FILTER (WHERE NOT unexpected AND retired AND grain = 'hourly' AND outcome = 'mismatched') AS native_changed,
        count(*) FILTER (WHERE NOT unexpected AND use_import AND grain = 'hourly' AND outcome = 'added') AS native_added,
        count(*) FILTER (WHERE NOT unexpected AND use_import AND grain = 'daily' AND outcome = 'added') AS par_added,
+       count(*) FILTER (WHERE NOT unexpected AND use_import AND grain = 'daily' AND old_n = 1 AND import_n = 1) AS par_replaced,
        count(*) FILTER (WHERE old_n > 1 OR import_n > 1 OR new_n > 1) AS duplicate_keys,
        count(*) FILTER (WHERE unexpected) AS unexpected
 FROM validated
