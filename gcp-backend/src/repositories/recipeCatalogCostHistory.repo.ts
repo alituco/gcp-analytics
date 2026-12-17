@@ -1,6 +1,7 @@
 import {
   changedReviewedPack,
-  reviewedPurchaseCtes,
+  historyReviewedPurchaseCtes,
+  viewerPurchaseCtes,
   scopedReviewedPurchaseCtes,
 } from "./recipeCatalogReviewedPurchases";
 import { loadViewerStoreRoster } from "./recipeViewerStoreRoster";
@@ -38,8 +39,12 @@ import {
   type MonthlyPurchase,
 } from "../services/recipeCatalog/costing/recipeCostHistory";
 
+type ViewerRoster = NonNullable<
+  Awaited<ReturnType<typeof loadViewerStoreRoster>>
+>;
+
 type PurchaseSnapshot =
-  | { kind: "current"; date?: string }
+  | { kind: "current"; date?: string; viewerRoster?: ViewerRoster }
   | { kind: "measurements"; date: string };
 
 async function loadLinkedPurchases(
@@ -75,6 +80,28 @@ async function loadLinkedPurchases(
     ingredients,
   ];
   if (cutoff) purchaseParams.push(cutoff);
+  let storeFilter = "";
+  let omittedStores = false;
+  let purchaseCtes = snapshot
+    ? scopedReviewedPurchaseCtes
+    : historyReviewedPurchaseCtes;
+  if (snapshot?.kind === "current" && snapshot.viewerRoster) {
+    // Keep raw invoice store IDs through ranking. Several keys can resolve to
+    // one Plum store, and the resolver honors confirmed aliases before prefixes.
+    const roster = snapshot.viewerRoster;
+    const { rows } = await db.query<{ store_id: string }>(
+      `SELECT DISTINCT o.store_id FROM recipe_catalog.purchase_observations o
+       WHERE o.brand_key=$1 AND o.import_id=ANY($2::uuid[])`,
+      [brandKey, importIds],
+    );
+    const ids = rows
+      .filter((row) => roster.resolve(row.store_id) !== null)
+      .map((row) => row.store_id);
+    omittedStores = ids.length < rows.length;
+    purchaseParams.push(ids);
+    storeFilter = `AND o.store_id=ANY($${purchaseParams.length}::text[])`;
+    purchaseCtes = viewerPurchaseCtes(storeFilter);
+  }
   // Rank eligible observation IDs before fetching workbook metadata or grouping packs.
   // For a current summary, keep a future-only store in the location picker: the
   // calculator already ignores its future price. Reviews need only prices to date.
@@ -94,7 +121,7 @@ async function loadLinkedPurchases(
            ), scoped_cost_observations AS MATERIALIZED (
              SELECT o.*,links.ingredient_id FROM cost_observations o
              JOIN links ON links.product_id=o.product_id
-             WHERE o.brand_key=$1 AND o.import_id=ANY($2::uuid[])
+             WHERE o.brand_key=$1 AND o.import_id=ANY($2::uuid[]) ${storeFilter}
            ), observations AS (
              SELECT ${snapshotColumns} ${snapshotSource}
              WHERE ${snapshotWindow} AND o.status='eligible' AND ${casePurchase}
@@ -128,7 +155,7 @@ async function loadLinkedPurchases(
       purchase_description?: string;
     }
   >(
-    `WITH ${snapshot ? scopedReviewedPurchaseCtes : reviewedPurchaseCtes} ${latestRows} SELECT link.ingredient_id,o.product_id,product.supplier,product.sku,link.mapping_status,
+    `WITH ${purchaseCtes} ${latestRows} SELECT link.ingredient_id,o.product_id,product.supplier,product.sku,link.mapping_status,
            concat(product.name,' (',product.supplier,' ',product.sku,')') AS product_name,
            COALESCE(NULLIF(o.raw_data->>'UPC',''),NULLIF(o.raw_data->>'Master UPC',''),o.raw_data->>'DC Product UPC') AS purchase_gtin,
            o.raw_data->>'DC Product Desc' AS purchase_description,
@@ -154,6 +181,18 @@ async function loadLinkedPurchases(
          GROUP BY link.ingredient_id,o.product_id,o.purchase_date,o.store_id,o.pack,link.brand_key,link.product_id,product.id,reviewed.decision,COALESCE(NULLIF(o.raw_data->>'UPC',''),NULLIF(o.raw_data->>'Master UPC',''),o.raw_data->>'DC Product UPC'),o.raw_data->>'DC Product Desc'`,
     purchaseParams,
   );
+  // The legacy path checks for measurements before dropping excluded stores.
+  // If only those stores have usable rows, keep that check (and its effective
+  // date) without ever showing their prices. This retry has no roster filter.
+  if (!result.rows.length && omittedStores && snapshot?.kind === "current")
+    return loadLinkedPurchases(
+      brandKey,
+      importIds,
+      ingredients,
+      { kind: "current", date: snapshot.date },
+      cutoff,
+      db,
+    );
   return result.rows.map((row) => {
     // A saved good match resolves only product equivalence. Keep its origin
     // and any separate portion, yield or density assumptions unchanged.
@@ -754,9 +793,22 @@ type PriceContext = NonNullable<
 export async function loadViewerContext(
   ...args: Parameters<typeof loadRecipePriceContext>
 ) {
+  const [brand, recipeId, , preview, snapshot, db = pool] = args;
+  // Only narrow the current viewer list. Admin flag checks and previews must
+  // retain the original purchase scope, as must individual recipe histories.
+  let roster = null;
+  if (
+    brand === "mooyah" &&
+    !recipeId &&
+    !preview &&
+    snapshot?.kind === "current"
+  ) {
+    roster = await loadViewerStoreRoster(brand, db);
+    if (roster) args[4] = { ...snapshot, viewerRoster: roster };
+  }
   const context = await loadRecipePriceContext(...args);
-  const roster =
-    context || !args[1] ? await loadViewerStoreRoster(args[0]) : null;
+  if (!roster && (context || !recipeId))
+    roster = await loadViewerStoreRoster(brand, db);
   if (context && roster)
     context.purchases = roster.purchases(context.purchases);
   return { context, roster };
@@ -912,6 +964,14 @@ export async function getCatalogLatestRecipeCosts(
     undefined,
     brandKey === "mooyah" ? { kind: "current", date: asOf } : undefined,
   );
+  return summarizeCatalogPrices({ context, roster }, locationId, priceYear);
+}
+
+export function summarizeCatalogPrices(
+  { context, roster }: Awaited<ReturnType<typeof loadViewerContext>>,
+  locationId?: string,
+  priceYear?: CatalogPriceYear,
+) {
   const costs = new Map<
     string,
     NonNullable<ReturnType<typeof latestCatalogCost>>

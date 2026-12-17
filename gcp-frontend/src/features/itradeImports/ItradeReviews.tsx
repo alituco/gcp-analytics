@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import panelStyles from "./ItradeImports.module.css";
 import { withBase } from "@/src/lib/api/client";
+import { notifyPricingChange } from "../recipeCatalog/pricingRevision";
 import { getRecipeEditorOptions } from "../recipeCatalog/recipeEditorApi";
 import { businessDate } from "../recipeCatalog/recipeEditorDisplay";
 import styles from "./ItradeReviews.module.css";
@@ -142,6 +143,7 @@ function Review({
           }),
         }),
       );
+      notifyPricingChange();
       onSaved(item.name);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save this review.");

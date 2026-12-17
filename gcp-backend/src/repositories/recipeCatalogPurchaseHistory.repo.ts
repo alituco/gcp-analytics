@@ -1,6 +1,6 @@
 import {
   changedReviewedPack,
-  reviewedPurchaseCtes,
+  productReviewedPurchaseCtes,
 } from "./recipeCatalogReviewedPurchases";
 import { createHash } from "node:crypto";
 import { pool } from "../config/db";
@@ -67,12 +67,15 @@ export async function getLinkedIngredientPurchaseHistory(
     }[]
   >,
   priceYear?: CatalogPriceYear,
-  options: { includeRejected?: boolean } = {},
+  options: { includeRejected?: boolean; signal?: AbortSignal } = {},
 ) {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const ids = [
     ...new Set([...products.values()].flat().map((p) => p.productId)),
   ];
-  if (!ids.length) return getCatalogPurchaseHistory(brandKey, null, priceYear);
+  if (!ids.length)
+    return getCatalogPurchaseHistory(brandKey, null, priceYear, signal);
   // A product may be a wrong match for one ingredient and a valid match for
   // another. Keep its standalone purchasing history, but omit only the rejected
   // ingredient/product pairs from combined ingredient prices.
@@ -105,16 +108,29 @@ export async function getLinkedIngredientPurchaseHistory(
     ...new Set([...includedProducts.values()].flat().map((p) => p.productId)),
   ];
   if (!includedIds.length)
-    return getCatalogPurchaseHistory(brandKey, null, priceYear);
-  const histories = new Map(
-    await Promise.all(
-      includedIds.map(
-        async (id) =>
-          [
-            id,
-            await getCatalogPurchaseHistory(brandKey, id, priceYear),
-          ] as const,
-      ),
+    return getCatalogPurchaseHistory(brandKey, null, priceYear, signal);
+  // Take one product per worker at a time. A canceled ingredient cannot leave
+  // all of its remaining products queued behind another request.
+  const histories = new Map<
+    string,
+    Awaited<ReturnType<typeof getCatalogPurchaseHistory>>
+  >();
+  const pending = includedIds.values();
+  async function loadProducts() {
+    for (const id of pending) {
+      const history = await getCatalogPurchaseHistory(
+        brandKey,
+        id,
+        priceYear,
+        signal,
+      );
+      histories.set(id, history);
+    }
+  }
+  await Promise.all(
+    Array.from(
+      { length: Math.min(historyConcurrency, includedIds.length) },
+      loadProducts,
     ),
   );
   const metadata = {
@@ -132,8 +148,9 @@ export async function getLinkedIngredientPurchaseHistory(
     excludedObservationCount: 0,
     exclusions: {} as Record<string, number>,
   };
-  for (const history of histories.values()) {
-    const m = history.priceHistoryMetadata;
+  // Merge metadata in link order, regardless of completion order.
+  for (const id of includedIds) {
+    const m = histories.get(id)!.priceHistoryMetadata;
     metadata.sourceFiles = [
       ...new Set([...metadata.sourceFiles, ...m.sourceFiles]),
     ];
@@ -216,10 +233,58 @@ export async function getLinkedIngredientPurchaseHistory(
   return { priceHistory: series, priceHistoryMetadata: metadata };
 }
 
+// Each product runs its source, status and daily-price queries sequentially.
+// Share two slots across simultaneous ingredient and product requests so a
+// single large ingredient cannot occupy the entire five-connection pool.
+const historyConcurrency = 2;
+const historyWaiters: (() => void)[] = [];
+let availableHistorySlots = historyConcurrency;
+
+function waitForHistorySlot(signal?: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    function resume() {
+      signal?.removeEventListener("abort", cancel);
+      resolve();
+    }
+    function cancel() {
+      const index = historyWaiters.indexOf(resume);
+      if (index !== -1) historyWaiters.splice(index, 1);
+      reject(signal?.reason);
+    }
+    historyWaiters.push(resume);
+    signal?.addEventListener("abort", cancel, { once: true });
+  });
+}
+
 export async function getCatalogPurchaseHistory(
   brandKey: string,
   productId: string | null,
   priceYear?: CatalogPriceYear,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
+  if (availableHistorySlots > 0) availableHistorySlots--;
+  else await waitForHistorySlot(signal);
+  try {
+    signal?.throwIfAborted();
+    return await loadCatalogPurchaseHistory(
+      brandKey,
+      productId,
+      priceYear,
+      signal,
+    );
+  } finally {
+    const next = historyWaiters.shift();
+    if (next) next();
+    else availableHistorySlots++;
+  }
+}
+
+async function loadCatalogPurchaseHistory(
+  brandKey: string,
+  productId: string | null,
+  priceYear?: CatalogPriceYear,
+  signal?: AbortSignal,
 ) {
   const empty = {
     priceHistory: [] as CatalogPurchaseHistorySeries[],
@@ -278,6 +343,7 @@ export async function getCatalogPurchaseHistory(
     if ((error as { code?: string }).code === "42P01") return empty;
     throw error;
   }
+  signal?.throwIfAborted();
   if (!sources.length) return empty;
   const importIds = sources.map((source) => source.id);
   const metadata = {
@@ -304,7 +370,7 @@ export async function getCatalogPurchaseHistory(
     count: string;
     recovered_count?: string;
   }>(
-    `WITH ${reviewedPurchaseCtes} SELECT o.status,count(*) AS count,count(*) FILTER (WHERE ${approvedPackRecoverySql()}) AS recovered_count FROM cost_observations o ${storeJoin}
+    `WITH ${productReviewedPurchaseCtes} SELECT o.status,count(*) AS count,count(*) FILTER (WHERE ${approvedPackRecoverySql()}) AS recovered_count FROM cost_observations o ${storeJoin}
      JOIN recipe_catalog.purchase_imports imported ON imported.brand_key=o.brand_key AND imported.id=o.import_id AND imported.status='active'
      JOIN recipe_catalog.products product ON product.brand_key=o.brand_key AND product.id=o.product_id
      WHERE o.brand_key = $1 AND o.product_id = $2 AND o.import_id = ANY($3::uuid[])
@@ -312,6 +378,7 @@ export async function getCatalogPurchaseHistory(
        AND o.purchase_date <= LEAST(imported.source_end,make_date(imported.year,12,31)) GROUP BY o.status`,
     [brandKey, productId, importIds],
   );
+  signal?.throwIfAborted();
   for (const row of counts.rows) {
     metadata.matchedObservationCount += Number(row.count);
     const recovered = Number(row.recovered_count ?? 0);
@@ -344,7 +411,7 @@ export async function getCatalogPurchaseHistory(
     observation_count: string;
     stores: CatalogPurchaseHistoryPoint["stores"];
   }>(
-    `WITH ${reviewedPurchaseCtes}, store_totals AS (
+    `WITH ${productReviewedPurchaseCtes}, store_totals AS (
        SELECT o.supplier,o.dc,bool_or(${changedReviewedPack}) AS changed_pack,min(o.pack) AS pack,o.pack_key,o.purchase_date,${storeColumn} AS store_id,
               COALESCE(NULLIF(o.raw_data->>'UPC',''),NULLIF(o.raw_data->>'Master UPC',''),o.raw_data->>'DC Product UPC') AS purchase_gtin,
               o.raw_data->>'DC Product Desc' AS purchase_description,
@@ -368,6 +435,7 @@ export async function getCatalogPurchaseHistory(
      GROUP BY supplier,dc,pack_key,purchase_date,purchase_gtin,purchase_description ORDER BY supplier,dc,pack_key,purchase_date,purchase_gtin`,
     [brandKey, productId, importIds],
   );
+  signal?.throwIfAborted();
   const series = new Map<string, CatalogPurchaseHistorySeries>();
   for (const row of result.rows) {
     const key = JSON.stringify([

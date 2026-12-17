@@ -1,5 +1,6 @@
 import { accessFetch } from "@/src/lib/access/client";
 import { ApiError, withBase } from "@/src/lib/api/client";
+import { notifyPricingChange } from "./pricingRevision";
 import type { CatalogRecipeType, RecipeReviewPointer } from "./types";
 
 export type PurchasePortion = {
@@ -108,6 +109,8 @@ async function editorRequest<T>(
             : "The recipe editor could not complete this request. Please try again.";
     throw new ApiError(message, response.status);
   }
+  if (options?.method === "POST" && !path.endsWith("preview"))
+    notifyPricingChange();
   return response.json() as Promise<T>;
 }
 

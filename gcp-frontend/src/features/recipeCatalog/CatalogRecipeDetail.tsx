@@ -44,6 +44,7 @@ type Props = {
   asOf?: string;
   onAsOfChange?: (date: string) => void;
   onMeasurementSaved?: (message: string) => void;
+  onReviewChange?: (reviewing: boolean) => void;
   initialStoreId?: string | null;
   onStoreChange?: (id: string | null) => void;
   onBack: () => void;
@@ -151,6 +152,7 @@ export function CatalogRecipeDetail({
   asOf,
   onAsOfChange,
   onMeasurementSaved,
+  onReviewChange,
   initialStoreId,
   onStoreChange,
   activeTab,
@@ -277,6 +279,12 @@ export function CatalogRecipeDetail({
     return byLine;
   }, [flags, isPrep, recipe, summary]);
   const activeQuestions = openedLine ? questionsByLine.get(openedLine) : null;
+  const reviewing = Boolean(activeQuestions?.length && flags);
+  useEffect(() => {
+    if (!reviewing) return;
+    onReviewChange?.(true);
+    return () => onReviewChange?.(false);
+  }, [reviewing, onReviewChange]);
   const yieldQuestions = questionsByLine.get("yield");
   const canReview = canEdit && flags?.canReview === true;
   const futureMeasurement = useMemo(() => {

@@ -6,6 +6,8 @@ import {
   getCatalogRecipeCostHistory,
   getCatalogRecipeCurrentCost,
   loadRecipePriceContext,
+  loadViewerContext,
+  summarizeCatalogPrices,
   getCatalogLatestRecipeCosts,
   getCatalogMealRecipePrices,
   previewCatalogRecipeCost,
@@ -20,6 +22,12 @@ import type { RecipeFlag } from "../services/recipeCatalog/costing/recipeFlags";
 import tractor from "../services/recipeCatalog/rules/drinks/tractorServingEstimate.v1.json";
 
 function rosterFixture(sql: string, keys: string[]) {
+  if (
+    sql.includes(
+      "SELECT DISTINCT o.store_id FROM recipe_catalog.purchase_observations",
+    )
+  )
+    return { rows: keys.map((store_id) => ({ store_id })) };
   if (sql.includes("JOIN public.mooyah_plum_franchisees"))
     return {
       rows: keys.map((storeKey) => ({
@@ -82,6 +90,191 @@ function isMeasurementLookup(sql: string) {
     sql.includes("FROM recipe_catalog.prep_batch_measurements")
   );
 }
+
+test("the viewer list scopes raw purchases to activated stores, preserving aliases and the as-of cutoff on one client", async (t) => {
+  t.mock.method(pool, "query", async () => assert.fail("escaped transaction"));
+  const sourceIds = ["annual", "incremental"];
+  const activeIds = ["00356:Rockwall", "alias:Rockwall"];
+  const excludedId = "356:excluded alias";
+  const date = "2026-05-01";
+  let reads = 0;
+  const query = async (sql: string, params: unknown[]) => {
+    if (sql.includes("JOIN public.mooyah_plum_franchisees"))
+      return {
+        rows: [
+          { storeKey: "356", displayName: "Rockwall", included: true },
+          { storeKey: "332", displayName: "Wellington", included: false },
+          { storeKey: "111", displayName: "No invoices", included: true },
+        ],
+      };
+    if (sql.includes("FROM recipe_catalog.purchase_store_aliases"))
+      return {
+        rows: [
+          { invoice_store_id: activeIds[1], plum_store_key: "356" },
+          { invoice_store_id: excludedId, plum_store_key: "332" },
+        ],
+      };
+    if (isMeasurementLookup(sql)) return { rows: [] };
+    if (sql.includes("WITH RECURSIVE"))
+      return {
+        rows: [
+          {
+            id: "r",
+            sourceId: "r",
+            name: "Recipe",
+            kind: "menu",
+            components: [
+              {
+                id: "line",
+                name: "Input",
+                ingredientId: "i",
+                quantity: "1",
+                unit: "lb",
+                childId: null,
+              },
+            ],
+          },
+        ],
+      };
+    if (sql.includes("FROM recipe_catalog.purchase_imports"))
+      return {
+        rows: sourceIds.map((id) => ({
+          id,
+          year: 2026,
+          source_start: "2026-01-01",
+          source_end: "2026-12-31",
+        })),
+      };
+    if (sql.includes("SELECT DISTINCT o.store_id")) {
+      assert.deepEqual(params, ["mooyah", sourceIds]);
+      return {
+        rows: [...activeIds, excludedId, "332", "999"].map((store_id) => ({
+          store_id,
+        })),
+      };
+    }
+    reads++;
+    assert.deepEqual(params, ["mooyah", sourceIds, ["i"], date, activeIds]);
+    assert.equal(sql.match(/o\.store_id=ANY\(\$5::text\[\]\)/g)?.length, 4);
+    assert.match(sql, /o\.purchase_date <= \$4::date/);
+    assert.match(
+      sql,
+      /PARTITION BY o\.ingredient_id,o\.product_id,o\.store_id/,
+    );
+    return {
+      rows: activeIds.map((store_id, i) => ({
+        ingredient_id: "i",
+        product_id: "p",
+        store_id,
+        pack: "1 x 1 LB",
+        date,
+        month: "2026-05",
+        spend: i ? "8" : "4",
+        cases: "1",
+      })),
+    };
+  };
+  const db = { query } as unknown as Pick<typeof pool, "query">;
+  const viewer = await loadViewerContext(
+    "mooyah",
+    undefined,
+    undefined,
+    undefined,
+    { kind: "current", date },
+    db,
+  );
+  assert.deepEqual(
+    viewer.context?.purchases.map((r) => r.store_id),
+    ["356", "356"],
+  );
+  assert.equal(summarizeCatalogPrices(viewer).costs.get("r")?.total, "6");
+  assert.equal(
+    summarizeCatalogPrices(viewer, "356").costs.get("r")?.total,
+    "6",
+  );
+  assert.equal(
+    summarizeCatalogPrices(viewer, "111").costs.get("r")?.total,
+    null,
+  );
+  assert.equal(reads, 1);
+});
+
+test("excluded stores cannot supply prices but their presence still allows dated measurements after the last invoice", async (t) => {
+  const date = "2026-10-12";
+  t.mock.method(pool, "query", async (sql: string) => {
+    if (sql.includes("SELECT DISTINCT o.store_id"))
+      return { rows: [{ store_id: "hidden" }] };
+    const fixture = rosterFixture(sql, ["open"]);
+    if (fixture) return fixture;
+    if (sql.includes("FROM recipe_catalog.ingredient_measurements"))
+      return {
+        rows: [
+          {
+            ingredientId: "i",
+            productId: "p",
+            purchaseUnit: "fl_oz",
+            weightOz: 2,
+            effectiveDate: date,
+          },
+        ],
+      };
+    if (isMeasurementLookup(sql)) return { rows: [] };
+    if (sql.includes("WITH RECURSIVE"))
+      return {
+        rows: [
+          {
+            id: "r",
+            sourceId: "r",
+            name: "Item",
+            kind: "menu",
+            components: [
+              {
+                id: "line",
+                name: "Input",
+                ingredientId: "i",
+                quantity: "1",
+                unit: "lb",
+                childId: null,
+              },
+            ],
+          },
+        ],
+      };
+    if (sql.includes("FROM recipe_catalog.purchase_imports"))
+      return {
+        rows: [
+          {
+            id: "a",
+            year: 2026,
+            source_start: "2026-08-01",
+            source_end: "2026-08-31",
+          },
+        ],
+      };
+    if (sql.includes("o.store_id=ANY")) return { rows: [] };
+    return {
+      rows: [
+        {
+          ingredient_id: "i",
+          product_id: "p",
+          store_id: "hidden",
+          date: "2026-08-10",
+          pack: "1 x 1 LB",
+          cases: "1",
+          spend: "1",
+        },
+      ],
+    };
+  });
+  const result = await getCatalogLatestRecipeCosts(
+    "mooyah",
+    undefined,
+    undefined,
+    date,
+  );
+  assert.equal(result.asOf, date);
+  assert.equal(result.costs.get("r")?.total, null);
+});
 
 test("unknown recipe does not query purchasing data", async (t) => {
   let calls = 0;
@@ -768,6 +961,15 @@ test("history restricts prices to active import and approved ingredient links, p
       return { rows: [{ id: "active" }] };
     }
     assert.deepEqual(params, ["mooyah", ["active"], ["input"]]);
+    assert.equal(
+      sql.match(/scoped_link\.ingredient_id=ANY\(\$3::uuid\[\]\)/g)?.length,
+      3,
+    );
+    assert.match(sql, /recipe_catalog\.itrade_case_quantity\(/);
+    assert.doesNotMatch(
+      sql,
+      /recipe_catalog\.itrade_format_prices|latest_rows AS MATERIALIZED|o\.store_id=ANY/,
+    );
     assert.match(sql, /source_data->'links'->0->>'costingPack'/);
     assert.match(sql, /source_data->'links'->0->>'conversionReason'/);
     assert.match(sql, /link.mapping_status IN \('accepted','source_match'\)/);
@@ -1129,7 +1331,7 @@ test("explicit 2026 selection binds its active import and cutoff in price querie
         ],
       };
     }
-    assert.deepEqual(params, ["mooyah", ["2026-import"], ["i"]]);
+    assert.deepEqual(params, ["mooyah", ["2026-import"], ["i"], ["A"]]);
     assert.match(
       sql,
       /purchase_date >= GREATEST\(imported.source_start,make_date\(imported.year,1,1\)\)/,
@@ -1524,7 +1726,12 @@ test("named Tractor detail histories load yield validation dependencies without 
               },
             ],
           };
-        assert.deepEqual(params, ["mooyah", ["active"], ["concentrate"]]);
+        assert.deepEqual(
+          params,
+          sql.includes("latest_rows AS MATERIALIZED")
+            ? ["mooyah", ["active"], ["concentrate"], ["A"]]
+            : ["mooyah", ["active"], ["concentrate"]],
+        );
         return {
           rows: [
             {

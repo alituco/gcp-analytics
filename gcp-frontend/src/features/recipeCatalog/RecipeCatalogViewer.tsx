@@ -119,7 +119,13 @@ export default function RecipeCatalogViewer({
   const router = useRouter();
   const recipeId = parseCatalogId(router.query.recipeId);
   const invalidRecipe = router.query.recipeId !== undefined && !recipeId;
-  const { openProduct, openIngredient } = useCatalogDrawers();
+  const {
+    openProduct,
+    openIngredient,
+    priceVersion,
+    pricesSaved,
+    setReviewing,
+  } = useCatalogDrawers();
 
   const [canEdit, setCanEdit] = useState<boolean | null>(null);
   const [selectedTab, setSelectedTab] = useState<{
@@ -145,7 +151,8 @@ export default function RecipeCatalogViewer({
   const isEditor = editorRequest && canEdit !== false;
   const denyEditor = useCallback(() => setCanEdit(false), []);
   const [savedMessage, setSavedMessage] = useState("");
-  const [reload, setReload] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const reload = `${priceVersion}:${retry}`;
   const [priceRetry, setPriceRetry] = useState(0);
   const [detailState, setDetailState] =
     useState<LoadResult<CatalogRecipe> | null>(null);
@@ -351,7 +358,7 @@ export default function RecipeCatalogViewer({
             : backToList()
         }
         onSaved={(id, date, yieldOnly) => {
-          setReload((value) => value + 1);
+          pricesSaved();
           setSavedMessage(
             yieldOnly
               ? "Batch yield updated for every date that uses the same batch recipe."
@@ -363,7 +370,7 @@ export default function RecipeCatalogViewer({
               : { recipeId: id, ...(asOf ? { asOf: date } : {}) },
           );
         }}
-        onMeasurementChanged={() => setReload((value) => value + 1)}
+        onMeasurementChanged={pricesSaved}
       />
     );
   } else if (!router.isReady || needsDetail || loadingList) {
@@ -388,7 +395,7 @@ export default function RecipeCatalogViewer({
         <BackButton label="Back to recipes" onClick={backToList} />
         <ErrorView
           message={detailError}
-          onRetry={() => setReload((value) => value + 1)}
+          onRetry={() => setRetry((value) => value + 1)}
         />
       </>
     );
@@ -398,9 +405,10 @@ export default function RecipeCatalogViewer({
         key={`${detail.recipeId}:latest`}
         recipe={detail}
         recipeSummaries={recipeSummaries}
+        onReviewChange={setReviewing}
         onMeasurementSaved={(message) => {
           setSavedMessage(message);
-          setReload((value) => value + 1);
+          pricesSaved();
         }}
         canEdit={canEdit === true}
         activeTab={
@@ -457,7 +465,7 @@ export default function RecipeCatalogViewer({
     content = (
       <ErrorView
         message={listError}
-        onRetry={() => setReload((value) => value + 1)}
+        onRetry={() => setRetry((value) => value + 1)}
       />
     );
   } else {

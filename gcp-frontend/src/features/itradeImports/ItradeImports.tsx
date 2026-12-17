@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import Seo from "@/shared/layouts-components/seo/seo";
 import { withBase } from "@/src/lib/api/client";
+import { notifyPricingChange } from "../recipeCatalog/pricingRevision";
 import { ImportPreview, type ImportResult } from "./ImportPreview";
 import ItradeReviews from "./ItradeReviews";
 import { WeeklyCoverage } from "./WeeklyCoverage";
@@ -64,6 +65,7 @@ export function ItradeImports() {
         throw new Error("Could not complete the upload. Please try again.");
       }
       setResult(data);
+      if (data.status === "imported") notifyPricingChange();
       if (data.status === "imported" || data.status === "already_imported") {
         setCoverageVersion((version) => version + 1);
       }

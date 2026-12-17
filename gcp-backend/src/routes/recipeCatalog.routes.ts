@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from "express";
 import {
+  getRecipePricingRevision,
   getRecipeCatalogCostHistory,
   getRecipeCatalogIngredient,
   getRecipeCatalogProduct,
@@ -34,6 +35,11 @@ const privateResponse: RequestHandler = (_req, res, next) => {
   next();
 };
 recipeCatalogRoutes.use("/recipe-catalog/:brandKey", privateResponse);
+recipeCatalogRoutes.get(
+  "/recipe-catalog/:brandKey/pricing-revision",
+  requireAuth,
+  getRecipePricingRevision,
+);
 recipeCatalogRoutes.post(
   "/recipe-catalog/:brandKey/editor/flag-cost-preview",
   requireAuth,

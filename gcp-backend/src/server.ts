@@ -1,3 +1,4 @@
+import { startRecipePriceRefresh } from "./repositories/recipePriceSnapshots.repo";
 import { createApp } from "./app";
 import { env } from "./config/env";
 import { startRustyPlumScheduler } from "./services/rusty/rustyPlumManualSend.service";
@@ -14,6 +15,7 @@ startPortalWorkerMonitor();
 
 app.listen(env.PORT, () => {
   console.log(`Backend listening on http://localhost:${env.PORT}`);
+  if (env.IS_PRODUCTION) startRecipePriceRefresh();
   startRustyPlumScheduler();
   startDunnDailyReportScheduler();
   startPlumIngestionScheduler();

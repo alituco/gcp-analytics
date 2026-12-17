@@ -125,8 +125,10 @@ export async function getUserAccessibleStores(
   return rows;
 }
 
-export async function listMooyahPlumReportStores() {
-  const { rows } = await pool.query<{
+export async function listMooyahPlumReportStores(
+  db: Pick<typeof pool, "query"> = pool,
+) {
+  const { rows } = await db.query<{
     storeKey: string;
     displayName: string;
     comp: boolean;

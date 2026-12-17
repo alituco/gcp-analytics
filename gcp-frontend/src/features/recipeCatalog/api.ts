@@ -1,5 +1,6 @@
 import { accessFetch } from "@/src/lib/access/client";
 import { ApiError, apiGet, withBase } from "@/src/lib/api/client";
+import { notifyPricingChange } from "./pricingRevision";
 
 import { parseCatalogId } from "./catalogDisplay";
 import type {
@@ -125,5 +126,6 @@ export async function saveCatalogProductMatchReview(
     }
     throw new ApiError(message, response.status, text);
   }
+  notifyPricingChange();
   return response.json() as Promise<CatalogProductMatchSaveResponse>;
 }

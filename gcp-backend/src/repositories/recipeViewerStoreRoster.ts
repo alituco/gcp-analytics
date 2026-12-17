@@ -3,11 +3,14 @@ import { listMooyahPlumReportStores } from "./stores.repo";
 
 type Store = { storeKey: string; storeName: string };
 
-export async function loadViewerStoreRoster(brandKey: string) {
+export async function loadViewerStoreRoster(
+  brandKey: string,
+  db: Pick<typeof pool, "query"> = pool,
+) {
   if (brandKey !== "mooyah") return null;
   const [roster, mapping] = await Promise.all([
-    listMooyahPlumReportStores(),
-    pool.query<{ invoice_store_id: string; plum_store_key: string }>(
+    listMooyahPlumReportStores(db),
+    db.query<{ invoice_store_id: string; plum_store_key: string }>(
       "SELECT invoice_store_id,plum_store_key FROM recipe_catalog.purchase_store_aliases WHERE brand_key=$1",
       [brandKey],
     ),

@@ -1,3 +1,4 @@
+import { readCatalogPrices } from "./recipePriceSnapshots.repo";
 import { loadViewerStoreRoster } from "./recipeViewerStoreRoster";
 import {
   catalogBusinessDateSql,
@@ -14,7 +15,6 @@ import {
 import { getCatalogRecipeCost } from "./recipeCatalogCosts.repo";
 import {
   latestCatalogCost,
-  getCatalogLatestRecipeCosts,
   getCatalogRecipeCurrentCost,
   getCatalogRecipeCostHistory,
 } from "./recipeCatalogCostHistory.repo";
@@ -97,6 +97,7 @@ export async function getCatalogProduct(
   brandKey: string,
   productId: string,
   priceYear?: CatalogPriceYear,
+  signal?: AbortSignal,
 ) {
   const { rows } = await pool.query<{
     id: string;
@@ -149,9 +150,9 @@ export async function getCatalogProduct(
           ingredients.map((i) => i.ingredient_id),
         ),
         priceYear,
-        { includeRejected: true },
+        { includeRejected: true, signal },
       )
-    : await getCatalogPurchaseHistory(brandKey, productId, priceYear);
+    : await getCatalogPurchaseHistory(brandKey, productId, priceYear, signal);
   return {
     brandKey,
     product: {
@@ -341,7 +342,7 @@ export async function listCatalogRecipes(
 ) {
   const [index, context] = await Promise.all([
     listCatalogRecipeIndex(brandKey, priceYear, includeScheduled, asOf),
-    getCatalogLatestRecipeCosts(brandKey, locationId, priceYear, asOf),
+    readCatalogPrices(brandKey, locationId, priceYear, asOf),
   ]);
   return {
     ...index,
@@ -612,6 +613,7 @@ export async function getCatalogIngredient(
   brandKey: string,
   ingredientId: string,
   priceYear?: CatalogPriceYear,
+  signal?: AbortSignal,
 ) {
   const { rows } = await pool.query<{
     id: string;
@@ -651,6 +653,7 @@ export async function getCatalogIngredient(
     [{ ingredientId, name: ingredient.name }],
     products,
     priceYear,
+    { signal },
   );
   return {
     brandKey,
