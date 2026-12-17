@@ -227,19 +227,24 @@ source period. #3959 retains its prior Plum history through August 10, 2026.
 1. Verify Toast's selected restaurant is Dulles (E) and confirm the first
    trading day. The earliest observed sales are November 10, 2026. The
    scheduler skips earlier dates for #3973.
-2. Register exactly one Rusty Taco store with number `3973` and name
-   `Dulles 2` in the directory with verified ownership. Keep it off the
-   scheduled report list during setup. Neither shared airport nor shared
-   brand implies shared ownership or invoice permissions.
+2. The confirmed owner of **Dulles 2 (#3973)** is **Aero Taco LLC**.
+   The original Dulles IAD (#3959) stays with Affinity LLC.
+   Setup creates Aero Taco LLC if absent and reuses an exact active match.
+   It stops on a conflicting store or ambiguous franchisee. Review existing
+   franchisee access before applying since ownership can confer visibility
+   even while a store is inactive.
 3. Provide a private `reporting.json` outside source control. It contains
    `storeKey`, `displayName`, `firstSale` (YYYY-MM-DD), `timezone`
    (`America/New_York`), `restaurantGuid`, `managementSetGuid`,
    `restaurantSetGuid`, `reportGroupId` and `reportLocationToken` as strings
    from the verified location. From `gcp-backend`, check the target database
    and run `npx tsx src/scripts/configure_toast_store.ts /private/path/reporting.json`
-   for a read-only preview. On approved rollout, repeat with `--apply`.
-   This inserts the reporting configuration, dated Toast route and labor
-   availability in one transaction. Existing mappings are never overwritten.
+   for a read-only preview. Check the store and owner before repeating
+   with `--apply` during the approved rollout.
+   Setup inserts any missing franchisee and store, the reporting configuration,
+   dated Toast route and labor availability in one transaction. A new store
+   starts inactive and outside comparable sales. Setup does not create user
+   accounts, copy invoice settings, or change report recipients.
 4. Validate both locations on closed days before enabling scheduling. Use a
    separate database for testing. The application's ingestion dry run writes
    data and can send alerts. Verify hourly totals against daily sales and order
