@@ -236,7 +236,11 @@ export async function readCatalogPrices(
   } catch (error) {
     warn(error);
   }
-  const key = JSON.stringify([date, scope, asOf]);
+  // An upload can commit while another worker is rebuilding. A fallback
+  // read started after that commit must never reuse a pre-commit calculation.
+  const version = await currentPricingRevision(brandKey).catch(() => null);
+  if (!version) return getCatalogLatestRecipeCosts(...args);
+  const key = JSON.stringify([version, scope, asOf]);
   let inFlight = pending.get(key);
   if (!inFlight) {
     inFlight = getCatalogLatestRecipeCosts(...args).finally(() =>

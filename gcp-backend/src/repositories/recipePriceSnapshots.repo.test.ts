@@ -10,6 +10,7 @@ function stub(name: string, exports: object) {
   const id = load.resolve(name);
   load.cache[id] = { id, filename: id, loaded: true, exports } as NodeModule;
 }
+let blockLive: Promise<void> | undefined;
 let stored: unknown,
   revision = 1,
   valid = true,
@@ -69,6 +70,7 @@ stub("./recipeCatalogCostHistory.repo", {
   summarizeCatalogPrices: (_: unknown, location?: string) => make(location),
   getCatalogLatestRecipeCosts: async (_: unknown, location?: string) => {
     live++;
+    await blockLive;
     return make(location);
   },
 });
@@ -99,7 +101,11 @@ test("one transaction prepares every store together and rejects a superseded bui
 test("only matching current store prices are reused, with live fallback for old dates or incorrect data", async () => {
   startRecipePriceRefresh();
   const before = live;
-  stored = published[1].payload;
+  stored = {
+    ...make("250"),
+    costs: [...make("250").costs],
+    componentCounts: [...make("250").componentCounts],
+  };
   assert.deepEqual(await readCatalogPrices("mooyah", "250"), make("250"));
   assert.equal(live, before);
   await readCatalogPrices("mooyah", "250", 2025);
@@ -144,4 +150,25 @@ test("overlapping reads honor revision boundaries and only cancel after the last
   finish();
   await Promise.all([first, second, third]);
   assert.equal(c.listenerCount("close"), 0);
+});
+
+test("an invoice commit splits in-flight fallbacks for the same scope", async () => {
+  startRecipePriceRefresh();
+  stored = { invalid: true };
+  const count = live;
+  let unblock!: () => void;
+  blockLive = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
+  const one = readCatalogPrices("mooyah");
+  const duplicate = readCatalogPrices("mooyah");
+  await wait();
+  assert.equal(live, count + 1);
+  revision++;
+  const afterCommit = readCatalogPrices("mooyah");
+  await wait();
+  unblock();
+  await Promise.all([one, duplicate, afterCommit]);
+  blockLive = undefined;
+  assert.equal(live, count + 2);
 });
