@@ -1,17 +1,25 @@
 import { setImmediate as yieldToRequests } from "node:timers/promises";
+import { Worker } from "node:worker_threads";
 import { pool } from "../config/db";
 import { centralToday } from "../services/dunn/itemSales/validation";
 import {
   getCatalogLatestRecipeCosts,
+  getCatalogRecipeCostHistory,
   loadViewerContext,
   summarizeCatalogPrices,
 } from "./recipeCatalogCostHistory.repo";
 
-const brand = "mooyah";
-// Bump when the calculation changes even if invoice inputs are unchanged.
-const algorithm = "catalog-v1";
-const allStores = "*";
-const today = "(clock_timestamp() AT TIME ZONE 'America/Chicago')::date";
+import {
+  brand,
+  catalogVersion as algorithm,
+  allStores,
+  historyVersion,
+  historyRefreshNeeded,
+  publishSnapshots,
+  readSnapshot,
+} from "./recipeSnapshotStorage";
+import { isRecipeHistoryChart, recipeHistoryChart } from "./recipeHistoryChart";
+
 type Prices = Awaited<ReturnType<typeof getCatalogLatestRecipeCosts>>;
 type Entry<M> = M extends Map<infer K, infer V> ? [K, V] : never;
 type Saved = Omit<Prices, "costs" | "componentCounts"> & {
@@ -72,44 +80,18 @@ export async function currentPricingRevision(brandKey: string) {
 }
 
 async function cached(scope: string, date: string) {
-  // Join the revision and the payload in the same database snapshot. Stale
-  // generations are never visible, even between a write and a rebuild.
-  const { rows } = await pool.query<{ payload: Saved }>(
-    `SELECT s.payload FROM recipe_catalog.price_snapshots s
-     JOIN recipe_catalog.price_revision r USING(brand_key,revision)
-     WHERE s.brand_key=$1 AND s.business_date=$2 AND s.algorithm=$3 AND s.scope=$4`,
-    [brand, date, algorithm, scope],
-  );
-  return rows[0] ? restore(rows[0].payload, scope) : null;
+  const value = await readSnapshot<Saved>(algorithm, scope, date);
+  return value ? restore(value, scope) : null;
 }
 
-async function build() {
-  const client = await pool.connect();
-  let discard = false;
-  try {
-    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
-    await client.query("SET LOCAL statement_timeout='45s'");
-    const {
-      rows: [state],
-    } = await client.query<{ revision: string; date: string; ready: boolean }>(
-      `SELECT revision::text AS revision, ${today}::text AS date, EXISTS(
-       SELECT FROM recipe_catalog.price_snapshots s WHERE s.brand_key=r.brand_key
-         AND s.revision=r.revision AND s.business_date=${today} AND s.algorithm=$2 AND s.scope=$3
-       ) AS ready FROM recipe_catalog.price_revision r
-       WHERE brand_key=$1 AND pg_try_advisory_xact_lock(hashtext('recipe_catalog:mooyah:price_refresh'))`,
-      [brand, algorithm, allStores],
-    );
-    if (!state || state.ready) {
-      await client.query("COMMIT");
-      return !!state;
-    }
-    const started = Date.now();
+function build() {
+  return publishSnapshots(algorithm, async function* (client, date) {
     const viewer = await loadViewerContext(
       brand,
       undefined,
       undefined,
       undefined,
-      { kind: "current", date: state.date },
+      { kind: "current", date },
       client,
     );
     if (
@@ -117,14 +99,12 @@ async function build() {
       !viewer.roster ||
       !viewer.context.rows.length
     ) {
-      await client.query("ROLLBACK");
-      return false;
+      return;
     }
     const scopes = [
       undefined,
       ...viewer.roster.costLocations.map((s) => s.locationId),
     ];
-    const output = [];
     for (const location of scopes) {
       const prices = summarizeCatalogPrices(viewer, location);
       if (
@@ -132,49 +112,10 @@ async function build() {
         prices.costs.size !== viewer.context.rows.length
       )
         throw new Error("Incomplete recipe snapshot");
-      output.push({ scope: location ?? allStores, payload: serialize(prices) });
+      yield { scope: location ?? allStores, payload: serialize(prices) };
       await yieldToRequests();
     }
-    // Publish the complete set atomically. A concurrent pricing commit causes
-    // the final row lock to fail with 40001, rolling back this entire build.
-    await client.query(
-      `INSERT INTO recipe_catalog.price_snapshots(brand_key,business_date,revision,algorithm,scope,payload)
-       SELECT $1,$2,$3,$4,x.scope,x.payload FROM jsonb_to_recordset($5::jsonb) AS x(scope text,payload jsonb)`,
-      [brand, state.date, state.revision, algorithm, JSON.stringify(output)],
-    );
-    await client.query(
-      `DELETE FROM recipe_catalog.price_snapshots WHERE brand_key=$1
-       AND (business_date<$2 OR revision<$3 OR (algorithm<>$4 AND built_at<now()-interval '1 day'))`,
-      [brand, state.date, state.revision, algorithm],
-    );
-    const final = await client.query(
-      `SELECT FROM recipe_catalog.price_revision WHERE brand_key=$1 AND revision=$2
-       AND ${today}=$3::date FOR SHARE`,
-      [brand, state.revision, state.date],
-    );
-    if (!final.rowCount) {
-      await client.query("ROLLBACK");
-      return false;
-    }
-    await client.query("COMMIT");
-    console.info("[recipe-prices] refreshed", {
-      revision: state.revision,
-      date: state.date,
-      views: scopes.length,
-      recipes: viewer.context.rows.length,
-      ms: Date.now() - started,
-    });
-    return true;
-  } catch (error) {
-    try {
-      await client.query("ROLLBACK");
-    } catch {
-      discard = true;
-    }
-    throw error;
-  } finally {
-    client.release(discard);
-  }
+  });
 }
 
 export function refreshRecipePrices(): Promise<boolean> {
@@ -185,13 +126,77 @@ export function refreshRecipePrices(): Promise<boolean> {
   return building;
 }
 
+// The history job owns one connection in a short-lived worker. The API keeps
+// its five connections, and neither history CPU nor GC pauses block readers.
+let refreshingHistory: Promise<void> | undefined;
+
+async function refreshHistory() {
+  if (!(await historyRefreshNeeded())) return;
+  await new Promise<void>((resolve, reject) => {
+    const worker = new Worker(require.resolve("./recipeHistory.worker"));
+    worker.once("error", reject);
+    worker.once("message", (result) => {
+      if (result === "superseded") scheduleRecipePrices();
+    });
+    worker.once("exit", (code) =>
+      code === 0
+        ? resolve()
+        : reject(new Error("Recipe history worker failed")),
+    );
+  });
+}
+
+export function refreshRecipeHistories() {
+  if (!refreshingHistory)
+    refreshingHistory = refreshHistory().finally(() => {
+      refreshingHistory = undefined;
+    });
+  return refreshingHistory;
+}
+
+export async function readRecipeHistoryChart(
+  ...args: Parameters<typeof getCatalogRecipeCostHistory>
+) {
+  const [brandKey, recipeId, year, asOf] = args;
+  const date = centralToday();
+  if (
+    enabled &&
+    brandKey === brand &&
+    year === undefined &&
+    (!asOf || asOf === date)
+  ) {
+    try {
+      const hit = await readSnapshot<unknown>(
+        historyVersion,
+        recipeId.toLowerCase(),
+        date,
+      );
+      if (isRecipeHistoryChart(hit) && hit.definitionDate === date) return hit;
+      scheduleRecipePrices();
+    } catch (error) {
+      warn(error);
+    }
+  }
+  // Never wait for the entire catalog on a miss. A selected historical date
+  // still uses the original dated calculation and the same chart projection.
+  const history = await getCatalogRecipeCostHistory(...args);
+  return history && recipeHistoryChart(history);
+}
+
 // Give completed edits a short window to coalesce. Scheduled checks also
 // cover external loads, transaction races and Central business-day changes.
 export function scheduleRecipePrices() {
   if (!enabled || scheduled) return;
   scheduled = setTimeout(() => {
     scheduled = undefined;
-    void refreshRecipePrices().catch(warn);
+    void refreshRecipePrices()
+      .then((ready) => {
+        if (ready) return refreshRecipeHistories();
+      })
+      .catch((error) => {
+        if (error?.code === "40001") scheduleRecipePrices();
+        else warn(error);
+      });
   }, 500);
   scheduled.unref();
 }

@@ -4,6 +4,7 @@ import {
   viewerPurchaseCtes,
   scopedReviewedPurchaseCtes,
 } from "./recipeCatalogReviewedPurchases";
+import { currentRecipesSql } from "./recipeCatalogCurrent";
 import { loadViewerStoreRoster } from "./recipeViewerStoreRoster";
 import { pool } from "../config/db";
 import { centralToday } from "../services/dunn/itemSales/validation";
@@ -16,9 +17,18 @@ import type {
   RecipeDefinition,
   RecipeLine,
 } from "../services/recipeCatalog/recipeVersions";
-import { listIngredientMeasurements } from "../services/recipeCatalog/ingredientMeasurements";
-import { listRecipeUnitConversions } from "../services/recipeCatalog/recipeUnitConversions";
-import { listPrepBatchMeasurements } from "../services/recipeCatalog/prepBatchMeasurements";
+import {
+  listIngredientMeasurements,
+  type IngredientMeasurement,
+} from "../services/recipeCatalog/ingredientMeasurements";
+import {
+  listRecipeUnitConversions,
+  type RecipeUnitConversion,
+} from "../services/recipeCatalog/recipeUnitConversions";
+import {
+  listPrepBatchMeasurements,
+  type PrepBatchMeasurement,
+} from "../services/recipeCatalog/prepBatchMeasurements";
 import {
   applyCostMeasurements,
   costGraphAt,
@@ -295,9 +305,21 @@ async function loadPurchaseSource(
   }
 }
 
+function pattyIngredient(rows: CostRecipeRow[]) {
+  const containsPattyRecipe = rows.some(
+    (recipe) =>
+      recipe.kind === "menu" && ["213", "593"].includes(recipe.sourceId),
+  );
+  if (!containsPattyRecipe) return;
+  return rows
+    .flatMap((recipe) => recipe.components)
+    .find((line) => line.ingredientSourceId === "1008" && line.ingredientId)
+    ?.ingredientId;
+}
+
 async function loadCostPurchases(
   brandKey: string,
-  priceSource: Awaited<ReturnType<typeof loadPurchaseSource>>,
+  priceSource: PriceSource,
   rows: CostRecipeRow[],
   ingredients: string[],
   snapshot: PurchaseSnapshot | undefined,
@@ -309,16 +331,7 @@ async function loadCostPurchases(
     const { importIds } = priceSource;
     const cutoff =
       snapshot && definitionDate < priceSource.end ? definitionDate : null;
-    const containsPattyRecipe = rows.some(
-      (recipe) =>
-        recipe.kind === "menu" && ["213", "593"].includes(recipe.sourceId),
-    );
-    const beef =
-      containsPattyRecipe &&
-      rows
-        .flatMap((recipe) => recipe.components)
-        .find((line) => line.ingredientSourceId === "1008" && line.ingredientId)
-        ?.ingredientId;
+    const beef = pattyIngredient(rows);
     const [linked, patties] = await Promise.all([
       loadLinkedPurchases(
         brandKey,
@@ -345,17 +358,27 @@ async function loadCostPurchases(
   }
 }
 
-export async function loadRecipePriceContext(
+type PricePreview = {
+  sourceId?: string;
+  childIds: string[];
+  ingredientIds: string[];
+};
+
+function loadPriceGraph(
   brandKey: string,
-  recipeId: string | undefined,
-  priceYear?: CatalogPriceYear,
-  preview?: { sourceId?: string; childIds: string[]; ingredientIds: string[] },
-  snapshot?: PurchaseSnapshot,
-  db: Pick<typeof pool, "query"> = pool,
-  historyAsOf?: string,
+  db: Pick<typeof pool, "query">,
+  {
+    recipeId,
+    preview,
+    measurementSnapshotOn,
+    historyDate,
+  }: {
+    recipeId?: string;
+    preview?: PricePreview;
+    measurementSnapshotOn?: string;
+    historyDate?: string;
+  },
 ) {
-  const measurementSnapshotOn =
-    snapshot?.kind === "measurements" ? snapshot.date : undefined;
   const drinkDependencies = [
     ...fountainDrinkDependencySourcePairs(brandKey),
     ...tractorPolicyDependencySourcePairs(brandKey).map(
@@ -372,7 +395,13 @@ export async function loadRecipePriceContext(
   // One active definition graph; UNION terminates cycles, which the calculator flags.
   const params: (string | string[])[] = [brandKey];
   let rootFilter = "";
-  if (preview) {
+  if (historyDate) {
+    // Only visible recipes start a history. The recursive edges still include
+    // prior formulas, copied recipes and validation-only drink dependencies.
+    rootFilter = ` AND r.id IN (${currentRecipesSql(undefined, 2)}
+      SELECT id FROM catalog_entries WHERE scheduled_date IS NULL)`;
+    params.push(historyDate);
+  } else if (preview) {
     rootFilter = " AND r.id=ANY($2::uuid[])";
     params.push([
       ...new Set([
@@ -384,7 +413,12 @@ export async function loadRecipePriceContext(
     rootFilter = " AND r.id=$2";
     params.push(recipeId);
   }
-  const graphQuery = db.query<CostRecipeRow>(
+  // In batch mode keep the originating root through the UNION (including
+  // cycle detection), then fetch each shared recipe's definition only once.
+  const graphSource = historyDate
+    ? "(SELECT id, array_agg(root_id) AS roots FROM graph GROUP BY id)"
+    : "graph";
+  return db.query<CostRecipeRow & { historyRoots?: string[] }>(
     `WITH RECURSIVE runtime_drink_links(parent_source_id,child_source_id) AS (
        VALUES ${dependencyPairs}
      ), runtime_drink_dependencies AS (
@@ -396,13 +430,13 @@ export async function loadRecipePriceContext(
        JOIN recipe_catalog.source_mappings cm ON cm.brand_key=parent.brand_key AND cm.entity_kind='recipe' AND cm.external_id=link.child_source_id AND cm.source_system=pi.source_system
        JOIN recipe_catalog.recipes child ON child.brand_key=cm.brand_key AND child.id=cm.recipe_id AND child.kind='prep'
        JOIN recipe_catalog.imports ci ON ci.brand_key=child.brand_key AND ci.id=child.source_import_id AND ci.status='active' AND ci.source_system=cm.source_system
-     ), graph(id) AS (
-       SELECT r.id FROM recipe_catalog.recipes r
+     ), graph(${historyDate ? "root_id," : ""}id) AS (
+       SELECT ${historyDate ? "r.id," : ""}r.id FROM recipe_catalog.recipes r
        JOIN recipe_catalog.imports i ON i.brand_key=r.brand_key AND i.id=r.source_import_id
        WHERE r.brand_key=$1${rootFilter}
          AND (i.status='active' OR EXISTS (SELECT 1 FROM recipe_catalog.recipe_versions v WHERE v.recipe_id=r.id))
        UNION
-       SELECT edge.sub_recipe_id FROM graph g JOIN (
+       SELECT ${historyDate ? "g.root_id," : ""}edge.sub_recipe_id FROM graph g JOIN (
          SELECT c.recipe_id,c.sub_recipe_id FROM recipe_catalog.recipe_components c
          WHERE c.brand_key=$1 AND c.retired_at IS NULL AND c.sub_recipe_id IS NOT NULL
          UNION
@@ -422,7 +456,7 @@ export async function loadRecipePriceContext(
        ON i.brand_key=run.brand_key AND i.id=run.definition_import_id AND i.status='active'
        WHERE run.brand_key=$1 ORDER BY run.created_at DESC,run.id DESC LIMIT 1
      )
-     SELECT r.id,r.brand_key AS "brandKey",r.source_import_id AS "definitionImportId",m.external_id AS "sourceId",r.name,r.kind,
+     SELECT ${historyDate ? 'g.roots AS "historyRoots",' : ""}r.id,r.brand_key AS "brandKey",r.source_import_id AS "definitionImportId",m.external_id AS "sourceId",r.name,r.kind,
        i.source_system AS "sourceSystem",(i.source_system='dashboard_editor') AS "editorCreated",
        r.source_data->>'sourceRecipeId' AS "originRecipeId",
        ${
@@ -470,13 +504,110 @@ export async function loadRecipePriceContext(
        LEFT JOIN recipe_catalog.recipes child ON child.brand_key=c.brand_key AND child.id=c.sub_recipe_id
        LEFT JOIN recipe_catalog.recipe_cost_lines line ON line.brand_key=c.brand_key AND line.recipe_cost_id=cost.id AND line.component_id=c.id
        WHERE c.brand_key=$1 AND c.recipe_id=r.id AND c.retired_at IS NULL),'[]'::jsonb) AS components
-     FROM graph g JOIN recipe_catalog.recipes r ON r.id=g.id AND r.brand_key=$1
+     FROM ${graphSource} g JOIN recipe_catalog.recipes r ON r.id=g.id AND r.brand_key=$1
      JOIN recipe_catalog.imports i ON i.id=r.source_import_id AND i.brand_key=r.brand_key
      JOIN recipe_catalog.source_mappings m ON m.recipe_id=r.id AND m.brand_key=r.brand_key AND m.entity_kind='recipe' AND m.source_system=i.source_system
      LEFT JOIN recipe_catalog.recipe_costs cost ON cost.recipe_id=r.id AND cost.brand_key=r.brand_key
        AND cost.run_id=(SELECT id FROM latest_run) AND cost.location_id='141'`,
     params,
   );
+}
+
+function priceInputs(
+  savedRows: CostRecipeRow[],
+  previewIngredients: string[] = [],
+  measurementRows?: ReturnType<typeof costGraphAt>,
+) {
+  // Review the physical purchase packs for every current ingredient, including
+  // count, volume, and workbook-specific portion units.
+  const ingredientIds = new Set(previewIngredients);
+  const definitions =
+    measurementRows ??
+    savedRows.flatMap((row) => [row, ...(row.versions ?? [])]);
+  for (const definition of definitions) {
+    if (definition.alternativeIngredientId)
+      ingredientIds.add(definition.alternativeIngredientId);
+    for (const line of definition.components) {
+      if (line.ingredientId) ingredientIds.add(line.ingredientId);
+    }
+  }
+  const ingredients = [...ingredientIds];
+  const batchPrepIds = [
+    ...new Set(
+      savedRows.flatMap((recipe) =>
+        recipe.components.flatMap((line) =>
+          line.childId && line.sourceUnit?.trim().toLowerCase() === "batch"
+            ? [line.childId]
+            : [],
+        ),
+      ),
+    ),
+  ];
+  return { ingredients, batchPrepIds };
+}
+
+function pricedGraph(
+  brandKey: string,
+  input: {
+    savedRows: CostRecipeRow[];
+    rows: ReturnType<typeof costGraphAt>;
+    purchases: MonthlyPurchase[];
+    priceSource: PriceSource;
+    definitionDate: string;
+    measurements: IngredientMeasurement[];
+    conversions: RecipeUnitConversion[];
+    prepBatchMeasurements: PrepBatchMeasurement[];
+  },
+) {
+  const {
+    savedRows,
+    rows,
+    priceSource,
+    definitionDate,
+    measurements,
+    conversions,
+    prepBatchMeasurements,
+  } = input;
+  const throughDate = costHistoryThroughDate(
+    savedRows,
+    measurements,
+    definitionDate,
+    priceSource?.end,
+    conversions,
+    prepBatchMeasurements,
+  );
+  return {
+    ...input,
+    rows:
+      conversions.length || prepBatchMeasurements.length
+        ? applyCostMeasurements(
+            brandKey,
+            rows,
+            definitionDate,
+            conversions,
+            prepBatchMeasurements,
+          )
+        : rows,
+    throughDate,
+  };
+}
+
+export async function loadRecipePriceContext(
+  brandKey: string,
+  recipeId: string | undefined,
+  priceYear?: CatalogPriceYear,
+  preview?: PricePreview,
+  snapshot?: PurchaseSnapshot,
+  db: Pick<typeof pool, "query"> = pool,
+  historyAsOf?: string,
+) {
+  const measurementSnapshotOn =
+    snapshot?.kind === "measurements" ? snapshot.date : undefined;
+  const graphQuery = loadPriceGraph(brandKey, db, {
+    recipeId,
+    preview,
+    measurementSnapshotOn,
+  });
   // The catalog list can load the graph and active price source together.
   // A single-recipe lookup first checks that the recipe exists.
   const prefetchSource =
@@ -498,31 +629,11 @@ export async function loadRecipePriceContext(
     (!rows.length || (recipeId && !rows.some((r) => r.id === recipeId)))
   )
     return null;
-  // Review the physical purchase packs for every current ingredient, including
-  // count, volume, and workbook-specific portion units.
-  const ingredientIds = new Set(preview?.ingredientIds ?? []);
-  const definitions = measurementSnapshotOn
-    ? rows
-    : savedRows.flatMap((row) => [row, ...(row.versions ?? [])]);
-  for (const definition of definitions) {
-    if (definition.alternativeIngredientId)
-      ingredientIds.add(definition.alternativeIngredientId);
-    for (const line of definition.components) {
-      if (line.ingredientId) ingredientIds.add(line.ingredientId);
-    }
-  }
-  const ingredients = [...ingredientIds];
-  const batchPrepIds = [
-    ...new Set(
-      savedRows.flatMap((recipe) =>
-        recipe.components.flatMap((line) =>
-          line.childId && line.sourceUnit?.trim().toLowerCase() === "batch"
-            ? [line.childId]
-            : [],
-        ),
-      ),
-    ),
-  ];
+  const { ingredients, batchPrepIds } = priceInputs(
+    savedRows,
+    preview?.ingredientIds,
+    measurementSnapshotOn ? rows : undefined,
+  );
   const priceSource = prefetchSource
     ? prefetchedSource
     : await loadPurchaseSource(brandKey, priceYear, db);
@@ -544,34 +655,16 @@ export async function loadRecipePriceContext(
   const measurements = purchases.length
     ? await listIngredientMeasurements(db, brandKey, ingredients)
     : [];
-  const throughDate = costHistoryThroughDate(
+  return pricedGraph(brandKey, {
     savedRows,
-    measurements,
-    definitionDate,
-    priceSource?.end,
-    conversions,
-    prepBatchMeasurements,
-  );
-  return {
-    rows:
-      conversions.length || prepBatchMeasurements.length
-        ? applyCostMeasurements(
-            brandKey,
-            rows,
-            definitionDate,
-            conversions,
-            prepBatchMeasurements,
-          )
-        : rows,
-    savedRows,
+    rows,
     purchases,
     priceSource,
     definitionDate,
     measurements,
     conversions,
     prepBatchMeasurements,
-    throughDate,
-  };
+  });
 }
 
 /** Price the unsaved definition against dated prices without touching the catalog. */
@@ -734,9 +827,7 @@ export async function previewCatalogRecipeCost(
 }
 
 type CalculatedHistory = ReturnType<typeof calculateRecipeCostHistory>;
-type PriceSource = NonNullable<
-  Awaited<ReturnType<typeof loadRecipePriceContext>>
->["priceSource"];
+type PriceSource = Awaited<ReturnType<typeof loadPurchaseSource>>;
 
 /** List, detail and graph share the selected import's latest available snapshot. */
 export function latestCatalogCost(
@@ -851,6 +942,128 @@ function recipeCostDetails(
       context.rows,
     ),
   };
+}
+
+/** The caller supplies one consistent read transaction for the entire build.
+ * Keep only visible purchases and yield one recipe at a time so the caller
+ * can project and store the chart without retaining the full catalog history. */
+export async function* catalogCostHistories(
+  brand: string,
+  definitionDate: string,
+  db: Pick<typeof pool, "query">,
+): AsyncGenerator<{
+  recipeId: string;
+  history: ReturnType<typeof recipeCostDetails>;
+}> {
+  const priceSource = await loadPurchaseSource(brand, undefined, db);
+  if (!priceSource) throw new Error("No active recipe purchase source");
+  const roster = await loadViewerStoreRoster(brand, db);
+  if (!roster?.costLocations.length)
+    throw new Error("No recipe pricing stores");
+  const graph = await loadPriceGraph(brand, db, {
+    historyDate: definitionDate,
+  });
+  const dependencies = new Map<string, CostRecipeRow[]>();
+  for (const { historyRoots, ...row } of graph.rows) {
+    if (!historyRoots?.length) throw new Error("Missing recipe history roots");
+    for (const root of historyRoots) {
+      const members = dependencies.get(root) ?? [];
+      members.push(row);
+      dependencies.set(root, members);
+    }
+  }
+  if (!dependencies.size) throw new Error("No visible recipes");
+
+  const all = priceInputs(graph.rows);
+  const conversions = await listRecipeUnitConversions(
+    db,
+    brand,
+    all.ingredients,
+  );
+  const batches = await listPrepBatchMeasurements(db, brand, all.batchPrepIds);
+  const measurements = await listIngredientMeasurements(
+    db,
+    brand,
+    all.ingredients,
+  );
+  const byIngredient = new Map<string, MonthlyPurchase[]>();
+  // Bound peak memory for invoice evidence while keeping the number of
+  // history queries independent of the number of recipes sharing an input.
+  const batchSize = Math.max(40, Math.ceil(all.ingredients.length / 5));
+  for (let i = 0; i < all.ingredients.length; i += batchSize) {
+    const linked = await loadLinkedPurchases(
+      brand,
+      priceSource.importIds,
+      all.ingredients.slice(i, i + batchSize),
+      undefined,
+      null,
+      db,
+    );
+    for (const row of linked) {
+      // An empty bucket still counts as evidence for measurements. The live
+      // path makes this decision before filtering out nonparticipating stores.
+      const bucket = byIngredient.get(row.ingredient_id) ?? [];
+      byIngredient.set(row.ingredient_id, bucket);
+      const store = roster.resolve(row.store_id);
+      if (store) bucket.push({ ...row, store_id: store });
+    }
+  }
+  const pattyRows = new Map<string, MonthlyPurchase[]>();
+  for (const [recipeId, savedRows] of dependencies) {
+    // Unrelated recipe edits or measurements must never advance this
+    // recipe's cutoff or introduce additional monthly formula boundaries.
+    const rows = costGraphAt(brand, savedRows, definitionDate);
+    if (!rows.some((row) => row.id === recipeId))
+      throw new Error("Missing current recipe definition");
+    const { ingredients, batchPrepIds } = priceInputs(savedRows);
+    const purchases = ingredients.flatMap((id) => byIngredient.get(id) ?? []);
+    const beef = pattyIngredient(rows);
+    let hasPurchases = ingredients.some((id) => byIngredient.has(id));
+    if (beef) {
+      if (!pattyRows.has(beef))
+        pattyRows.set(
+          beef,
+          await loadScopedPattyPurchases(
+            brand,
+            priceSource.importIds,
+            beef,
+            db,
+          ),
+        );
+      const extra = pattyRows.get(beef)!;
+      if (extra.length) {
+        hasPurchases = true;
+        purchases.push(...roster.purchases(extra));
+      }
+    }
+    const context = pricedGraph(brand, {
+      savedRows,
+      rows,
+      purchases,
+      priceSource,
+      definitionDate,
+      measurements: hasPurchases
+        ? measurements.filter((m) => ingredients.includes(m.ingredientId))
+        : [],
+      conversions: conversions.filter((c) =>
+        ingredients.includes(c.ingredientId),
+      ),
+      prepBatchMeasurements: batches.filter((m) =>
+        batchPrepIds.includes(m.prepId),
+      ),
+    });
+    yield {
+      recipeId,
+      history: recipeCostDetails(
+        brand,
+        recipeId,
+        context,
+        undefined,
+        false,
+        roster,
+      ),
+    };
+  }
 }
 
 export async function getCatalogRecipeCostHistory(

@@ -4,11 +4,15 @@ import {
   acceptedComponentQuantity,
   recipeComponentQuantityLabel,
   fullRecipeCostHistoryMetric,
+  recipeAtHistoryStore,
 } from "./recipeCostHistoryDisplay";
-import type { CatalogRecipeCostHistory } from "./types";
+import type {
+  CatalogChartMonth,
+  CatalogHistoricalCost,
+  CatalogRecipe,
+} from "./types";
 
-type Month = CatalogRecipeCostHistory["histories"][number]["months"][number];
-const month: Month = {
+const month: CatalogHistoricalCost = {
   month: "2025-01",
   asOf: "2025-01-31",
   total: null,
@@ -302,4 +306,136 @@ test("a continuous recipe history includes earlier-year prices without a January
     [1.8, 1.8, 1.9],
   );
   assert.match(metric.note ?? "", /carry forward across years/);
+});
+
+test("compact and itemized histories produce identical chart points, evidence, zero totals and gaps", () => {
+  const complete: CatalogChartMonth = {
+    month: "2025-01",
+    asOf: "2025-01-26",
+    complete: true,
+    total: 0,
+    knownSubtotal: 0,
+    pricedInputs: 2,
+    missing: [],
+    opsConfirmations: ["Ops confirmed: 2 oz of sauce."],
+    priceStart: "2024-12-11",
+    priceEnd: "2025-01-11",
+    carriedForward: true,
+  };
+  const incomplete: CatalogChartMonth = {
+    month: "2025-02",
+    asOf: "2025-02-14",
+    complete: false,
+    total: null,
+    knownSubtotal: 0.42,
+    pricedInputs: 1,
+    missing: ["Bun"],
+    opsConfirmations: ["1 portion"],
+  };
+  const line = {
+    componentId: "a",
+    ingredientId: "sauce",
+    name: "Sauce",
+    quantity: 1,
+    unit: "oz",
+    unitPrice: 0,
+    cost: 0,
+  };
+  const legacy: CatalogHistoricalCost = {
+    ...month,
+    asOf: complete.asOf,
+    complete: true,
+    total: 0,
+    knownSubtotal: 0,
+    pricedInputs: 2,
+    missing: [],
+    opsConfirmations: complete.opsConfirmations,
+    lines: [
+      { ...line, priceStart: "2025-01-11", priceEnd: "2025-01-11" },
+      {
+        ...line,
+        priceStart: "2024-12-11",
+        priceEnd: "2024-12-13",
+        carriedForward: true,
+      },
+      { ...line, cost: null, priceStart: "2024-01-01", priceEnd: "2025-01-31" },
+    ],
+  };
+  const compact = fullRecipeCostHistoryMetric(
+    [complete, incomplete],
+    "prep_batch",
+    true,
+  );
+  assert.deepEqual(
+    compact,
+    fullRecipeCostHistoryMetric(
+      [legacy, { ...month, ...incomplete }],
+      "prep_batch",
+      true,
+    ),
+  );
+  assert.deepEqual(
+    compact.points.map((p) => p.value),
+    [0, null],
+  );
+  assert.match(
+    compact.points[0].description!,
+    /2024-12-11–2025-01-11.*carried-forward.*2 oz/,
+  );
+  assert.match(compact.points[1].description!, /Incomplete: Bun.*1 portion/);
+});
+
+test("switching history stores reuses only authorized scopes with complete summary data", () => {
+  const recipe: CatalogRecipe = {
+    recipeId: "recipe",
+    sourceId: "147",
+    name: "Burger",
+    recipeType: "menu",
+    category: null,
+    componentCount: 1,
+    components: [],
+    source: { system: "workbook", fileName: null, importedAt: null },
+    currentCosts: {
+      year: null,
+      basis: "latest_available_purchase_prices",
+      scope: "listed_recipe_inputs",
+      sourceLoaded: true,
+      assumptions: [],
+      stores: ["123", "220", "345"],
+      costLocations: [
+        { locationId: "123", name: "North" },
+        { locationId: "220", name: "West" },
+      ],
+      selectedLocationId: null,
+      histories: [null, "123", "345"].map((storeId) => ({
+        storeId,
+        months: [],
+        summary: month,
+      })),
+    },
+  };
+  const local = recipeAtHistoryStore(recipe, "123");
+  assert.equal(local?.currentCosts?.selectedLocationId, "123");
+  assert.equal(local?.currentCosts?.histories, recipe.currentCosts?.histories);
+  assert.equal(recipe.currentCosts?.selectedLocationId, null);
+  assert.equal(
+    recipeAtHistoryStore(local!, null)?.currentCosts?.selectedLocationId,
+    null,
+  );
+  assert.equal(
+    recipeAtHistoryStore(recipe, "220"),
+    null,
+    "no summary for this store",
+  );
+  assert.equal(
+    recipeAtHistoryStore(recipe, "345"),
+    null,
+    "store is not in the permitted list",
+  );
+  assert.equal(recipeAtHistoryStore(recipe, "alias"), null);
+  assert.equal(
+    recipeAtHistoryStore({ ...recipe, currentCosts: null }, "123"),
+    null,
+  );
+  assert.equal(recipeAtHistoryStore(undefined, null), null);
 });

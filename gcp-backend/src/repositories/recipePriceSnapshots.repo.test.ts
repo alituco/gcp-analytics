@@ -16,6 +16,42 @@ let stored: unknown,
   valid = true,
   live = 0,
   opened = 0;
+let liveHistory = 0;
+const sampleHistory = () => ({
+  definitionDate: centralToday(),
+  histories: [
+    {
+      storeId: null,
+      summary: {
+        month: "2026-01",
+        asOf: "2026-01-31",
+        requiredInputs: 1,
+        total: 1.5,
+        knownSubtotal: 1.5,
+        pricedInputs: 1,
+        complete: true,
+        priceStart: null,
+        priceEnd: null,
+        carriedForward: false,
+        missing: [],
+        opsConfirmations: [],
+        componentCosts: [],
+        lines: [],
+      },
+      months: [],
+    },
+  ],
+  scope: "listed_recipe_inputs",
+  basis: "latest_available_purchase_prices",
+  year: null,
+  stores: [],
+  asOf: null,
+  sourceLoaded: true,
+  sourceStart: null,
+  sourceEnd: null,
+  assumptions: [],
+  opsConfirmations: [],
+});
 const actions: string[] = [];
 let published: { scope: string; payload: unknown }[] = [];
 const client = {
@@ -27,6 +63,8 @@ const client = {
           { ready: false, revision: String(revision), date: centralToday() },
         ],
       };
+    if (q.includes("DELETE FROM recipe_catalog.price_snapshots"))
+      assert.match(q, /algorithm=\$4/);
     if (q.includes("INSERT INTO recipe_catalog.price_snapshots"))
       published = JSON.parse(p![4]);
     if (q.includes("FOR SHARE")) return { rowCount: valid ? 1 : 0 };
@@ -60,6 +98,17 @@ const make = (location?: string) => ({
   costLocations: [{ locationId: "250" }],
 });
 stub("./recipeCatalogCostHistory.repo", {
+  getCatalogRecipeCostHistory: async () => {
+    liveHistory++;
+    return sampleHistory();
+  },
+  async *catalogCostHistories(brand: string, date: string, db: unknown) {
+    assert.equal(brand, "mooyah");
+    assert.equal(date, centralToday());
+    assert.equal(db, client);
+    for (const recipeId of ["r1", "r2"])
+      yield { recipeId, history: sampleHistory() };
+  },
   loadViewerContext: async (...args: unknown[]) => {
     assert.equal(args[5], client);
     return {
@@ -78,6 +127,7 @@ const {
   refreshRecipePrices,
   startRecipePriceRefresh,
   readCatalogPrices,
+  readRecipeHistoryChart,
   sharePriceRead,
 } = load(
   "./recipePriceSnapshots.repo",
@@ -171,4 +221,55 @@ test("an invoice commit splits in-flight fallbacks for the same scope", async ()
   await Promise.all([one, duplicate, afterCommit]);
   blockLive = undefined;
   assert.equal(live, count + 2);
+});
+
+test("histories publish as one generation keyed by recipe and reject stale results", async () => {
+  const { buildRecipeHistories, publishSnapshots, historyVersion } = load(
+    "./recipeSnapshotStorage",
+  ) as typeof import("./recipeSnapshotStorage");
+  assert.equal(await buildRecipeHistories(), true);
+  assert.deepEqual(
+    published.map((row) => row.scope),
+    ["r1", "r2", "*"],
+  );
+  assert.deepEqual(published.at(-1)?.payload, { count: 2 });
+  assert.deepEqual(actions.slice(-2), ["COMMIT", "release"]);
+  valid = false;
+  assert.equal(await buildRecipeHistories(), false);
+  assert.deepEqual(actions.slice(-2), ["ROLLBACK", "release"]);
+  valid = true;
+  await assert.rejects(
+    publishSnapshots(historyVersion, async function* () {
+      yield { scope: "a", payload: "x".repeat(2 * 1024 * 1024) };
+      throw new Error("incomplete");
+    }),
+    /incomplete/,
+  );
+  assert.deepEqual(actions.slice(-3), ["INSERT", "ROLLBACK", "release"]);
+});
+
+test("current MOOYAH charts reuse a valid snapshot and fall back for other dates, years, brands or broken data", async () => {
+  startRecipePriceRefresh();
+  stored = sampleHistory();
+  assert.deepEqual(await readRecipeHistoryChart("mooyah", "r1"), stored);
+  assert.deepEqual(
+    await readRecipeHistoryChart("mooyah", "r1", undefined, centralToday()),
+    stored,
+  );
+  assert.equal(liveHistory, 0);
+  await readRecipeHistoryChart("mooyah", "r1", 2025);
+  await readRecipeHistoryChart("mooyah", "r1", undefined, "2025-10-01");
+  await readRecipeHistoryChart("dunn_brothers", "r1");
+  for (const value of [
+    undefined,
+    { histories: [] },
+    { ...sampleHistory(), definitionDate: "2025-01-01" },
+  ]) {
+    stored = value;
+    assert.deepEqual(
+      await readRecipeHistoryChart("mooyah", "r1"),
+      sampleHistory(),
+    );
+  }
+  assert.equal(liveHistory, 6);
 });

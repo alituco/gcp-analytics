@@ -52,7 +52,7 @@ test("catalog requests use the Mooyah namespace, internal UUIDs and session cred
         credentials: "include",
       },
       {
-        path: `/api/recipe-catalog/mooyah/recipes/${id}/cost-history`,
+        path: `/api/recipe-catalog/mooyah/recipes/${id}/cost-history?view=chart`,
         credentials: "include",
       },
     ]);
@@ -62,6 +62,25 @@ test("catalog requests use the Mooyah namespace, internal UUIDs and session cred
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("the chart requests every store for the selected date and supports cancellation", async (t) => {
+  const signal = new AbortController().signal;
+  const id = "a35f22e3-f2cd-55ed-a1fc-c147e43ce6cf";
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (path: string, init: RequestInit) => {
+      assert.equal(
+        path,
+        `/api/recipe-catalog/mooyah/recipes/${id}/cost-history?asOf=2026-10-22&view=chart`,
+      );
+      assert.equal(init.credentials, "include");
+      assert.equal(init.signal, signal);
+      return Response.json({ history: {} });
+    },
+  );
+  await getCatalogRecipeCostHistory(id, signal, "2026-10-22");
 });
 
 test("cost requests preserve the selected store for list and receipt, without applying it to ingredient identity", async () => {
@@ -105,7 +124,7 @@ test("every price endpoint requests latest purchases without restricting a purch
       `/api/recipe-catalog/mooyah/recipes/${id}?locationId=356`,
       `/api/recipe-catalog/mooyah/ingredients/${id}`,
       `/api/recipe-catalog/mooyah/products/${id}`,
-      `/api/recipe-catalog/mooyah/recipes/${id}/cost-history`,
+      `/api/recipe-catalog/mooyah/recipes/${id}/cost-history?view=chart`,
     ]);
     assert.ok(paths.every((path) => !path.includes("priceYear")));
   } finally {

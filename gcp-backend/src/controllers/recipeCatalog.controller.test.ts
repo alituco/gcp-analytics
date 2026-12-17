@@ -65,6 +65,15 @@ stub("../repositories/recipeCatalog.repo", {
 stub("../repositories/recipeCatalogCostHistory.repo", {
   getCatalogRecipeCostHistory: async (...args: unknown[]) => {
     calls.push(args);
+    if (args[3] === "2025-10-15")
+      return {
+        histories: [
+          {
+            storeId: null,
+            months: [{ month: "2025-10", lines: [], componentCosts: [] }],
+          },
+        ],
+      };
     return found ? { year: 2025 } : null;
   },
 });
@@ -329,6 +338,30 @@ test("cost history requires catalog authorization, validates IDs and scopes repo
   const absent = response();
   await controllers.getRecipeCatalogCostHistory(request(), absent.res);
   assert.equal(absent.captured.statusCode, 404);
+});
+
+test("chart requests enforce catalog access and preserve dated lookups while omitting monthly evidence arrays", async () => {
+  const req = request();
+  req.query = { view: "chart", asOf: "2025-10-15" };
+  role = "viewer";
+  platformAdmin = false;
+  grants = [];
+  const denied = response();
+  await controllers.getRecipeCatalogCostHistory(req, denied.res);
+  assert.equal(denied.captured.statusCode, 403);
+  assert.deepEqual(calls, []);
+  role = "admin";
+  platformAdmin = true;
+  grants = ["mooyah"];
+  const valid = response();
+  await controllers.getRecipeCatalogCostHistory(req, valid.res);
+  assert.deepEqual(calls, [["mooyah", id, undefined, "2025-10-15"]]);
+  assert.equal(valid.captured.statusCode, 200);
+  assert.match(JSON.stringify(valid.captured.body), /2025-10/);
+  assert.doesNotMatch(
+    JSON.stringify(valid.captured.body),
+    /lines|componentCosts/,
+  );
 });
 
 test("all catalog endpoints propagate the selected year and reject malformed years", async () => {
