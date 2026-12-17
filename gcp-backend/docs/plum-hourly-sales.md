@@ -1,11 +1,27 @@
 # Native Plum hourly sales
 
-Only Rusty Taco is registered. The collector writes to `public.plum_hourly_reports`.
+Rusty Taco and Dunn Brothers have independent jobs and tenant-specific sessions. The collector writes to `public.plum_hourly_reports`.
 The `public.plum_hourly_sales` view expands each report into native business-hour
 bins. It preserves signed cents, hours beyond midnight, explicit zeroes and check
-counts. A missing response has no bins. No existing consumer uses this view.
+counts. A missing response has no bins. The shared hourly dashboard reads these reports by store and business date.
 
-## Deployment and activation
+## Dunn Brothers
+
+Apply 0105 in one transaction after 0099 and 0100. Deploy the backend and
+host together. The job starts disabled. Confirm two store-days on different
+dates using the daily report and a read-only probe before setting the pilot
+and enabling the job as below, using brand_key = 'dunn_brothers'. The CLI
+accepts `--brand dunn_brothers` and defaults to `rusty_taco`.
+
+Only active sales or checks on or after each store's verified Plum transition
+are eligible. Every report must have consecutive hours from 0 through at
+least 23 and balance to the Plum dashboard's signed sales header. Check
+counts in native hours can differ from the header. Keep those differences.
+Unusable reports retain the last good report or the original warehouse day.
+The switches on Dunn hourly and daily control the hourly page and daily
+daypart panel respectively. Daily and weekly totals have their own sources.
+
+## Rusty Taco deployment and activation
 
 1. Apply `src/migrations/0099_plum_hourly_sales.sql` before the production deploy.
    Reapplying the migration leaves the job settings intact. The new job starts off.

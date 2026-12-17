@@ -14,8 +14,8 @@ import requests
 from fetch_daily_sales import (
     REPORT_VARIANTS, build_cookie_header, build_cookie_subset, build_payload, build_request_headers,
 )
-# Both Plum dashboards have the same native bucket format. The HTTP adapter
-# supplies Rusty's authenticated context; no MOOYAH client or mapping is used.
+# Plum dashboards share the same native bucket format. The HTTP adapters
+# use independent authenticated contexts and site mappings.
 from fetch_mooyah_daily_sales import SessionExpired, decode_object, read_native_hours, report_date
 
 DASHBOARD, DASHBOARD_PATH = REPORT_VARIANTS["dashboard"]
@@ -41,11 +41,12 @@ def parse_requests(body: dict) -> list[dict]:
     return pairs
 
 
-def reconcile_native_hours(data):
+def reconcile_native_hours(data, *, match_checks=True):
     """Plum sometimes pads a day with every hour since 1970, indexed below 0.
 
     Only remove a contiguous prefix with no sales or checks. Require the
     remaining complete day to tie to Plum's own totals before normal validation.
+    Dunn may omit checks from its bins, so only require the sales tie there.
     """
     hours = data["hrlDetailArray"]
     if not hours or not isinstance(hours[0], dict):
@@ -71,7 +72,7 @@ def reconcile_native_hours(data):
             normalized.append(h)
         if (type(data.get("sales")) is not int or type(data.get("transCount")) is not int
                 or sum(h["sales"] for h in normalized) != data["sales"]
-                or sum(h["transCount"] for h in normalized) != data["transCount"]):
+                or (match_checks and sum(h["transCount"] for h in normalized) != data["transCount"])):
             raise ValueError("Plum fractional cents do not reconcile")
         return {**data, "hrlDetailArray": normalized}
     if (len(hours) + first < 24
@@ -86,7 +87,7 @@ def reconcile_native_hours(data):
             raise ValueError("Unexpected activity before business day")
         net += hour["sales"]
         checks += hour["transCount"]
-    if net != data["sales"] or checks != data["transCount"]:
+    if net != data["sales"] or (match_checks and checks != data["transCount"]):
         raise ValueError("Padded Plum report does not reconcile")
     return {**data, "hrlDetailArray": hours[-first:]}
 
@@ -149,7 +150,17 @@ class RustyHourlyClient:
 
 
 def fetch_batch(pairs, mapping, make_client, *, timeout_sec=90, fresh_session=False):
-    """Read explicit store-days only. The caller owns authentication and retries."""
+    def read_site(client, site, pair):
+        return read_native_hours(
+            client, {"store_key": pair["storeKey"], "site_id": site}, client.context,
+            date.fromisoformat(pair["businessDate"]),
+        )
+
+    return _collect(pairs, mapping, make_client, read_site, "rusty_hourly_sales", timeout_sec, fresh_session)
+
+
+def _collect(pairs, mapping, make_client, read_site, report_type, timeout_sec, fresh_session):
+    """Read explicit store-days only. The host owns authentication and retries."""
     stop = Event()
     deadline = time.monotonic() + timeout_sec
 
@@ -167,10 +178,7 @@ def fetch_batch(pairs, mapping, make_client, *, timeout_sec=90, fresh_session=Fa
                     reason = "unmapped"
                 elif site not in denied and not stop.is_set() and time.monotonic() < deadline:
                     try:
-                        report = read_native_hours(
-                            client, {"store_key": key, "site_id": site}, client.context,
-                            date.fromisoformat(pair["businessDate"]),
-                        )
+                        report = read_site(client, site, pair)
                         authenticated = True
                         if report is not None:
                             results.append(report)
@@ -183,27 +191,30 @@ def fetch_batch(pairs, mapping, make_client, *, timeout_sec=90, fresh_session=Fa
                         status = exc.response.status_code if exc.response is not None else None
                         if status == 429:
                             stop.set()
-                        if status == 401:
+                        if status == 401 or (status == 403 and report_type == "dunn_hourly_sales"):
                             # A single location can lose access while the rest
                             # of the roster still works. Skip its other dates.
                             denied.add(site)
                             if not fresh_session and (single_site or (not authenticated and len(denied) >= 2)):
                                 stop.set()
-                                raise SessionExpired("Rusty Plum session expired") from None
+                                raise SessionExpired("Plum session expired") from None
                     except (TypeError, ValueError, KeyError):
                         reason = "invalid_report"
                 results.append({**pair, "reason": reason})
         # The helper validates a new session against Plum before returning.
-        # Repeated 401s on that session are retryable site errors; otherwise a
+        # Repeated denials on that session are retryable site errors; otherwise a
         # closed historical store could strand every subsequent batch.
         if denied and not authenticated and not fresh_session:
-            raise SessionExpired("Rusty Plum session expired")
+            raise SessionExpired("Plum session expired")
         return results
 
     # Keep separate connections and avoid concurrent store changes on one
     # login. Parallelize only same-site history, never different restaurants.
     single_site = len({p["storeKey"] for p in pairs}) == 1
-    workers = min(3, len(pairs)) if single_site else 1
+    # A migrated Dunn location can require probing two site identities per day.
+    # Serialize those lookups even when the logical restaurant key is constant.
+    has_variants = any(isinstance(site, tuple) and len(site) > 1 for site in mapping.values())
+    workers = min(3, len(pairs)) if single_site and not has_variants else 1
     if workers == 1:
         results = worker(pairs)
     else:
@@ -211,8 +222,123 @@ def fetch_batch(pairs, mapping, make_client, *, timeout_sec=90, fresh_session=Fa
             chunks = pool.map(worker, [pairs[i::workers] for i in range(workers)])
             results = [result for chunk in chunks for result in chunk]
     return {
-        "reportType": "rusty_hourly_sales",
+        "reportType": report_type,
         "generatedAt": datetime.now(timezone.utc).isoformat(),
         "hourlyReports": [r for r in results if "hours" in r],
         "hourlyErrors": [r for r in results if "reason" in r],
     }
+
+
+class DunnHourlyClient:
+    """Use Dunn's daily dashboard context, with the hourly transport limits."""
+
+    def __init__(self, http, dashboard):
+        if (dashboard.host not in {"dbcu1.plumpos.com", "dbcu2.plumpos.com"}
+                or dashboard.app_root not in {"dbc", "dbc1"}
+                or not dashboard.cookies):
+            raise SessionExpired("Dunn Plum session unavailable")
+        self.dashboard = dashboard
+        self.http = http
+        self.http.headers.update(dashboard.request_headers())
+
+    def request(self, route, selected, *, obj):
+        from backfill_dunn_daily_sales import DASHBOARD_ACTION_ID
+
+        if route != DASHBOARD_ACTION_ID:
+            raise ValueError("Expected the POS Dashboard")
+        day, site = report_date(obj["busiDate"]), selected["ssPK"]
+        response = self.http.post(
+            self.dashboard.url(route),
+            json=self.dashboard.payload(site, day, route),
+            timeout=(5, 20), allow_redirects=False,
+        )
+        if response.is_redirect:
+            raise SessionExpired("Dunn Plum session expired")
+        response.raise_for_status()
+        envelope = decode_object(response.json())
+        if envelope.get("doLogOut"):
+            raise SessionExpired("Dunn Plum session expired")
+        message = envelope.get("responseMsg") or {}
+        if not isinstance(message, dict) or message.get("isError"):
+            raise ValueError("Plum rejected hourly report")
+        result = decode_object(envelope["responseResult"])["result"]
+        if message.get("isError") is False and result in (None, {}):
+            return {}
+        data = result["data"]
+        if data in (None, {}, []):
+            return {}
+        if (not isinstance(data, dict) or report_date(data.get("busiDate")) != day
+                or any(data.get(k) is not None and str(data[k]) != str(site)
+                       for k in ("ssPK", "eoSiteMainPK"))
+                or not isinstance(data.get("hrlDetailArray"), list)):
+            raise ValueError("Unexpected Dunn dashboard response")
+        if not data["hrlDetailArray"] and (data.get("sales") or data.get("transCount")):
+            raise ValueError("Missing active Dunn report hours")
+        self.header = data
+        return reconcile_native_hours(data, match_checks=False)
+
+
+def _dunn_site_day(client, variants, pair):
+    from backfill_dunn_daily_sales import Candidate, reconcile_candidates, source_metrics
+
+    day = date.fromisoformat(pair["businessDate"])
+    reports = {}
+    candidates = []
+    for variant in variants:
+        report = read_native_hours(
+            client, {"store_key": variant.logical_store_key, "site_id": variant.sspk}, {}, day,
+        )
+        if report is None:
+            continue
+        hours = report["hours"]
+        if (len(hours) < 24 or any(h["hour"] != i for i, h in enumerate(hours))
+                or type(client.header.get("sales")) is not int
+                or sum(h["netCents"] for h in hours) != client.header["sales"]):
+            raise ValueError("Incomplete Dunn hourly report")
+        reports[variant.sspk] = report
+        net, gross, tax, checks = source_metrics(client.header)
+        candidates.append(Candidate(
+            logical_store_key=variant.logical_store_key, sspk=variant.sspk,
+            inventory_store_id=variant.inventory_store_id, store_name=variant.store_name,
+            is_old=variant.is_old, business_date=day, window_end=day, report_mode="dashboard",
+            net_sales=net, gross_sales=gross, tax=tax, trans_count=checks,
+        ))
+    if not candidates:
+        return None
+    # Reuse the daily migration-overlap rule. Equal totals can hide distinct
+    # hour patterns, so don't break a remaining ambiguity by the larger ID.
+    resolved, conflicts, windows = reconcile_candidates(candidates)
+    if len(resolved) != 1 or windows or any(c["unresolved"] for c in conflicts):
+        raise ValueError("Conflicting Dunn hourly sites")
+    chosen = resolved[0]
+    for other in candidates:
+        if (other.sspk != chosen.sspk and other.has_activity == chosen.has_activity
+                and other.is_old == chosen.is_old
+                and reports[other.sspk]["hours"] != reports[chosen.sspk]["hours"]):
+            raise ValueError("Conflicting Dunn hourly buckets")
+    return reports[chosen.sspk]
+
+
+def fetch_dunn_batch(pairs, inventory, cookies_file, headers_file, *, timeout_sec=90, fresh_session=False):
+    """Resolve each store/date independently, including Dunn's historical site variants."""
+    from backfill_dunn_daily_sales import DunnDashboardClient, load_site_variants
+
+    keys = {p["storeKey"] for p in pairs}
+    mapping = load_site_variants(inventory, keys)
+    owners = {}
+    for key, sites in mapping.items():
+        for site in sites:
+            if site.sspk <= 0 or owners.setdefault(site.sspk, key) != key:
+                raise ValueError("Ambiguous Dunn site mapping")
+    try:
+        dashboard = DunnDashboardClient(cookies_file, headers_file, retries=0)
+    except (ValueError, RuntimeError, OSError):
+        raise SessionExpired("Dunn Plum session unavailable") from None
+
+    def make_client(http):
+        return DunnHourlyClient(http, dashboard)
+
+    return _collect(
+        pairs, {int(k): tuple(v) for k, v in mapping.items()}, make_client, _dunn_site_day,
+        "dunn_hourly_sales", timeout_sec, fresh_session,
+    )

@@ -208,3 +208,109 @@ test(
     }
   },
 );
+
+test(
+  "Dunn switches a complete day only after its Plum transition and retains warehouse history on gaps",
+  { skip: !url },
+  async () => {
+    assert.ok(["127.0.0.1", "localhost"].includes(new URL(url!).hostname));
+    const db = new Pool({ connectionString: url, max: 1 });
+    try {
+      await db.query("BEGIN");
+      await db.query(`
+      CREATE SCHEMA serving;
+      CREATE SCHEMA sales_history;
+      CREATE TABLE public.stores(id bigint primary key,store_key text,brand_key text);
+      CREATE TABLE public.plum_ingestion_configs(brand_key text primary key,schedule_timezone text,enabled boolean);
+      CREATE TABLE public.plum_ingestion_runs(status text,started_at timestamptz);
+      CREATE TABLE public.pos_daily_store_sales_canonical(brand_key text,store_id bigint,business_date date,trans_count bigint,net_sales numeric,no_data bool,source_system text);
+      CREATE TABLE public.pos_store_source_periods(brand_key text,store_id bigint,source_system text,enabled boolean,effective_start_date date,effective_end_date date);
+      CREATE TABLE public.dunn_store_source_transitions(brand_key text,store_id bigint,plum_start_date date);
+      CREATE TABLE serving.fact_store_hour(brand_key text,store_id bigint,business_date date,hour_of_day int,net_sales_cents bigint,check_count int);
+      CREATE TABLE public.toast_hourly_store_metrics(brand_key text,store_id bigint,business_date date,hour_index int,net_sales numeric,trans_count int);
+      CREATE TABLE public.mooyah_plum_hourly_sales(store_id bigint,business_date date,hour int,net_sales numeric,trans_count int);
+      INSERT INTO public.stores VALUES (41,'006','dunn_brothers');
+      INSERT INTO public.plum_ingestion_configs VALUES ('dunn_brothers','UTC',true);
+      INSERT INTO public.dunn_store_source_transitions VALUES('dunn_brothers',41,'2020-06-02');
+      INSERT INTO public.pos_daily_store_sales_canonical
+      SELECT 'dunn_brothers',41,'2020-06-01'::date+i,1,3,false,'plum_pos' FROM generate_series(0,2) i;
+      INSERT INTO serving.fact_store_hour
+      SELECT brand_key,store_id,business_date,8,300,1 FROM public.pos_daily_store_sales_canonical;
+    `);
+      const migration = (name: string) =>
+        readFileSync(
+          resolve(__dirname, "../../migrations/" + name + ".sql"),
+          "utf8",
+        )
+          .replace("BEGIN;", "")
+          .replace("COMMIT;", "");
+      await db.query(migration("0099_plum_hourly_sales"));
+      await db.query(migration("0105_dunn_plum_hourly"));
+      await db.query(migration("0105_dunn_plum_hourly"));
+      await db.query(
+        "UPDATE public.plum_hourly_jobs SET start_date='2019-01-01' WHERE brand_key='dunn_brothers'",
+      );
+      const candidates = await hourlyCandidates(db, "dunn_brothers", {}, false);
+      assert.deepEqual(candidates.map((r) => r.businessDate).sort(), [
+        "2020-06-02",
+        "2020-06-03",
+      ]);
+      const native = Array.from({ length: 25 }, (_, hour) => ({
+        hour,
+        netCents: hour === 7 ? 310 : hour === 24 ? -10 : 0,
+        checks: hour === 7 ? 1 : 0,
+      }));
+      const source = {
+        brand: "dunn_brothers",
+        fetch: async (pairs: PlumHourlyRequest[]) => ({
+          generatedAt: new Date().toISOString(),
+          hourlyReports: pairs.map((pair) => ({
+            ...pair,
+            siteId: 2697,
+            hours:
+              pair.businessDate === "2020-06-02"
+                ? native
+                : native.map((h) => ({ ...h, netCents: 0, checks: 0 })),
+          })),
+          hourlyErrors: [],
+        }),
+      };
+      const run = await collectHourly(source, {}, false, db);
+      assert.equal(run.status, "partial");
+      assert.equal(run.stored, 1);
+      await db.query(
+        "INSERT INTO public.plum_hourly_reports(brand_key,store_id,business_date,site_id,hours,scraped_at) VALUES('dunn_brothers',41,'2020-06-01',2697,$1,now())",
+        [JSON.stringify(native)],
+      );
+      const { rows } = await db.query(
+        `SELECT business_date::text AS day,sales_source,count(*)::int AS bins,sum(net_sales_cents)::int AS cents,sum(trans_count)::int AS checks FROM sales_history.sales_hourly GROUP BY 1,2 ORDER BY 1`,
+      );
+      assert.deepEqual(rows, [
+        {
+          day: "2020-06-01",
+          sales_source: "fact_store_hour",
+          bins: 1,
+          cents: 300,
+          checks: 1,
+        },
+        {
+          day: "2020-06-02",
+          sales_source: "plum_pos",
+          bins: 25,
+          cents: 300,
+          checks: 1,
+        },
+        {
+          day: "2020-06-03",
+          sales_source: "fact_store_hour",
+          bins: 1,
+          cents: 300,
+          checks: 1,
+        },
+      ]);
+    } finally {
+      await db.query("ROLLBACK");
+      await db.end();
+    }
+  },
+);
