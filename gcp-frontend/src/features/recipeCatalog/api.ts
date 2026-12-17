@@ -84,10 +84,10 @@ export function getCatalogRecipeCostHistory(
   signal?: AbortSignal,
   asOf?: string,
 ): Promise<{ history: CatalogRecipeCostHistory }> {
-  return apiGet(
-    `${entityPath("recipes", id)}/cost-history${locationQuery(null, asOf)}`,
-    signal,
-  );
+  const query = new URLSearchParams();
+  if (asOf) query.set("asOf", asOf);
+  query.set("view", "chart");
+  return apiGet(`${entityPath("recipes", id)}/cost-history?${query}`, signal);
 }
 
 export function listCatalogProductMatches(): Promise<CatalogProductMatchListResponse> {

@@ -48,6 +48,8 @@ export async function prepareAccessPreview(
       "ridgeall",
       "ridgeselected",
       "franchiseeplatform",
+      // Keep recipe browser tests within the per-account login budget.
+      "recipepreview",
     ];
     const users: Record<string, number> = {};
     for (const name of names) {
@@ -62,8 +64,8 @@ export async function prepareAccessPreview(
       );
     }
     await db.query(
-      "INSERT INTO public.platform_admin_assignments(user_id,is_active) VALUES($1,true),($2,true)",
-      [users.platform, users.franchiseeplatform],
+      "INSERT INTO public.platform_admin_assignments(user_id,is_active) VALUES($1,true),($2,true),($3,true)",
+      [users.platform, users.franchiseeplatform, users.recipepreview],
     );
     const legacy = (
       await db.query(
@@ -334,7 +336,7 @@ if (require.main === module) {
   prepareAccessPreview()
     .then(({ filename }) => {
       process.stdout.write(
-        `Synthetic access preview ready: ${filename}\nFrontend: http://localhost:3040\nAccounts: platform, corporate, owner, admin, viewer, accountant, elizabeth, weeklyonly, noaccess, manager, mixedbrands, ridgeall, ridgeselected, franchiseeplatform @access-preview.example.invalid\nSynthetic password: ${ACCESS_PREVIEW_PASSWORD}\n`,
+        `Synthetic access preview ready: ${filename}\nFrontend: http://localhost:3040\nAccounts: platform, corporate, owner, admin, viewer, accountant, elizabeth, weeklyonly, noaccess, manager, mixedbrands, ridgeall, ridgeselected, franchiseeplatform, recipepreview @access-preview.example.invalid\nSynthetic password: ${ACCESS_PREVIEW_PASSWORD}\n`,
       );
     })
     .catch(() => {

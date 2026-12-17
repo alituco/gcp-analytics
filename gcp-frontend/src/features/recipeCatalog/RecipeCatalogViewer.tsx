@@ -12,6 +12,7 @@ import {
   listCatalogRecipes,
 } from "./api";
 import { recipeCatalogTarget } from "./brandViewerState";
+import { recipeAtHistoryStore } from "./recipeCostHistoryDisplay";
 import { useCatalogDrawers } from "./CatalogDrawers";
 import listStyles from "./CatalogList.module.css";
 import RecipeSkeleton from "./RecipeSkeleton";
@@ -154,10 +155,11 @@ export default function RecipeCatalogViewer({
   const [retry, setRetry] = useState(0);
   const reload = `${priceVersion}:${retry}`;
   const [priceRetry, setPriceRetry] = useState(0);
-  const [detailState, setDetailState] =
-    useState<LoadResult<CatalogRecipe> | null>(null);
+  const [detailState, setDetailState] = useState<
+    (LoadResult<CatalogRecipe> & { locationId: string | null }) | null
+  >(null);
   const detailKey = recipeId
-    ? `${recipeId}:${reload}:${asOf ?? ""}:${locationId ?? ""}`
+    ? JSON.stringify([recipeId, reload, asOf ?? businessDate()])
     : null;
   const showingList =
     router.isReady && !recipeId && !invalidRecipe && !isEditor;
@@ -183,15 +185,24 @@ export default function RecipeCatalogViewer({
   ) : (
     <RecipeSkeleton variant="line" />
   );
+  const detailTab =
+    selectedTab?.recipeId === recipeId ? selectedTab.tab : "ingredients";
+  const current = detailState?.key === detailKey ? detailState : null;
+  const detail = useMemo(() => {
+    if (current?.locationId === locationId) return current.value;
+    return detailTab === "history"
+      ? recipeAtHistoryStore(current?.value, locationId)
+      : null;
+  }, [current, detailTab, locationId]);
+  const detailError = current?.locationId === locationId ? current.error : null;
   const needsDetail =
     router.isReady &&
     !isEditor &&
     !!detailKey &&
-    detailState?.key !== detailKey;
+    !detail &&
+    detailError == null;
   const recipes = list?.recipes ?? emptyRecipes;
   const total = list?.total ?? 0;
-  const detail = detailState?.key === detailKey ? detailState.value : null;
-  const detailError = detailState?.key === detailKey ? detailState.error : null;
   const [query, setQuery] = useState("");
   const [recipeType, setRecipeType] = useState("all");
   const [sortKey, setSortKey] = useState<CatalogSortKey>("name");
@@ -240,12 +251,13 @@ export default function RecipeCatalogViewer({
       .then((result) => {
         if (signal.aborted) return;
         if (typeof result.canEdit === "boolean") setCanEdit(result.canEdit);
-        setDetailState({ key: detailKey, value: result.recipe });
+        setDetailState({ key: detailKey, locationId, value: result.recipe });
       })
       .catch((error: unknown) => {
         if (!signal.aborted)
           setDetailState({
             key: detailKey,
+            locationId,
             error:
               error instanceof Error
                 ? error.message
@@ -411,11 +423,7 @@ export default function RecipeCatalogViewer({
           pricesSaved();
         }}
         canEdit={canEdit === true}
-        activeTab={
-          selectedTab?.recipeId === detail.recipeId
-            ? selectedTab.tab
-            : "ingredients"
-        }
+        activeTab={detailTab}
         onTabChange={(tab) =>
           setSelectedTab({ recipeId: detail.recipeId, tab })
         }

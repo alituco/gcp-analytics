@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import type { CatalogPriceYear } from "../services/recipeCatalog/costing/recipeCostHistory";
 import {
   currentPricingRevision,
+  readRecipeHistoryChart,
   sharePriceRead,
 } from "../repositories/recipePriceSnapshots.repo";
 import { getCatalogRecipeCostHistory } from "../repositories/recipeCatalogCostHistory.repo";
@@ -412,14 +413,17 @@ export async function getRecipeCatalogCostHistory(req: Request, res: Response) {
       (await canEditCatalogRecipes(brandKey, auth.user.id));
     const asOf = requestedAsOf(req, res, canSeeFuture);
     if (asOf === null) return;
+    const chart = req.query?.view === "chart" && brandKey === "mooyah";
     const history = await sharePriceRead(
       res,
       brandKey,
-      ["history", id, priceYear, asOf],
-      () =>
-        asOf
-          ? getCatalogRecipeCostHistory(brandKey, id, priceYear, asOf)
-          : getCatalogRecipeCostHistory(brandKey, id, priceYear),
+      ["history", id, priceYear, asOf, chart],
+      async () =>
+        chart
+          ? readRecipeHistoryChart(brandKey, id, priceYear, asOf)
+          : asOf
+            ? getCatalogRecipeCostHistory(brandKey, id, priceYear, asOf)
+            : getCatalogRecipeCostHistory(brandKey, id, priceYear),
     );
     return history
       ? res.json({ history })

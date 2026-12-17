@@ -1,8 +1,45 @@
 import type { PriceHistoryMetric } from "../reciprofityRecipes/components/PriceHistoryChart";
 import { componentQuantity, costingNotes } from "./catalogDisplay";
-import type { CatalogHistoricalCost, CatalogRecipeCostHistory } from "./types";
+import { MOOYAH_RECIPE_COST_BASIS } from "./costBasis";
+import type {
+  CatalogHistoricalCost,
+  CatalogRecipe,
+  CatalogRecipeCostHistory,
+} from "./types";
 
 type Month = CatalogRecipeCostHistory["histories"][number]["months"][number];
+
+// A chart already contains all authorized scopes. Unknown stores, aliases and
+// older responses without a complete roster still need server resolution.
+export function recipeAtHistoryStore(
+  recipe: CatalogRecipe | undefined,
+  locationId: string | null,
+): CatalogRecipe | null {
+  const costs = recipe?.currentCosts;
+  if (
+    !recipe ||
+    !costs ||
+    costs.basis !== MOOYAH_RECIPE_COST_BASIS.basis ||
+    !Array.isArray(costs.stores) ||
+    !Array.isArray(costs.histories) ||
+    (locationId !== null &&
+      (!costs.stores.includes(locationId) ||
+        (costs.costLocations &&
+          !costs.costLocations.some(
+            (store) => store.locationId === locationId,
+          )))) ||
+    !costs.histories.some(
+      (scope) =>
+        scope.storeId === locationId &&
+        Array.isArray(scope.summary?.componentCosts),
+    )
+  )
+    return null;
+  return {
+    ...recipe,
+    currentCosts: { ...costs, selectedLocationId: locationId },
+  };
+}
 
 export function recipeComponentQuantityLabel(
   quantity: string | null,
@@ -54,7 +91,9 @@ function monthEnd(month: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-function priceDates(month: Month): string {
+function purchaseEvidence(month: Month) {
+  // Older servers ignore view=chart and return the original itemized months.
+  if (!("lines" in month)) return month;
   const priced = month.lines.filter((line) => line.cost !== null);
   const starts = priced
     .flatMap((line) => (line.priceStart ? [line.priceStart] : []))
@@ -62,18 +101,24 @@ function priceDates(month: Month): string {
   const ends = priced
     .flatMap((line) => (line.priceEnd ? [line.priceEnd] : []))
     .sort();
-  const first = starts[0];
-  const last = ends.at(-1);
+  return {
+    priceStart: starts[0],
+    priceEnd: ends.at(-1),
+    carriedForward: priced.some((line) => line.carriedForward),
+  };
+}
+
+function priceDates(month: Month): string {
+  const {
+    priceStart: first,
+    priceEnd: last,
+    carriedForward,
+  } = purchaseEvidence(month);
   const dates =
     first && last
       ? ` · Purchase dates: ${first === last ? first : `${first}–${last}`}`
       : "";
-  return (
-    dates +
-    (priced.some((line) => line.carriedForward)
-      ? " · Includes carried-forward prices"
-      : "")
-  );
+  return dates + (carriedForward ? " · Includes carried-forward prices" : "");
 }
 
 function costEvidence(month: Month): string {

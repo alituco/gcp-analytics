@@ -268,6 +268,24 @@ export type CatalogHistoricalCost = {
   }[];
 };
 
+// The chart only needs monthly totals and purchase evidence. The current
+// summary still supplies ingredient lines and measurement details.
+export type CatalogChartMonth = Pick<
+  CatalogHistoricalCost,
+  | "month"
+  | "asOf"
+  | "total"
+  | "knownSubtotal"
+  | "complete"
+  | "pricedInputs"
+  | "missing"
+  | "opsConfirmations"
+> & {
+  priceStart?: string | null;
+  priceEnd?: string | null;
+  carriedForward?: boolean;
+};
+
 export type CatalogRecipeCostHistory = {
   definitionDate?: string;
   year: number | null;
@@ -292,7 +310,7 @@ export type CatalogRecipeCostHistory = {
   histories: {
     storeId: string | null;
     summary: CatalogHistoricalCost;
-    months: CatalogHistoricalCost[];
+    months: (CatalogChartMonth | CatalogHistoricalCost)[];
   }[];
 };
 

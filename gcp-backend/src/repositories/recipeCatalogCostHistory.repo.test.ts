@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { pool } from "../config/db";
 import {
+  catalogCostHistories,
   currentRecipeSummary,
   getCatalogRecipeCostHistory,
   getCatalogRecipeCurrentCost,
@@ -20,6 +21,20 @@ import {
 } from "../services/recipeCatalog/costing/recipeDefinitionTimeline";
 import type { RecipeFlag } from "../services/recipeCatalog/costing/recipeFlags";
 import tractor from "../services/recipeCatalog/rules/drinks/tractorServingEstimate.v1.json";
+
+async function batchedHistories(
+  date: string,
+  db: Pick<typeof pool, "query"> = pool,
+) {
+  const entries = [];
+  for await (const { recipeId, history } of catalogCostHistories(
+    "mooyah",
+    date,
+    db,
+  ))
+    entries.push([recipeId, history] as const);
+  return new Map(entries);
+}
 
 function rosterFixture(sql: string, keys: string[]) {
   if (
@@ -224,6 +239,7 @@ test("excluded stores cannot supply prices but their presence still allows dated
         rows: [
           {
             id: "r",
+            historyRoots: ["r"],
             sourceId: "r",
             name: "Item",
             kind: "menu",
@@ -274,6 +290,10 @@ test("excluded stores cannot supply prices but their presence still allows dated
   );
   assert.equal(result.asOf, date);
   assert.equal(result.costs.get("r")?.total, null);
+  const history = (await batchedHistories(date)).get("r");
+  assert.ok(history);
+  assert.equal(history.asOf, date);
+  assert.equal(history.histories[0].summary.total, null);
 });
 
 test("unknown recipe does not query purchasing data", async (t) => {
@@ -1650,6 +1670,106 @@ test("scoped patty evidence is loaded only for the approved menu graph and passe
   );
 });
 
+test("batched histories share approved patty evidence without extending another beef recipe's history", async (t) => {
+  const date = "2026-03-10";
+  const recipes = ["213", "593", "other"].map((id) => ({
+    id,
+    sourceId: id,
+    name: "Patty",
+    kind: "menu",
+    components: [
+      {
+        id: "line",
+        name: "Beef",
+        ingredientId: "beef",
+        ingredientSourceId: "1008",
+        childId: null,
+        quantity: "3.8",
+        unit: "oz",
+      },
+    ],
+  }));
+  let pattyQueries = 0;
+  let purchaseQueries = 0;
+  const query = async (sql: string, params: unknown[]) => {
+    const roster = rosterFixture(sql, ["340"]);
+    if (roster) return roster;
+    if (sql.includes("WITH RECURSIVE")) {
+      if (params[1] !== date)
+        return { rows: recipes.filter((r) => r.id === params[1]) };
+      assert.match(sql, /scheduled_date IS NULL/);
+      assert.match(sql, /g\.root_id,edge\.sub_recipe_id/);
+      return { rows: recipes.map((r) => ({ ...r, historyRoots: [r.id] })) };
+    }
+    if (sql.includes("FROM recipe_catalog.purchase_imports"))
+      return {
+        rows: [
+          {
+            id: "active",
+            year: 2026,
+            source_start: "2026-01-01",
+            source_end: "2026-01-31",
+          },
+        ],
+      };
+    if (sql.includes("FROM recipe_catalog.ingredient_measurements"))
+      return {
+        rows: [
+          {
+            ingredientId: "beef",
+            productId: "p",
+            purchaseUnit: "fl_oz",
+            weightOz: 2,
+            effectiveDate: date,
+          },
+        ],
+      };
+    if (isMeasurementLookup(sql)) return { rows: [] };
+    if (sql.includes("o.sku=ANY($4::text[])")) {
+      pattyQueries++;
+      return {
+        rows: [
+          {
+            date: "2026-01-10",
+            store_id: "340",
+            sku: "7236418",
+            supplier: "Sysco",
+            dc: "SYSCO NORTH TEXAS",
+            pack: "54 x 4 OZ",
+            status: "unmatched_product",
+            spend: "54",
+            cases: "1",
+            reported_case_price: "54",
+            description: "BEEF PATTY 80/20 RND FRSH",
+            upc: "10889356130879",
+          },
+        ],
+      };
+    }
+    assert.deepEqual(params, ["mooyah", ["active"], ["beef"]]);
+    purchaseQueries++;
+    return { rows: [] };
+  };
+  t.mock.method(pool, "query", async () => assert.fail("escaped transaction"));
+  const db = { query } as unknown as Pick<typeof pool, "query">;
+  const batch = await batchedHistories(date, db);
+  assert.equal(batch.size, recipes.length);
+  assert.equal(pattyQueries, 1);
+  assert.equal(purchaseQueries, 1);
+  t.mock.restoreAll();
+  t.mock.method(pool, "query", query);
+  for (const { id } of recipes) {
+    const history = batch.get(id);
+    assert.ok(history);
+    assert.deepEqual(
+      history,
+      await getCatalogRecipeCostHistory("mooyah", id, undefined, date),
+    );
+    assert.equal(history.asOf, id === "other" ? "2026-01-31" : date);
+    assert.equal(history.histories[0].summary.total, id === "other" ? null : 1);
+  }
+});
+
 test("named Tractor detail histories load yield validation dependencies without charging the prep a second time", async (t) => {
   for (const rule of tractor.namedFlavorMenus) {
     const batch = tractor.batches.find(
@@ -1832,10 +1952,20 @@ test("current detail retains tied purchases, direct prep batch prices and prior-
     purchase("2025-11-17", "current", "A", "50", "3"),
     purchase("2025-08-20", "old", "Former", "7", "1"),
   ];
-  t.mock.method(pool, "query", async (sql: string) => {
+  const asOf = "2025-11-30";
+  t.mock.method(pool, "query", async (sql: string, params: unknown[]) => {
     const roster = rosterFixture(sql, ["A", "Former", "No invoices"]);
     if (roster) return roster;
-    if (sql.includes("WITH RECURSIVE")) return { rows: recipes };
+    if (sql.includes("WITH RECURSIVE")) {
+      if (params[1] === asOf)
+        return {
+          rows: [
+            { ...recipes[0], historyRoots: ["menu"] },
+            { ...recipes[1], historyRoots: ["menu", "prep"] },
+          ],
+        };
+      return { rows: params[1] === "prep" ? recipes.slice(1) : recipes };
+    }
     if (sql.includes("FROM recipe_catalog.purchase_imports"))
       return {
         rows: [
@@ -1876,8 +2006,19 @@ test("current detail retains tied purchases, direct prep batch prices and prior-
       assert.match(sql, /link.ingredient_id=latest.ingredient_id/);
       return { rows: latest };
     }
-    return { rows: [older, ...latest] };
+    const ingredients = params[2] as string[];
+    return {
+      rows: [older, ...latest].filter((row) =>
+        ingredients.includes(row.ingredient_id),
+      ),
+    };
   });
+  const batch = await batchedHistories(asOf);
+  for (const id of ["menu", "prep"])
+    assert.deepEqual(
+      batch.get(id),
+      await getCatalogRecipeCostHistory("mooyah", id, undefined, asOf),
+    );
   const current = (await getCatalogRecipeCurrentCost("mooyah", "menu", 2025))!;
   const history = (await getCatalogRecipeCostHistory("mooyah", "menu", 2025))!;
   assert.deepEqual(current.stores, ["A", "Former", "No invoices"]);
