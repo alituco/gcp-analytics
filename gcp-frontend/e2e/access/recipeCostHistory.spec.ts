@@ -59,7 +59,7 @@ test("Cost over time switches stores without a second chart request and preserve
     }),
   });
 
-  await login(page, "franchiseeplatform");
+  await login(page, "recipepreview");
   await page.route("**/api/recipe-catalog/mooyah/**", async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith("/pricing-revision"))
