@@ -222,3 +222,34 @@ test("parses the Toast Sales Summary report into daily, hourly, and breakdown me
     ["Dine In", "Takeout"],
   );
 });
+
+test("a blank hourly sale with an order remains null only when daily totals reconcile", () => {
+  const body = {
+    trendsByDate: [{ yyyymmdd: 20261206, orderCount: 2 }],
+    trendsByHour: [
+      { hourOfDay: 10, netSales: 4, orderCount: 1 },
+      { hourOfDay: 18, netSales: null, orderCount: 1 },
+    ],
+    netSales: [{ netSales: 4, grossSales: 4 }],
+    revenueSummary: [{ taxAmount: 0.4 }],
+  };
+  const parse = () =>
+    toastIngestionTestUtils.parseToastMetrics(
+      {
+        businessDate: "2026-12-06",
+        operationName: "SalesSummaryReport",
+        requestVariables: {},
+        httpStatus: 200,
+        responseBody: body,
+      },
+      "America/New_York",
+    );
+  const row = parse().hourly[1];
+  assert.equal(row.transCount, 1);
+  assert.equal(row.netSales, null);
+  body.netSales[0].netSales = 4.01;
+  assert.throws(parse, /incomplete/);
+  body.netSales[0].netSales = 4;
+  body.trendsByDate[0].orderCount = 3;
+  assert.throws(parse, /incomplete/);
+});

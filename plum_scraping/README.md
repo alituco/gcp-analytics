@@ -178,26 +178,28 @@ is 28 days per window, with `--window-days 1..35` and optional `--max-windows N`
 A capped run returns `nextFrom` to continue. Repeating an interval skips complete
 days and retries missing daily or hourly observations.
 
-## Toast metrics for Rusty Taco #3959
+## Toast sales for Rusty Taco
 
-Toast runs through the same host-service queue after the Rusty Plum sales and
-labor work. It uses its own persistent Chrome profile because Toast and Plum
-have separate sessions.
+Both stores use Rusty's existing ingestion schedule and host queue. Each store
+has its own browser, login and verification state. The host accepts only the
+following store keys.
 
-Local credentials may be stored in the ignored
-`scratch/toast/login/.env` file as `toast_email` and `toast_password`.
-Production credentials must be available to the host-service process as
-`TOAST_EMAIL` and `TOAST_PASSWORD`.
-`TOAST_REPORT_LOCATION_TOKEN` provides the opaque Dulles report-location
-selector only when that value is not stored in `toast_store_configs`.
+| Store | Host environment variables | Default Chrome profile |
+| --- | --- | --- |
+| 3959 Dulles IAD | `TOAST_EMAIL`, `TOAST_PASSWORD` | `~/chrome-profiles/toast` |
+| 3973 Dulles 2 | `TOAST_3973_EMAIL`, `TOAST_3973_PASSWORD` | `~/chrome-profiles/toast-3973` |
 
-The default profile is `~/chrome-profiles/toast`. If Toast presents its
-security-verification page, the worker leaves its visible Chrome window open.
-Connect to that existing desktop session over VNC, complete verification in
-that browser, and retry the ingestion. Do not launch a second Chrome process
-with the same profile while the host service is running. The scraper fails
-explicitly when verification does not clear; it never converts that condition
-to zero sales.
+`TOAST_CHROME_PROFILE_DIR` sets the base path. The second worker appends
+`-3973` to that path. Pass the base path when using `--profile-dir` and set
+`--store-key` explicitly. Only #3959 supports the legacy lowercase credential
+names and the `TOAST_REPORT_LOCATION_TOKEN` fallback. Keep login values in the
+host service's protected environment. Never place them in the reporting file.
+
+If verification is required, use VNC to complete it in the affected store's
+existing browser, then retry. Opening another Chrome with the same profile will
+conflict with the live worker. Check `toastBrowsers` in the host health response
+and the store outcomes in the Toast run-step metadata. A login failure blocks
+further requests for that store during the run. The other store can continue.
 
 Toast may also offer optional WebAuthn enrollment after password login. The
 scraper selects `Remind me later` for its dedicated profile and continues
@@ -217,10 +219,38 @@ source table. The Rusty daily report reads the canonical table and therefore
 uses the configured source for each store and business date while retaining
 source lineage.
 
-This ingestion does not update the Neon serving facts yet. Hourly and detailed
-Toast metrics remain source-specific until their serving contracts are added.
+Rusty hourly reporting reads Toast hourly rows during each store's Toast
+source period. #3959 retains its prior Plum history through August 10, 2026.
 
-For a local staging dry run, start the host service and backend in separate
+### Enabling Dulles 2
+
+1. Verify Toast's selected restaurant is Dulles (E) and confirm the first
+   trading day. The earliest observed sales are November 10, 2026. The
+   scheduler skips earlier dates for #3973.
+2. Register exactly one Rusty Taco store with number `3973` and name
+   `Dulles 2` in the directory with verified ownership. Keep it off the
+   scheduled report list during setup. Neither shared airport nor shared
+   brand implies shared ownership or invoice permissions.
+3. Provide a private `reporting.json` outside source control. It contains
+   `storeKey`, `displayName`, `firstSale` (YYYY-MM-DD), `timezone`
+   (`America/New_York`), `restaurantGuid`, `managementSetGuid`,
+   `restaurantSetGuid`, `reportGroupId` and `reportLocationToken` as strings
+   from the verified location. From `gcp-backend`, check the target database
+   and run `npx tsx src/scripts/configure_toast_store.ts /private/path/reporting.json`
+   for a read-only preview. On approved rollout, repeat with `--apply`.
+   This inserts the reporting configuration, dated Toast route and labor
+   availability in one transaction. Existing mappings are never overwritten.
+4. Validate both locations on closed days before enabling scheduling. Use a
+   separate database for testing. The application's ingestion dry run writes
+   data and can send alerts. Verify hourly totals against daily sales and order
+   counts, including a replay and a simulated failure of one account.
+5. When ready for reporting, activate the directory entry and include #3973
+   in Rusty's `plum_daily_sales` selection. **This also affects scheduled
+   report emails.** Check both stores on the next run. Verify historical
+   coverage separately since the daily lookback is limited. The worker
+   receives at most seven days per batch from the backend.
+
+For a local staging test, start the host service and backend in separate
 terminals after stopping any normal backend already using port 4000:
 
 ```bash

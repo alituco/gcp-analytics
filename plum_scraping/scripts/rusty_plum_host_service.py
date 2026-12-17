@@ -44,7 +44,13 @@ SCRAPER_ROOT = SCRIPT_DIR.parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from fetch_toast_daily_metrics import ToastBrowserError, ToastBrowserWorker
+from fetch_toast_daily_metrics import (
+    LEGACY_TOAST_STORE,
+    TOAST_STORES,
+    ToastBrowserError,
+    ToastBrowserWorker,
+    toast_store_key,
+)
 from ezcater_browser_host import browser_host, handle_browser_request
 
 HELPER_SCRIPT = SCRIPT_DIR / "plumpos_get_session_chrome.py"
@@ -107,10 +113,12 @@ SELENIUMBASE_DRIVERS_DIR = (
     and _seleniumbase_drivers_spec.submodule_search_locations
     else None
 )
-_toast_browser_worker = ToastBrowserWorker(
-    TOAST_PROFILE_DIR,
-    headful=TOAST_SESSION_HEADFUL,
-)
+# A worker starts its browser lazily. The host queue still serializes requests,
+# but no login state can flow from one store's browser to another.
+_toast_workers = {
+    key: ToastBrowserWorker(TOAST_PROFILE_DIR, headful=TOAST_SESSION_HEADFUL, store_key=key)
+    for key in TOAST_STORES
+}
 RUN_SESSION_HELPER = os.getenv("PLUM_RUN_SESSION_HELPER", "0").strip().lower() not in {
     "0",
     "false",
@@ -510,7 +518,7 @@ def _run_toast_daily_metrics_fetch(
     report_group_id: str,
     report_location_token: str,
 ) -> Dict[str, Any]:
-    return _toast_browser_worker.fetch_metrics(
+    return _toast_workers[toast_store_key(store_key)].fetch_metrics(
         business_dates=business_dates,
         store_key=store_key,
         restaurant_guid=restaurant_guid,
@@ -1180,7 +1188,10 @@ class Handler(BaseHTTPRequestHandler):
                     ),
                     "driverCacheWritable": _toast_driver_cache_writable(),
                 },
-                "toastBrowser": _toast_browser_worker.health_snapshot(),
+                "toastBrowser": _toast_workers[LEGACY_TOAST_STORE].health_snapshot(),
+                "toastBrowsers": {
+                    key: worker.health_snapshot() for key, worker in _toast_workers.items()
+                },
             },
         )
 
@@ -1262,7 +1273,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 toast_request = {
                     "business_dates": business_dates,
-                    "store_key": _required_text(body, "store_key"),
+                    "store_key": toast_store_key(body.get("store_key")),
                     "restaurant_guid": _required_uuid(body, "restaurant_guid"),
                     "management_set_guid": _required_uuid(body, "management_set_guid"),
                     "restaurant_set_guid": _required_uuid(body, "restaurant_set_guid"),
@@ -1340,6 +1351,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
 
         queue_label = f"{self.path}:{busi_date}"
+        if toast_request:
+            queue_label = f"{self.path}:{toast_request['store_key']}:{busi_date}"
         queue_priority = 1 if self.path.startswith("/dunn_plum_") else 0
         if self.path == "/mooyah_plum_daily_sales_report":
             queue_priority = 2
@@ -1430,26 +1443,28 @@ class Handler(BaseHTTPRequestHandler):
             print(f"[host-service] request done path={self.path} busi_date={busi_date} elapsed_sec={elapsed}")
         except ToastBrowserError as exc:
             elapsed = round(time.monotonic() - start, 3)
+            key = toast_request["store_key"]
             print(
-                f"[host-service] Toast request failed path={self.path} "
+                f"[host-service] Toast request failed store={key} "
                 f"busi_date={busi_date} elapsed_sec={elapsed} "
-                f"error_code={exc.code} error={exc}"
+                f"error_code={exc.code}"
             )
             self._write_json(
                 503,
                 {
                     "error": exc.code,
-                    "detail": str(exc),
-                    "toastBrowser": _toast_browser_worker.health_snapshot(),
+                    "detail": exc.public_detail,
+                    "toastBrowser": _toast_workers[key].health_snapshot(),
                 },
             )
         except Exception as exc:
             elapsed = round(time.monotonic() - start, 3)
+            detail = ToastBrowserError.public_detail if toast_request else str(exc)
             print(
                 f"[host-service] request failed path={self.path} busi_date={busi_date} "
-                f"elapsed_sec={elapsed} error={exc}"
+                f"elapsed_sec={elapsed} error={detail}"
             )
-            self._write_json(500, {"error": "script_failed", "detail": str(exc)})
+            self._write_json(500, {"error": "script_failed", "detail": detail})
         finally:
             _request_queue.release(label=queue_label)
 
@@ -1480,7 +1495,11 @@ def main() -> None:
         print("[host-service] shutdown requested")
     finally:
         server.server_close()
-        _toast_browser_worker.stop()
+        for key, worker in _toast_workers.items():
+            try:
+                worker.stop()
+            except Exception:
+                print(f"[host-service] Toast shutdown failed store={key}")
         browser_host.close_all()
 
 

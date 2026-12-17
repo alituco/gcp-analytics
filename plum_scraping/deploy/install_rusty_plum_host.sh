@@ -94,6 +94,8 @@ shared_env_keys=(
   MOOYAH_PLUM_PASSWORD
   TOAST_EMAIL
   TOAST_PASSWORD
+  TOAST_3973_EMAIL
+  TOAST_3973_PASSWORD
   TOAST_CHROME_PROFILE_DIR
   TOAST_SESSION_HEADFUL
   TOAST_LOGIN_TIMEOUT_SEC
@@ -148,6 +150,7 @@ done
 install -o root -g root -m 0600 "$env_tmp" "$ENV_DEST"
 
 install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/toast
+install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/toast-3973
 install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/ezcater
 install -d -o opsgui -g opsgui -m 0700 "$REPO_ROOT/downloaded_files"
 chown -R opsgui:opsgui "$REPO_ROOT/plum_scraping"
