@@ -11,6 +11,7 @@ Endpoints:
   POST /toast_daily_metrics
   POST /mooyah_plum_daily_sales_report
   POST /dunn_plum_daily_sales_report
+  POST /dunn_plum_hourly_sales_report
   POST /dunn_plum_item_mix_report
   POST /dunn_plum_store_item_mix_reports
   POST /dunn_plum_daily_labor_report
@@ -49,6 +50,8 @@ from ezcater_browser_host import browser_host, handle_browser_request
 HELPER_SCRIPT = SCRIPT_DIR / "plumpos_get_session_chrome.py"
 SALES_SCRIPT = SCRIPT_DIR / "fetch_daily_sales.py"
 HOURLY_ENDPOINT = "/rusty_plum_hourly_sales_report"
+DUNN_HOURLY_ENDPOINT = "/dunn_plum_hourly_sales_report"
+HOURLY_ENDPOINTS = {HOURLY_ENDPOINT, DUNN_HOURLY_ENDPOINT}
 LABOR_SCRIPT = SCRIPT_DIR / "fetch_daily_labor.py"
 DUNN_ITEM_MIX_SCRIPT = SCRIPT_DIR / "fetch_dunn_item_mix.py"
 DUNN_SALES_SCRIPT = SCRIPT_DIR / "backfill_dunn_daily_sales.py"
@@ -171,6 +174,10 @@ DEPENDENCY_FILES: Dict[str, Path] = {
 ENDPOINT_DEPENDENCIES: Dict[str, tuple[str, ...]] = {
     HOURLY_ENDPOINT: (
         "sessionHelper", "hourlySalesScript", "rustySalesScript", "mooyahSalesScript", "rustyStoreMapping",
+    ),
+    DUNN_HOURLY_ENDPOINT: (
+        "sessionHelper", "hourlySalesScript", "rustySalesScript", "mooyahSalesScript",
+        "dunnSalesScript", "dunnStoreInventory",
     ),
     "/rusty_plum_daily_sales_report": (
         "sessionHelper",
@@ -718,6 +725,28 @@ def _run_hourly_sales_fetch(pairs: list[dict]) -> dict:
             refresh = True
 
 
+def _run_dunn_hourly_sales_fetch(pairs: list[dict]) -> dict:
+    from fetch_plum_hourly_sales import SessionExpired, fetch_dunn_batch
+
+    refresh = RUN_SESSION_HELPER or not (
+        DUNN_COOKIES_FILE.is_file() and DUNN_HEADERS_FILE.is_file()
+    )
+    while True:
+        if refresh:
+            _run_session_helper(
+                org="dunn", cookies_file=DUNN_COOKIES_FILE, headers_file=DUNN_HEADERS_FILE,
+            )
+        try:
+            return fetch_dunn_batch(
+                pairs, DUNN_INVENTORY_FILE, DUNN_COOKIES_FILE, DUNN_HEADERS_FILE,
+                timeout_sec=min(90, SALES_TIMEOUT_SEC), fresh_session=refresh,
+            )
+        except SessionExpired:
+            if refresh:
+                raise RuntimeError("Dunn hourly session unavailable") from None
+            refresh = True
+
+
 def _run_daily_flash_fetch(
     busi_date: str, store_ids: list[int] | None = None
 ) -> Dict[str, Any]:
@@ -1160,7 +1189,7 @@ class Handler(BaseHTTPRequestHandler):
             handle_browser_request(self)
             return
         if self.path not in {
-            HOURLY_ENDPOINT,
+            *HOURLY_ENDPOINTS,
             "/rusty_plum_daily_sales_report",
             "/rusty_plum_daily_flash_report",
             "/rusty_plum_daily_labor_report",
@@ -1174,7 +1203,7 @@ class Handler(BaseHTTPRequestHandler):
             self._write_json(404, {"error": "not_found"})
             return
 
-        if self.path == HOURLY_ENDPOINT:
+        if self.path in HOURLY_ENDPOINTS:
             # Only the local host and the backend Docker bridge call this API.
             peer = ipaddress.ip_address(self.client_address[0])
             if not peer.is_loopback and peer not in ipaddress.ip_network("172.16.0.0/12"):
@@ -1205,7 +1234,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         toast_request: Dict[str, Any] | None = None
-        if self.path == HOURLY_ENDPOINT:
+        if self.path in HOURLY_ENDPOINTS:
             from fetch_plum_hourly_sales import parse_requests
             try:
                 hourly_pairs = parse_requests(body)
@@ -1314,7 +1343,7 @@ class Handler(BaseHTTPRequestHandler):
         queue_priority = 1 if self.path.startswith("/dunn_plum_") else 0
         if self.path == "/mooyah_plum_daily_sales_report":
             queue_priority = 2
-        if self.path == HOURLY_ENDPOINT:
+        if self.path in HOURLY_ENDPOINTS:
             queue_priority = 3  # Always yield to daily jobs for every brand.
         try:
             queue_meta = _request_queue.acquire(
@@ -1342,7 +1371,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         try:
             if RUN_SESSION_HELPER and self.path not in {
-                HOURLY_ENDPOINT,
+                *HOURLY_ENDPOINTS,
                 "/toast_daily_metrics", "/mooyah_plum_daily_sales_report", "/dunn_plum_item_mix_report",
                 "/dunn_plum_store_item_mix_reports",
             }:
@@ -1354,9 +1383,11 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 else:
                     _run_session_helper()
-            if self.path == HOURLY_ENDPOINT:
+            if self.path in HOURLY_ENDPOINTS:
                 try:
-                    payload = _run_hourly_sales_fetch(hourly_pairs)
+                    fetch = (_run_dunn_hourly_sales_fetch if self.path == DUNN_HOURLY_ENDPOINT
+                             else _run_hourly_sales_fetch)
+                    payload = fetch(hourly_pairs)
                 except Exception as exc:
                     # The login helper's output can contain session diagnostics.
                     raise RuntimeError(f"Hourly report unavailable ({type(exc).__name__})") from None

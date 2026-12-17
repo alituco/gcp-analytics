@@ -512,6 +512,7 @@ type QueuedReportOptions = PlumReportOptions & {
 
 type PlumReportEndpoint =
   | "/rusty_plum_hourly_sales_report"
+  | "/dunn_plum_hourly_sales_report"
   | "/rusty_plum_daily_sales_report"
   | "/rusty_plum_daily_flash_report"
   | "/rusty_plum_daily_labor_report"
@@ -544,7 +545,9 @@ async function requestPlumReport(
   const busyRetryMs = parseTimeoutEnv("PLUM_HOST_BUSY_RETRY_MS", 2_000);
   // Docker may reach the host only at a gateway alias. An hourly batch needs
   // the full report budget there too, shared across the initial connection attempts.
-  const hourly = endpointPath === "/rusty_plum_hourly_sales_report";
+  const hourly =
+    endpointPath === "/rusty_plum_hourly_sales_report" ||
+    endpointPath === "/dunn_plum_hourly_sales_report";
   const overallTimeoutMs =
     sanitizeTimeoutMs(options.timeoutMs) ?? (hourly ? primaryTimeoutMs : null);
   const overallDeadlineAt =
@@ -866,9 +869,18 @@ const hourlyFailureCodes = new Set([
   "unmapped",
 ]);
 
+export function fetchRustyHourlyReports(requests: PlumHourlyRequest[]) {
+  return fetchHourlyReports("rusty", requests);
+}
+
+export function fetchDunnHourlyReports(requests: PlumHourlyRequest[]) {
+  return fetchHourlyReports("dunn", requests);
+}
+
 /** One typed result per requested store-day, including source failures. Never
  * forward raw host diagnostics or silently interpret a missing day as zero. */
-export async function fetchRustyHourlyReports(
+async function fetchHourlyReports(
+  tenant: "rusty" | "dunn",
   requests: PlumHourlyRequest[],
 ): Promise<PlumHourlyBatch> {
   if (!Array.isArray(requests) || !requests.length || requests.length > 30)
@@ -890,7 +902,7 @@ export async function fetchRustyHourlyReports(
   }
 
   const result = await fetchQueuedReport(
-    "/rusty_plum_hourly_sales_report",
+    `/${tenant}_plum_hourly_sales_report`,
     requests[0].businessDate,
     undefined,
     { hourlyRequests: [...pending.values()], queuePriority: "dry_run" },
@@ -903,7 +915,7 @@ export async function fetchRustyHourlyReports(
 
   const payload = result as Partial<PlumHourlyBatch> & { reportType?: unknown };
   if (
-    payload?.reportType !== "rusty_hourly_sales" ||
+    payload?.reportType !== `${tenant}_hourly_sales` ||
     typeof payload.generatedAt !== "string" ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$/.test(
       payload.generatedAt,
@@ -913,7 +925,7 @@ export async function fetchRustyHourlyReports(
     !Array.isArray(payload.hourlyReports) ||
     !Array.isArray(payload.hourlyErrors)
   )
-    throw new PlumProxyError("Unexpected Rusty hourly payload");
+    throw new PlumProxyError(`Unexpected ${tenant} hourly payload`);
 
   function consume(row: PlumHourlyRequest) {
     const key = row?.storeKey + "/" + row?.businessDate;
@@ -936,10 +948,15 @@ export async function fetchRustyHourlyReports(
     const hours = parseNativeHours(row.hours);
     if (
       !hours ||
+      (tenant === "dunn" &&
+        (hours.length < 24 || hours.some((h, i) => h.hour !== i))) ||
       !Number.isSafeInteger(siteId) ||
       siteId <= 0 ||
       (sites.has(siteId) && sites.get(siteId) !== storeKey) ||
-      (stores.has(storeKey) && stores.get(storeKey) !== siteId)
+      // Some Dunn stores migrated between two Plum sites on different dates.
+      (tenant === "rusty" &&
+        stores.has(storeKey) &&
+        stores.get(storeKey) !== siteId)
     )
       throw new PlumProxyError("Invalid Plum hourly site or buckets");
     sites.set(siteId, storeKey);

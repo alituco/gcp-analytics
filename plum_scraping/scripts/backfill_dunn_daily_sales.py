@@ -367,13 +367,8 @@ class DunnDashboardClient:
             "selectedObjectHash": selected,
         }
 
-    def fetch(
-        self,
-        sspk: int,
-        business_date: date,
-        action_id: str,
-    ) -> dict[str, Any]:
-        headers = {
+    def request_headers(self) -> dict[str, str]:
+        return {
             "User-Agent": (
                 "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:154.0) "
                 "Gecko/20100101 Firefox/154.0"
@@ -390,6 +385,14 @@ class DunnDashboardClient:
             "Sec-Fetch-Site": "same-origin",
             "X-Requested-With": "XMLHttpRequest",
         }
+
+    def fetch(
+        self,
+        sspk: int,
+        business_date: date,
+        action_id: str,
+    ) -> dict[str, Any]:
+        headers = self.request_headers()
         last_error = "request failed"
         for attempt in range(self.retries + 1):
             try:

@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { pool } from "../../config/db";
 import {
   fetchRustyHourlyReports,
+  fetchDunnHourlyReports,
   type PlumHourlyBatch,
 } from "./rustyPlumProxy.service";
 import type { PlumHourlyRequest } from "./nativePlumHours";
@@ -11,6 +12,10 @@ import type { PlumHourlyRequest } from "./nativePlumHours";
 export const rustyHourly = {
   brand: "rusty_taco",
   fetch: fetchRustyHourlyReports,
+};
+export const dunnHourly = {
+  brand: "dunn_brothers",
+  fetch: fetchDunnHourlyReports,
 };
 type Adapter = {
   brand: string;
@@ -30,11 +35,22 @@ const batchSize = 30;
 
 // Use the historical daily roster, including earlier fallback and no-data dates.
 // A missing daily price/total isn't proof of closure. Never cross a POS cutover.
-const routed = `c.source_system IN ('plum_pos','altametrics')
+// Dunn's canonical table labels even pre-Plum history as plum_pos.
+// Bound both candidate selection and writes by the verified store transition.
+function routed(brand: string) {
+  const eligible =
+    brand === dunnHourly.brand
+      ? `c.source_system='plum_pos' AND NOT c.no_data
+   AND (c.net_sales<>0 OR c.trans_count>0)
+   AND EXISTS (SELECT FROM public.dunn_store_source_transitions d
+     WHERE d.brand_key=c.brand_key AND d.store_id=c.store_id AND c.business_date>=d.plum_start_date)`
+      : "c.source_system IN ('plum_pos','altametrics')";
+  return `${eligible}
  AND NOT EXISTS (SELECT 1 FROM public.pos_store_source_periods t
     WHERE t.brand_key=c.brand_key AND t.store_id=c.store_id AND t.enabled
     AND t.source_system<>'plum_pos' AND c.business_date>=t.effective_start_date
     AND (t.effective_end_date IS NULL OR c.business_date<=t.effective_end_date))`;
+}
 
 export async function hourlyCandidates(
   db: Pool,
@@ -61,7 +77,7 @@ export async function hourlyCandidates(
   JOIN public.stores s ON s.id=c.store_id AND s.brand_key=c.brand_key
   LEFT JOIN public.plum_hourly_reports r ON r.brand_key=c.brand_key AND r.store_id=c.store_id AND r.business_date=c.business_date
   WHERE (c.business_date>=j.start_date OR c.business_date=ANY(j.extra_dates))
-    AND c.business_date<j.today AND ${routed}
+    AND c.business_date<j.today AND ${routed(brand)}
     AND ($2::date IS NULL OR c.business_date>=$2)
     AND ($3::date IS NULL OR c.business_date<=$3)
     AND ($4::text IS NULL OR ltrim(s.store_key,'0')=$4)
@@ -147,7 +163,7 @@ async function saveBatch(
  JOIN public.pos_daily_store_sales_canonical c ON c.brand_key=$1 AND c.store_id=x."storeId" AND c.business_date=x."businessDate"
  JOIN public.stores s ON s.id=c.store_id AND s.brand_key=c.brand_key AND ltrim(s.store_key,'0')=x."storeKey"
  JOIN public.plum_hourly_jobs j ON j.brand_key=c.brand_key AND j.lease_id=$2 AND j.lease_until>now()
- WHERE ${routed}
+ WHERE ${routed(brand)}
  ON CONFLICT(brand_key,store_id,business_date) DO UPDATE SET
    attempted_at=now(),last_error=excluded.last_error,
    failure_count=CASE WHEN excluded.last_error IS NULL THEN 0 ELSE prev.failure_count+1 END,

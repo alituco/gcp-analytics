@@ -5,11 +5,13 @@ import {
   hourlyCandidates,
   nextBatch,
   rustyHourly,
+  dunnHourly,
 } from "../services/plum/plumHourlyIngestion.service";
 
 async function main() {
   const { values } = parseArgs({
     options: {
+      brand: { type: "string", default: rustyHourly.brand },
       from: { type: "string" },
       to: { type: "string" },
       store: { type: "string" },
@@ -20,6 +22,7 @@ async function main() {
   });
   const { from, to, store, refresh } = values;
   if (
+    ![rustyHourly.brand, dunnHourly.brand].includes(values.brand) ||
     !from ||
     !to ||
     ![from, to].every(
@@ -33,10 +36,10 @@ async function main() {
     (values.apply && values.probe)
   )
     throw Error(
-      "Use --from YYYY-MM-DD --to YYYY-MM-DD [--store 3769] [--refresh] [--probe | --apply]",
+      "Use [--brand rusty_taco|dunn_brothers] --from YYYY-MM-DD --to YYYY-MM-DD [--store 3769] [--refresh] [--probe | --apply]",
     );
   const range = { from, to, store, refresh };
-  const adapter = rustyHourly;
+  const adapter = values.brand === dunnHourly.brand ? dunnHourly : rustyHourly;
   if (values.apply) {
     const result = await collectHourly(adapter, range, false);
     console.log(JSON.stringify(result));

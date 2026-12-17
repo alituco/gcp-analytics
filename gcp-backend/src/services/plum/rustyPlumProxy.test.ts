@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   buildPlumHostServiceUrls,
+  fetchDunnHourlyReports,
   fetchRustyHourlyReports,
   formatPlumError,
   PlumProxyError,
@@ -291,4 +292,36 @@ test("gives hourly reports the full scrape budget at the Docker gateway after a 
   await fetchRustyHourlyReports([first, second]);
   assert.equal(timeouts.length, 2);
   assert.ok(timeouts[1] > timeouts[0] - 1000);
+});
+
+test("Dunn sends only to its own host route and validates full store-days across site changes", async (t) => {
+  const current = { storeKey: "6", businessDate: "2026-12-15" };
+  const older = { ...current, businessDate: "2025-09-01" };
+  const requests = [current, older];
+  const hours = Array.from({ length: 25 }, (_, hour) => ({
+    hour,
+    checks: hour === 8 ? 2 : 0,
+    netCents: hour === 24 ? -10 : 0,
+  }));
+  const payload = {
+    ...hourlyPayload,
+    reportType: "dunn_hourly_sales",
+    hourlyReports: [
+      { ...current, siteId: 510, hours },
+      { ...older, siteId: 511, hours },
+    ],
+    hourlyErrors: [],
+  };
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(new URL(url).pathname, "/dunn_plum_hourly_sales_report");
+    assert.deepEqual(JSON.parse(String(init.body)), { requests });
+    return Response.json(payload);
+  });
+  const result = await fetchDunnHourlyReports(requests);
+  assert.deepEqual(result.hourlyReports, payload.hourlyReports);
+  payload.hourlyReports[0].hours = hours.filter((h) => h.hour !== 12);
+  await assert.rejects(fetchDunnHourlyReports(requests), PlumProxyError);
+  payload.hourlyReports[0].hours = hours;
+  payload.reportType = "rusty_hourly_sales";
+  await assert.rejects(fetchDunnHourlyReports(requests), PlumProxyError);
 });

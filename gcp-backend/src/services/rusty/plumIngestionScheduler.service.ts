@@ -31,7 +31,10 @@ import {
   chainedPlumBrandKeys,
   runChainedIngestions,
 } from "../plum/chainedPlumIngestion";
-import { startHourlyCollector } from "../plum/plumHourlyIngestion.service";
+import {
+  dunnHourly,
+  startHourlyCollector,
+} from "../plum/plumHourlyIngestion.service";
 import { biRefreshSlot } from "../dunn/itemSales/biRefresh";
 import { formatPlumError } from "../plum/rustyPlumProxy.service";
 
@@ -674,7 +677,12 @@ export function startPlumIngestionScheduler(): void {
     return;
   }
 
-  stopHourlyCollector = startHourlyCollector();
+  const stopRusty = startHourlyCollector();
+  const stopDunn = startHourlyCollector(dunnHourly);
+  stopHourlyCollector = () => {
+    stopRusty();
+    stopDunn();
+  };
   const intervalMs = schedulerRefreshIntervalMs();
   schedulerRefreshTimer = setInterval(() => {
     void refreshPlumIngestionScheduler("periodic_refresh");

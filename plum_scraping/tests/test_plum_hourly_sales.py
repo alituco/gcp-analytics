@@ -1,4 +1,4 @@
-"""Rusty native hourly reports. Fixtures only, no browser or live Plum calls."""
+"""Rusty and Dunn native hourly reports. Fixtures only, no browser or live Plum calls."""
 
 import io
 import json
@@ -36,9 +36,9 @@ def response(data, status=200):
     return result
 
 
-def send(body, peer='172.18.0.2'):
+def send(body, peer='172.18.0.2', endpoint=host.HOURLY_ENDPOINT):
     handler = mock.Mock()
-    handler.path = host.HOURLY_ENDPOINT
+    handler.path = endpoint
     handler.client_address = (peer, 1234)
     raw = json.dumps(body).encode()
     handler.headers = {"Content-Length": str(len(raw))}
@@ -176,6 +176,133 @@ class NativeHourlyTests(unittest.TestCase):
             result = hourly.fetch_batch(pairs, {3769: SITE, 3770: 44}, make_client)
         self.assertEqual(post.call_count, 1)
         self.assertEqual(result["hourlyErrors"], [{**p, "reason": "request_failed"} for p in pairs])
+
+
+class DunnHourlyTests(unittest.TestCase):
+    pair = {"storeKey": "6", "businessDate": "2026-12-15"}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cookies = Path(tmp.name) / "cookies.json"
+        self.headers = Path(tmp.name) / "headers.json"
+        self.inventory = Path(tmp.name) / "inventory.csv"
+        self.cookies.write_text(json.dumps(COOKIES))
+        self.headers.write_text(json.dumps(dict(METADATA, host="dbcu2.plumpos.com", app_root="dbc1")))
+        self.inventory.write_text(
+            "store_id,ssPK,store_name,is_dummy_site,has_pos_dashboard\n"
+            "006,2697,Freight House #006,false,true\n"
+            "160,6261,Willmar #160,false,true\n"
+            "1602,6062,Willmar #160 OLD,false,true\n"
+            "031,6181,Excelsior #031,false,true\n"
+            "31,6371,Water St,false,true\n"
+            "99,400,Dummy,true,true\n"
+        )
+        for name, value in (
+            ("DUNN_COOKIES_FILE", self.cookies), ("DUNN_HEADERS_FILE", self.headers),
+            ("DUNN_INVENTORY_FILE", self.inventory), ("RUN_SESSION_HELPER", False),
+        ):
+            patcher = mock.patch.object(host, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.refresh = mock.Mock()
+        patcher = mock.patch.object(host, "_run_session_helper", self.refresh)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def data(self, site=2697, net=500, hour=7):
+        rows = [{"index": i, "sales": 0, "transCount": 0} for i in range(24)]
+        rows[hour].update(sales=net, transCount=int(bool(net)))
+        return {
+            "ssPK": site, "busiDate": "12/15/2026", "hrlDetailArray": rows,
+            "sales": net, "transCount": int(bool(net)),
+        }
+
+    def call(self, *pairs, peer="127.0.0.1"):
+        return send({"requests": list(pairs)}, peer=peer, endpoint=host.DUNN_HOURLY_ENDPOINT)
+
+    def test_dunn_context_extended_signed_bins_and_header_check_difference(self):
+        data = self.data()
+        data["hrlDetailArray"].append({"index": 24, "sales": -125, "transCount": 0})
+        data.update(sales=375, transCount=3)
+        with (
+            mock.patch.object(requests.Session, "post", return_value=response(data)) as post,
+            mock.patch.object(host._request_queue, "acquire", wraps=host._request_queue.acquire) as acquire,
+        ):
+            status, payload = self.call(self.pair)
+        self.assertEqual(status, 200)
+        self.assertEqual(acquire.call_args.kwargs["priority"], 3)
+        self.assertEqual(payload["reportType"], "dunn_hourly_sales")
+        self.assertNotIn("fixture", json.dumps(payload))
+        self.assertEqual(payload["hourlyErrors"], [])
+        report, = payload["hourlyReports"]
+        self.assertEqual(report["siteId"], 2697)
+        self.assertEqual(len(report["hours"]), 25)
+        self.assertEqual(report["hours"][24], {"hour": 24, "netCents": -125, "checks": 0})
+        self.assertEqual(sum(h["checks"] for h in report["hours"]), 1)
+        self.assertEqual(post.call_args.args[0], "https://dbcu2.plumpos.com/dbc1/rest/auth/ajax/EOSiteMain_posDashBoard")
+        self.assertFalse(post.call_args.kwargs["allow_redirects"])
+        self.assertEqual(post.call_args.kwargs["json"]["selectedObjectHash"]["ssPK"], 2697)
+        self.refresh.assert_not_called()
+
+    def test_ambiguous_failed_or_incomplete_reports_stay_unpublished(self):
+        for change in (
+            {"ssPK": 55}, {"busiDate": "12/14/2026"}, {"sales": 499},
+            {"hrlDetailArray": self.data()["hrlDetailArray"][:-1]},
+            {"hrlDetailArray": [*self.data()["hrlDetailArray"], self.data()["hrlDetailArray"][0]]},
+            {"hrlDetailArray": [*self.data()["hrlDetailArray"][:-1], dict(BUCKET, index=23, ssPK=55)]},
+        ):
+            with self.subTest(change=change), mock.patch.object(
+                requests.Session, "post", return_value=response({**self.data(), **change}),
+            ):
+                _, payload = self.call(self.pair)
+                self.assertEqual(payload["hourlyReports"], [])
+                self.assertEqual(payload["hourlyErrors"][0]["reason"], "invalid_report")
+
+        pair = dict(self.pair, storeKey="31")
+        for other in (self.data(6371, net=300), self.data(6371, hour=9)):
+            with mock.patch.object(requests.Session, "post", side_effect=[response(self.data(6181)), response(other)]):
+                _, payload = self.call(pair)
+                self.assertEqual(payload["hourlyErrors"], [{**pair, "reason": "invalid_report"}])
+
+    def test_migration_uses_original_during_overlap_then_uses_new_site(self):
+        pair = dict(self.pair, storeKey="160")
+        for old, chosen in ((self.data(6062, net=650), 6062), (self.data(6062, net=0), 6261), ({}, 6261)):
+            with self.subTest(chosen=chosen), mock.patch.object(
+                requests.Session, "post", side_effect=[response(old), response(self.data(6261))],
+            ):
+                _, payload = self.call(pair)
+                self.assertEqual([r["siteId"] for r in payload["hourlyReports"]], [chosen])
+        with mock.patch.object(requests.Session, "post", side_effect=[response(self.data(6062)), requests.Timeout()]):
+            _, payload = self.call(pair)
+            self.assertEqual(payload["hourlyErrors"], [{**pair, "reason": "request_failed"}])
+
+    def test_unavailable_days_are_distinct_from_reported_zero(self):
+        with mock.patch.object(requests.Session, "post", return_value=response({})):
+            _, payload = self.call(self.pair, dict(self.pair, storeKey="99"))
+        self.assertEqual([e["reason"] for e in payload["hourlyErrors"]], ["no_data", "unmapped"])
+        with mock.patch.object(requests.Session, "post", return_value=response(self.data(net=0))):
+            _, payload = self.call(self.pair)
+        self.assertEqual(len(payload["hourlyReports"][0]["hours"]), 24)
+
+    def test_refresh_once_and_reject_other_tenants(self):
+        with mock.patch.object(requests.Session, "post", side_effect=[response({}, 401), response(self.data())]):
+            self.assertEqual(len(self.call(self.pair)[1]["hourlyReports"]), 1)
+        self.refresh.assert_called_once_with(org="dunn", cookies_file=self.cookies, headers_file=self.headers)
+        self.refresh.reset_mock()
+        self.headers.write_text(json.dumps(METADATA))
+        with mock.patch.object(requests.Session, "post") as post:
+            status, payload = self.call(self.pair)
+        self.assertGreaterEqual(status, 500)
+        self.assertNotIn("fixture", json.dumps(payload))
+        self.refresh.assert_called_once()
+        post.assert_not_called()
+
+    def test_request_validation_precedes_queue(self):
+        with mock.patch.object(host._request_queue, "acquire") as acquire:
+            self.assertEqual(self.call(self.pair, peer="203.0.113.5")[0], 403)
+            self.assertEqual(self.call(self.pair, self.pair)[0], 400)
+            acquire.assert_not_called()
 
 
 class HostTests(unittest.TestCase):

@@ -7,13 +7,19 @@ WITH toast AS (
   FROM public.pos_store_source_periods
   WHERE brand_key = 'rusty_taco' AND source_system = 'toast_pos' AND enabled
 ), native AS (
-  SELECT r.store_id, r.business_date, r.hours
+  SELECT r.brand_key, r.store_id, r.business_date, r.hours
   FROM public.plum_hourly_reports r
   WHERE r.brand_key = 'rusty_taco' AND r.hours IS NOT NULL
     AND NOT EXISTS (
       SELECT FROM toast t WHERE t.store_id = r.store_id
         AND r.business_date BETWEEN t.first_day AND t.last_day
     )
+  UNION ALL
+  SELECT r.brand_key, r.store_id, r.business_date, r.hours
+  FROM public.plum_hourly_reports r
+  JOIN public.dunn_store_source_transitions d USING (brand_key, store_id)
+  WHERE r.brand_key='dunn_brothers' AND r.business_date>=d.plum_start_date
+    AND jsonb_array_length(r.hours)>=24
 ), rusty AS (
   -- Mirror getRustyAuthoritativeDailySalesTrafficForDates and resolveRustyDailyTraffic.
   SELECT c.brand_key, c.store_id, c.business_date,
@@ -58,7 +64,7 @@ WITH toast AS (
          coalesce(h.net_sales_cents, 0), coalesce(h.check_count, 0),
          'fact_store_hour', 'fact_store_hour', n.store_id IS NOT NULL
   FROM serving.fact_store_hour h
-  LEFT JOIN native n ON h.brand_key = 'rusty_taco' AND h.store_id = n.store_id
+  LEFT JOIN native n ON h.brand_key = n.brand_key AND h.store_id = n.store_id
     AND h.business_date = n.business_date
   WHERE h.brand_key IN ('dunn_brothers', 'rusty_taco') AND NOT EXISTS (
     SELECT FROM toast t WHERE h.brand_key = 'rusty_taco' AND h.store_id = t.store_id
@@ -81,7 +87,7 @@ WITH toast AS (
   -- key across all three versions so even missing additions are detected.
   SELECT 'old' AS version, p.* FROM published p
   UNION ALL
-  SELECT 'import', 'rusty_taco', n.store_id, n.business_date, b.hour,
+  SELECT 'import', n.brand_key, n.store_id, n.business_date, b.hour,
          b."netCents", b.checks, 'plum_pos', 'plum_pos', false
   FROM native n CROSS JOIN LATERAL jsonb_to_recordset(n.hours)
     AS b(hour integer, "netCents" bigint, checks integer)
