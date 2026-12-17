@@ -14,10 +14,17 @@ import {
   catalogVersion as algorithm,
   allStores,
   historyVersion,
-  historyRefreshNeeded,
+  snapshotRefreshNeeded,
+  flagsVersion,
+  type WorkerVersion,
   publishSnapshots,
   readSnapshot,
 } from "./recipeSnapshotStorage";
+import {
+  calculateFlagQueue,
+  validFlagQueue,
+  type FlagQueue,
+} from "./recipeFlagQueue";
 import { isRecipeHistoryChart, recipeHistoryChart } from "./recipeHistoryChart";
 
 type Prices = Awaited<ReturnType<typeof getCatalogLatestRecipeCosts>>;
@@ -126,32 +133,78 @@ export function refreshRecipePrices(): Promise<boolean> {
   return building;
 }
 
-// The history job owns one connection in a short-lived worker. The API keeps
-// its five connections, and neither history CPU nor GC pauses block readers.
-let refreshingHistory: Promise<void> | undefined;
+// Each job owns one connection in a short-lived worker, keeping CPU work
+// off the API thread. A flag reader only waits for its own queue generation.
+const refreshing = new Map<WorkerVersion, Promise<void>>();
 
-async function refreshHistory() {
-  if (!(await historyRefreshNeeded())) return;
+async function refreshSnapshot(
+  version: WorkerVersion,
+  retry = true,
+): Promise<void> {
+  if (!(await snapshotRefreshNeeded(version))) return;
+  let superseded = false;
   await new Promise<void>((resolve, reject) => {
-    const worker = new Worker(require.resolve("./recipeHistory.worker"));
+    const worker = new Worker(require.resolve("./recipeSnapshot.worker"), {
+      workerData: version,
+    });
     worker.once("error", reject);
     worker.once("message", (result) => {
-      if (result === "superseded") scheduleRecipePrices();
+      superseded = result === "superseded";
     });
     worker.once("exit", (code) =>
       code === 0
         ? resolve()
-        : reject(new Error("Recipe history worker failed")),
+        : reject(new Error("Recipe snapshot worker failed")),
     );
   });
+  if (superseded) {
+    // Keep readers on the shared job if a save lands mid-build. Bound the
+    // retry so continuous edits can't keep a request waiting indefinitely.
+    if (version === flagsVersion && retry)
+      return refreshSnapshot(version, false);
+    scheduleRecipePrices();
+  }
+}
+
+function refreshOnce(version: WorkerVersion) {
+  let pending = refreshing.get(version);
+  if (!pending) {
+    pending = refreshSnapshot(version).finally(() =>
+      refreshing.delete(version),
+    );
+    refreshing.set(version, pending);
+  }
+  return pending;
 }
 
 export function refreshRecipeHistories() {
-  if (!refreshingHistory)
-    refreshingHistory = refreshHistory().finally(() => {
-      refreshingHistory = undefined;
-    });
-  return refreshingHistory;
+  return refreshOnce(historyVersion);
+}
+
+export function refreshRecipeFlags() {
+  return refreshOnce(flagsVersion);
+}
+
+// Only for reads and previews. Saves still calculate against live inputs under
+// the existing transaction locks. Answers and permissions stay request-scoped.
+export async function readRecipeFlagQueue(brandKey: string, asOf: string) {
+  if (enabled && brandKey === brand && asOf === centralToday()) {
+    try {
+      const read = () => readSnapshot<FlagQueue>(flagsVersion, allStores, asOf);
+      let hit = await read();
+      if (!hit) {
+        await refreshRecipeFlags();
+        // A concurrent save may have superseded the worker. Always rejoin
+        // against the current revision rather than returning the worker result.
+        hit = await read();
+      }
+      if (validFlagQueue(hit, asOf)) return hit;
+      if (hit) warn(new Error("Invalid recipe flag queue"));
+    } catch (error) {
+      warn(error);
+    }
+  }
+  return calculateFlagQueue(brandKey, asOf);
 }
 
 export async function readRecipeHistoryChart(
@@ -189,6 +242,8 @@ export function scheduleRecipePrices() {
   if (!enabled || scheduled) return;
   scheduled = setTimeout(() => {
     scheduled = undefined;
+    // Flag evidence covers the full catalog even when store prices are unavailable.
+    void refreshRecipeFlags().catch(warn);
     void refreshRecipePrices()
       .then((ready) => {
         if (ready) return refreshRecipeHistories();

@@ -107,7 +107,10 @@ stub("../repositories/recipeFlags.repo", {
     calls.push(args);
     return found ? { rows: [], preps: [] } : null;
   },
-  listFlagAnswers: async () => [],
+  listFlagAnswers: async (brand: string, through: string | null) => {
+    calls.push(["answers", brand, through]);
+    return through ? [] : [{ id: "future" }];
+  },
   listRecipeFlags: async (...args: unknown[]) => {
     calls.push(args);
     return [];
@@ -530,7 +533,11 @@ test("platform admin flags can review and validate date and scope", async () => 
   assert.equal(r.captured.statusCode, 200);
   assert.equal(r.captured.body.canReview, true);
   assert.equal(r.captured.body.asOf, "2026-11-24");
-  assert.deepEqual(calls, [["mooyah", "2026-11-24"]]);
+  assert.deepEqual(calls, [
+    ["mooyah", "2026-11-24"],
+    ["answers", "mooyah", null],
+  ]);
+  assert.deepEqual(r.captured.body.answers, [{ id: "future" }]);
   for (const query of [{ effectiveDate: "2026-13-55" }, { scope: "other" }]) {
     req.query = query;
     r = response();
@@ -540,6 +547,17 @@ test("platform admin flags can review and validate date and scope", async () => 
   r = response();
   await getRecipeFlags(request("dunn_brothers"), r.res);
   assert.equal(r.captured.statusCode, 404);
+});
+test("losing platform access prevents another flags or answers read", async () => {
+  const req = request();
+  req.query = { effectiveDate: "2026-11-24" };
+  await getRecipeFlags(req, response().res);
+  assert.equal(calls.length, 2);
+  platformAdmin = false;
+  const denied = response();
+  await getRecipeFlags(req, denied.res);
+  assert.equal(denied.captured.statusCode, 403);
+  assert.equal(calls.length, 2);
 });
 test("original MOOYAH workbooks validate the recipe and require a platform admin", async () => {
   const invoke = async (req: Request) => {

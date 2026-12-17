@@ -138,16 +138,19 @@ export function CatalogDrawerProvider({
   const openedEntries = useRef(new Set<string>());
   const previous = useRef<string | null>(null);
   const [priceVersion, setPriceVersion] = useState(0);
+  const [localSaves, setLocalSaves] = useState(0);
   const [reviewing, setReviewing] = useState(false);
   const watchPrices =
-    router.isReady && !flags && !query.editRecipe && !reviewing;
+    router.isReady && (flags || !query.editRecipe) && !reviewing;
   useEffect(() => {
     if (!watchPrices) return;
     return watchPricingRevision(previous, () => setPriceVersion((v) => v + 1));
-  }, [watchPrices]);
+  }, [watchPrices, localSaves]);
   function pricesSaved() {
-    // The save already forces fresh reads. Re-establish the baseline on exit.
+    // Flags can save without leaving the viewer. Restart the baseline even
+    // when the browser blocks BroadcastChannel notifications from this tab.
     previous.current = null;
+    setLocalSaves((n) => n + 1);
     setPriceVersion((v) => v + 1);
   }
 

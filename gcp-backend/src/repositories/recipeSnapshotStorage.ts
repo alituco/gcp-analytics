@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { calculateFlagQueue, validFlagQueue } from "./recipeFlagQueue";
 import { pool } from "../config/db";
 import { catalogCostHistories } from "./recipeCatalogCostHistory.repo";
 import { isRecipeHistoryChart, recipeHistoryChart } from "./recipeHistoryChart";
@@ -7,6 +8,13 @@ export const brand = "mooyah";
 // Bump the appropriate version when calculation or payload semantics change.
 export const catalogVersion = "catalog-v1";
 export const historyVersion = "history-v1";
+export const flagsVersion = "flags-v1";
+export type WorkerVersion = typeof flagsVersion | typeof historyVersion;
+const refreshLocks = {
+  [catalogVersion]: "recipe_catalog:mooyah:price_refresh",
+  [historyVersion]: "recipe_catalog:mooyah:history_refresh",
+  [flagsVersion]: "recipe_catalog:mooyah:flags_refresh",
+};
 export const allStores = "*";
 const today = "(clock_timestamp() AT TIME ZONE 'America/Chicago')::date";
 type State = { revision: string; date: string; ready: boolean };
@@ -19,10 +27,10 @@ const ready = `EXISTS (
  AND s.revision=r.revision AND s.business_date=${today} AND s.algorithm=$2 AND s.scope=$3
 )`;
 
-export async function historyRefreshNeeded() {
+export async function snapshotRefreshNeeded(version: WorkerVersion) {
   const { rows } = await pool.query(
     `SELECT FROM recipe_catalog.price_revision r WHERE brand_key=$1 AND NOT ${ready}`,
-    [brand, historyVersion, allStores],
+    [brand, version, allStores],
   );
   return rows.length > 0;
 }
@@ -43,7 +51,7 @@ export async function readSnapshot<T>(
 }
 
 export async function publishSnapshots(
-  version: typeof catalogVersion | typeof historyVersion,
+  version: keyof typeof refreshLocks,
   prepare: (client: PoolClient, date: string) => AsyncIterable<Snapshot>,
 ) {
   const client = await pool.connect();
@@ -56,14 +64,7 @@ export async function publishSnapshots(
     } = await client.query<State>(
       `SELECT revision::text AS revision, ${today}::text AS date, ${ready} AS ready
        FROM recipe_catalog.price_revision r WHERE brand_key=$1 AND pg_try_advisory_xact_lock(hashtext($4))`,
-      [
-        brand,
-        version,
-        allStores,
-        version === catalogVersion
-          ? "recipe_catalog:mooyah:price_refresh"
-          : "recipe_catalog:mooyah:history_refresh",
-      ],
+      [brand, version, allStores, refreshLocks[version]],
     );
     if (!state || state.ready) {
       await client.query("COMMIT");
@@ -153,5 +154,15 @@ export function buildRecipeHistories() {
         throw new Error("Incomplete recipe history");
       yield { scope: recipeId, payload };
     }
+  });
+}
+
+export function buildRecipeFlags() {
+  return publishSnapshots(flagsVersion, async function* (client, date) {
+    const payload = await calculateFlagQueue(brand, date, client);
+    if (!validFlagQueue(payload, date))
+      throw new Error("Invalid recipe flag queue");
+    // A queue with zero outstanding questions is a valid complete snapshot.
+    yield { scope: allStores, payload };
   });
 }

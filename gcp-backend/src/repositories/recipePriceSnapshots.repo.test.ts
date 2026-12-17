@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { EventEmitter } from "node:events";
 import { setImmediate as wait } from "node:timers/promises";
 import test from "node:test";
+import { recipeServingGroups } from "../services/recipeCatalog/costing/recipeServingGroups";
 import { centralToday } from "../services/dunn/itemSales/validation";
 
 const load = createRequire(__filename);
@@ -123,7 +124,41 @@ stub("./recipeCatalogCostHistory.repo", {
     return make(location);
   },
 });
+const servingFlag = (recipeId: string) => ({
+  id: "portion:" + recipeId,
+  kind: "portion",
+  recipeId,
+  recipeName: recipeId,
+  targetName: "shared prep",
+  position: 1,
+  componentId: "component",
+  expectedRevision: "v1",
+  subRecipeId: "s",
+  question: "How much?",
+  allowedUnits: ["oz"],
+  recipeSource: { kind: "menu", workbookId: recipeId },
+  targetSource: { kind: "prep", workbookId: "s" },
+  currentAmount: "1",
+  workbookLine: {
+    row: "1",
+    file: "f",
+    sheet: "s",
+    quantity: "1",
+    unit: "tbsp",
+  },
+  prepInputs: [{ quantity: "5", id: "x" }],
+  servingReview: { ruleId: "r", prepRevision: "p", needsYieldFor: [] },
+});
+const flagReads: unknown[][] = [];
+let sourceFlags = [servingFlag("a"), servingFlag("b")];
+stub("./recipeFlags.repo", {
+  listRecipeFlags: async (...args: unknown[]) => {
+    flagReads.push(args);
+    return sourceFlags;
+  },
+});
 const {
+  readRecipeFlagQueue,
   refreshRecipePrices,
   startRecipePriceRefresh,
   readCatalogPrices,
@@ -272,4 +307,96 @@ test("current MOOYAH charts reuse a valid snapshot and fall back for other dates
     );
   }
   assert.equal(liveHistory, 6);
+});
+
+test("flag snapshots preserve the live serving revision through JSONB key reordering", async () => {
+  startRecipePriceRefresh();
+  const { buildRecipeFlags } = load(
+    "./recipeSnapshotStorage",
+  ) as typeof import("./recipeSnapshotStorage");
+  const date = centralToday();
+  assert.equal(await buildRecipeFlags(), true);
+  assert.deepEqual(flagReads.at(-1), ["mooyah", date, client]);
+  assert.deepEqual(
+    published.map((row) => row.scope),
+    ["*"],
+  );
+  const payload = published[0].payload as Awaited<
+    ReturnType<typeof readRecipeFlagQueue>
+  >;
+  assert.deepEqual(Object.keys(payload).sort(), [
+    "asOf",
+    "flags",
+    "servingGroups",
+  ]);
+  assert.equal(payload.servingGroups.length, 1);
+  const reordered = payload.flags.map((f) => ({
+    ...f,
+    prepInputs: [{ id: "x", quantity: "5" }],
+  }));
+  stored = { ...payload, flags: reordered };
+  const before = flagReads.length;
+  const hit = await readRecipeFlagQueue("mooyah", date);
+  assert.equal(flagReads.length, before);
+  assert.notEqual(
+    recipeServingGroups(hit.flags, date)[0].expectedRevision,
+    payload.servingGroups[0].expectedRevision,
+  );
+  assert.deepEqual(hit.servingGroups, payload.servingGroups);
+});
+
+test("empty queues are complete and a superseded flag refresh rolls back", async () => {
+  startRecipePriceRefresh();
+  const { buildRecipeFlags } = load(
+    "./recipeSnapshotStorage",
+  ) as typeof import("./recipeSnapshotStorage");
+  const date = centralToday();
+  const previous = sourceFlags;
+  try {
+    sourceFlags = [];
+    assert.equal(await buildRecipeFlags(), true);
+    stored = published[0].payload;
+    sourceFlags = previous;
+    assert.deepEqual(await readRecipeFlagQueue("mooyah", date), {
+      asOf: date,
+      flags: [],
+      servingGroups: [],
+    });
+    valid = false;
+    assert.equal(await buildRecipeFlags(), false);
+    assert.deepEqual(actions.slice(-2), ["ROLLBACK", "release"]);
+  } finally {
+    valid = true;
+    sourceFlags = previous;
+  }
+});
+
+test("flags bypass snapshots for another date, brand or incomplete queue", async () => {
+  startRecipePriceRefresh();
+  const date = centralToday();
+  stored = { asOf: date, flags: [], servingGroups: [] };
+  const before = flagReads.length;
+  await readRecipeFlagQueue("mooyah", "2025-10-01");
+  await readRecipeFlagQueue("dunn_brothers", date);
+  for (const invalid of [
+    { asOf: "2025-10-01", flags: [], servingGroups: [] },
+    { asOf: date, flags: [{}], servingGroups: [] },
+    {
+      asOf: date,
+      flags: [],
+      servingGroups: [
+        { id: "bad", expectedRevision: "x", memberIds: ["a", "b"] },
+      ],
+    },
+  ]) {
+    stored = invalid;
+    const queue = await readRecipeFlagQueue("mooyah", date);
+    assert.deepEqual(queue.flags, sourceFlags);
+    assert.equal(queue.servingGroups.length, 1);
+  }
+  assert.deepEqual(flagReads.slice(before), [
+    ["mooyah", "2025-10-01"],
+    ["dunn_brothers", date],
+    ...Array(3).fill(["mooyah", date]),
+  ]);
 });

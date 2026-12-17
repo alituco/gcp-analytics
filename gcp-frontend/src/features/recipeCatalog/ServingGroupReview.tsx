@@ -129,7 +129,7 @@ export function ServingGroupReview({
   date: string;
   canReview: boolean;
   yieldLink?: React.ReactNode;
-  onSaved: (scope: string) => void;
+  onSaved: (scope: string, memberIds: string[]) => void;
   onRefresh: () => void;
 }) {
   const { members, group } = question;
@@ -182,7 +182,7 @@ export function ServingGroupReview({
         ...input,
         requestId: identity.current.requestId,
       });
-      onSaved(selectedScope);
+      onSaved(selectedScope, input.memberIds);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Couldn’t save these portions.",

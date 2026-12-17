@@ -46,6 +46,7 @@ export function watchPricingRevision(
   const controller = new AbortController();
   const channel = openChannel();
   let denied = false;
+  let missingBaseline = false;
   let pending = false;
   let changedDuringRead = false;
 
@@ -54,14 +55,24 @@ export function watchPricingRevision(
     pending = true;
     try {
       const revision = await read(controller.signal);
-      if (controller.signal.aborted || revision === null) return;
+      if (controller.signal.aborted) return;
+      if (revision === null) {
+        missingBaseline = previous.current === null;
+        return;
+      }
       const changed =
-        denied || (previous.current !== null && previous.current !== revision);
+        denied ||
+        missingBaseline ||
+        (previous.current !== null && previous.current !== revision);
       if (changed && document.hidden) return;
       denied = false;
+      missingBaseline = false;
       previous.current = revision;
       if (changed) refresh();
     } catch (error) {
+      // The queue may have loaded before an import while the baseline was
+      // unavailable. Revalidate once when a revision is available again.
+      missingBaseline = previous.current === null;
       // Let the protected data requests clear revoked access. A transient
       // failure or unavailable revision alone should not wipe the page.
       if (
