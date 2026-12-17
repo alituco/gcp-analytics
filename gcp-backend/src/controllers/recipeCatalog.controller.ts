@@ -1,5 +1,9 @@
 import type { Request, Response } from "express";
 import type { CatalogPriceYear } from "../services/recipeCatalog/costing/recipeCostHistory";
+import {
+  currentPricingRevision,
+  sharePriceRead,
+} from "../repositories/recipePriceSnapshots.repo";
 import { getCatalogRecipeCostHistory } from "../repositories/recipeCatalogCostHistory.repo";
 import { getRecipeWorkbook } from "../repositories/recipeFlags.repo";
 import {
@@ -214,6 +218,19 @@ function requestedAsOf(
   }
 }
 
+export async function getRecipePricingRevision(req: Request, res: Response) {
+  try {
+    const brandKey = await requireCatalogAccess(req, res);
+    if (!brandKey) return;
+    return res.json({ revision: await currentPricingRevision(brandKey) });
+  } catch {
+    return res.status(500).json({
+      error: "internal_error",
+      detail: "Unable to check recipe prices.",
+    });
+  }
+}
+
 export async function listRecipeCatalog(req: Request, res: Response) {
   try {
     const brandKey = await requireCatalogAccess(req, res);
@@ -328,7 +345,12 @@ export async function getRecipeCatalogIngredient(req: Request, res: Response) {
       return res
         .status(400)
         .json({ error: "bad_request", detail: "Invalid ingredient ID." });
-    const result = await getCatalogIngredient(brandKey, id, priceYear);
+    const result = await sharePriceRead(
+      res,
+      brandKey,
+      ["Ingredient", id, priceYear],
+      (...signal) => getCatalogIngredient(brandKey, id, priceYear, ...signal),
+    );
     return result
       ? res.json(result)
       : res
@@ -353,7 +375,12 @@ export async function getRecipeCatalogProduct(req: Request, res: Response) {
       return res
         .status(400)
         .json({ error: "bad_request", detail: "Invalid product ID." });
-    const result = await getCatalogProduct(brandKey, id, priceYear);
+    const result = await sharePriceRead(
+      res,
+      brandKey,
+      ["Product", id, priceYear],
+      (...signal) => getCatalogProduct(brandKey, id, priceYear, ...signal),
+    );
     return result
       ? res.json(result)
       : res
@@ -385,9 +412,15 @@ export async function getRecipeCatalogCostHistory(req: Request, res: Response) {
       (await canEditCatalogRecipes(brandKey, auth.user.id));
     const asOf = requestedAsOf(req, res, canSeeFuture);
     if (asOf === null) return;
-    const history = asOf
-      ? await getCatalogRecipeCostHistory(brandKey, id, priceYear, asOf)
-      : await getCatalogRecipeCostHistory(brandKey, id, priceYear);
+    const history = await sharePriceRead(
+      res,
+      brandKey,
+      ["history", id, priceYear, asOf],
+      () =>
+        asOf
+          ? getCatalogRecipeCostHistory(brandKey, id, priceYear, asOf)
+          : getCatalogRecipeCostHistory(brandKey, id, priceYear),
+    );
     return history
       ? res.json({ history })
       : res

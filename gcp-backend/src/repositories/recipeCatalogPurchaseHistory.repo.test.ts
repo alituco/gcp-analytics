@@ -6,6 +6,129 @@ import {
   getLinkedIngredientPurchaseHistory,
 } from "./recipeCatalogPurchaseHistory.repo";
 
+test("ingredient and product requests share two history slots and release them on failure", async (t) => {
+  let active = 0;
+  let peak = 0;
+  let sources = 0;
+  t.mock.method(pool, "query", async (sql: string) => {
+    if (sql.includes("FROM recipe_catalog.product_match_reviews"))
+      return { rows: [] };
+    assert.match(sql, /FROM recipe_catalog.purchase_imports/);
+    const call = ++sources;
+    peak = Math.max(peak, ++active);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    active--;
+    if (call === 1) throw new Error("read failed");
+    return { rows: [] };
+  });
+  const products = Array.from({ length: 5 }, (_, index) => ({
+    productId: String(index),
+    sku: String(index),
+    mappingStatus: "accepted" as const,
+  }));
+  const ingredient = () =>
+    getLinkedIngredientPurchaseHistory(
+      "mooyah",
+      [{ ingredientId: "input", name: "Input" }],
+      new Map([["input", products]]),
+    );
+  const [failed, first, second] = await Promise.allSettled([
+    getCatalogPurchaseHistory("mooyah", "standalone"),
+    ingredient(),
+    ingredient(),
+  ]);
+  assert.equal(failed.status, "rejected");
+  assert.equal(first.status, "fulfilled");
+  assert.equal(second.status, "fulfilled");
+  assert.equal(sources, 11);
+  assert.equal(peak, 2);
+  assert.equal(active, 0);
+  peak = 0;
+  await ingredient();
+  assert.equal(peak, 2, "a failed query must not leak a slot");
+});
+
+test("an aborted ingredient drops queued work without canceling in-flight SQL or leaking slots", async (t) => {
+  let finishReads!: () => void;
+  const barrier = new Promise<void>((resolve) => {
+    finishReads = resolve;
+  });
+  let reads = 0;
+  const active = new AbortController();
+  const queued = new AbortController();
+  t.mock.method(pool, "query", async (sql: string) => {
+    if (sql.includes("FROM recipe_catalog.product_match_reviews"))
+      return { rows: [] };
+    assert.match(sql, /FROM recipe_catalog.purchase_imports/);
+    reads++;
+    await barrier;
+    return { rows: [] };
+  });
+  const products = Array.from({ length: 18 }, (_, i) => ({
+    productId: String(i),
+    sku: String(i),
+    mappingStatus: "accepted" as const,
+  }));
+  const history = getLinkedIngredientPurchaseHistory(
+    "mooyah",
+    [{ ingredientId: "input", name: "Input" }],
+    new Map([["input", products]]),
+    undefined,
+    { signal: active.signal },
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(reads, 2);
+  const pending = getCatalogPurchaseHistory(
+    "mooyah",
+    "queued",
+    undefined,
+    queued.signal,
+  );
+  queued.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  await assert.rejects(
+    getCatalogPurchaseHistory(
+      "mooyah",
+      "already-aborted",
+      undefined,
+      queued.signal,
+    ),
+    { name: "AbortError" },
+  );
+  active.abort();
+  const next = getCatalogPurchaseHistory("mooyah", "new");
+  assert.equal(reads, 2);
+  finishReads();
+  await assert.rejects(history, { name: "AbortError" });
+  await next;
+  assert.equal(reads, 3);
+});
+
+test("canceling while status counts run skips the following store totals query", async (t) => {
+  const controller = new AbortController();
+  const query = t.mock.method(pool, "query", async (sql: string) => {
+    if (sql.includes("FROM recipe_catalog.purchase_imports"))
+      return {
+        rows: [
+          {
+            id: "a",
+            year: 2026,
+            source_start: "2026-01-01",
+            source_end: "2026-10-22",
+          },
+        ],
+      };
+    assert.match(sql, /GROUP BY o.status/);
+    controller.abort();
+    return { rows: [] };
+  });
+  await assert.rejects(
+    getCatalogPurchaseHistory("mooyah", "p", undefined, controller.signal),
+    { name: "AbortError" },
+  );
+  assert.equal(query.mock.callCount(), 2);
+});
+
 test("wrong ingredient/product pairs are excluded without hiding the product from another ingredient", async (t) => {
   const queried: string[] = [];
   t.mock.method(pool, "query", async (sql: string, values: unknown[]) => {
@@ -527,6 +650,18 @@ test("default product history spans all active imports and bounds each observati
       "product",
       ["2025-import", "2026-import"],
     ]);
+    assert.equal(
+      sql.match(
+        /o\.brand_key=\$1 AND o\.product_id=\$2 AND o\.import_id=ANY\(\$3::uuid\[\]\)/g,
+      )?.length,
+      2,
+      "filter both individual reviews and iTrade formats before costing",
+    );
+    assert.match(sql, /recipe_catalog\.itrade_case_quantity\(/);
+    assert.doesNotMatch(
+      sql,
+      /recipe_catalog\.itrade_format_prices|scoped_link/,
+    );
     assert.match(sql, /o.import_id = ANY\(\$3::uuid\[\]\)/);
     assert.match(sql, /imported.status='active'/);
     assert.match(

@@ -10,7 +10,8 @@ const snapshotScope = `AND o.brand_key=$1 AND o.import_id=ANY($2::uuid[])
 
 // Apply the same rules as the itrade_format_prices view, with product and
 // import predicates on the observations before evaluating the format key.
-const scopedFormatPrices = `(
+function scopedFormatPrices(scope: string) {
+  return `(
   SELECT o.id,o.brand_key,f.cost_pack AS pack,
     recipe_catalog.itrade_case_quantity(f.basis,f.units_per_case,o.cases,o.spend,
       o.reported_case_price,o.raw_data->>'Total Weight',f.weight_per_unit) AS cases
@@ -22,10 +23,14 @@ const scopedFormatPrices = `(
       coalesce(o.supplier,o.dc),o.sku,coalesce(o.pack_key,o.pack),o.order_uom,o.raw_data)
   WHERE o.cases>0 AND o.spend>0 AND (f.basis IS DISTINCT FROM 'native')
     AND (f.basis IS NOT NULL OR o.status='eligible')
-    ${snapshotScope}
+    ${scope}
 )`;
+}
 
-function purchaseReviewCtes(scope: string, formatPrices: string) {
+function purchaseReviewCtes(scope: string, rawScope = "") {
+  const formatPrices = scope
+    ? scopedFormatPrices(scope)
+    : "recipe_catalog.itrade_format_prices";
   return `
   row_reviews AS MATERIALIZED (
     SELECT o.id, r.pack, r.pack_key, r.units / NULLIF(r.units_per_case, 0) AS cases
@@ -48,7 +53,7 @@ function purchaseReviewCtes(scope: string, formatPrices: string) {
     SELECT o.id,o.brand_key,o.import_id,o.product_id,o.purchase_date,o.store_id,o.supplier,o.dc,o.sku,
            o.pack,o.pack_key,o.order_uom,o.spend,o.cases,o.reported_case_price,o.status,o.raw_data,false AS reusable_format
     FROM recipe_catalog.purchase_observations o
-    WHERE NOT EXISTS (SELECT 1 FROM reviewed_cases r WHERE r.id=o.id)
+    WHERE NOT EXISTS (SELECT 1 FROM reviewed_cases r WHERE r.id=o.id) ${rawScope}
     UNION ALL
     SELECT o.id,o.brand_key,o.import_id,o.product_id,o.purchase_date,o.store_id,coalesce(o.supplier,o.dc),o.dc,o.sku,
            coalesce(r.pack,o.pack),coalesce(r.pack_key,o.pack_key),'CS',o.spend,coalesce(r.cases,o.cases),o.reported_case_price,
@@ -57,13 +62,25 @@ function purchaseReviewCtes(scope: string, formatPrices: string) {
   )`;
 }
 
-export const reviewedPurchaseCtes = purchaseReviewCtes(
-  "",
-  "recipe_catalog.itrade_format_prices",
-);
-export const scopedReviewedPurchaseCtes = purchaseReviewCtes(
+export const reviewedPurchaseCtes = purchaseReviewCtes("");
+export const scopedReviewedPurchaseCtes = purchaseReviewCtes(snapshotScope);
+
+// History needs all dates but only for the ingredients and imports in this
+// recipe. Apply the same filter to ordinary, individually reviewed and reusable
+// format purchases. The final link check still excludes rejected matches.
+export const historyReviewedPurchaseCtes = purchaseReviewCtes(
   snapshotScope,
-  scopedFormatPrices,
+  snapshotScope,
 );
+
+// Product history is also available for unlinked products. Its parameter
+// order differs from the recipe queries above.
+export const productReviewedPurchaseCtes = purchaseReviewCtes(
+  "AND o.brand_key=$1 AND o.product_id=$2 AND o.import_id=ANY($3::uuid[])",
+);
+
+export function viewerPurchaseCtes(storeFilter: string) {
+  return purchaseReviewCtes(`${snapshotScope} ${storeFilter}`, storeFilter);
+}
 
 export const changedReviewedPack = `o.reusable_format AND upper(regexp_replace(o.pack,'[[:space:]]','','g')) IS DISTINCT FROM upper(regexp_replace(product.pack,'[[:space:]]','','g'))`;

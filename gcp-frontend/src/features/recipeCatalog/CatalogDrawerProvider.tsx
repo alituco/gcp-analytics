@@ -11,6 +11,7 @@ import {
 } from "./CatalogProductDetail";
 import { DetailDrawer } from "./RecipeDetailEvidence";
 import RecipeSkeleton from "./RecipeSkeleton";
+import { watchPricingRevision } from "./pricingRevision";
 import type {
   CatalogIngredientDetail,
   CatalogProductDetail as Product,
@@ -135,6 +136,21 @@ export function CatalogDrawerProvider({
   const asOf = typeof effectiveDate === "string" ? effectiveDate : undefined;
   const storeId = parseCostLocation(query.costStore);
   const openedEntries = useRef(new Set<string>());
+  const previous = useRef<string | null>(null);
+  const [priceVersion, setPriceVersion] = useState(0);
+  const [reviewing, setReviewing] = useState(false);
+  const watchPrices =
+    router.isReady && !flags && !query.editRecipe && !reviewing;
+  useEffect(() => {
+    if (!watchPrices) return;
+    return watchPricingRevision(previous, () => setPriceVersion((v) => v + 1));
+  }, [watchPrices]);
+  function pricesSaved() {
+    // The save already forces fresh reads. Re-establish the baseline on exit.
+    previous.current = null;
+    setPriceVersion((v) => v + 1);
+  }
+
   const productHref = (id: string) => ({
     pathname,
     query: { ...query, brand: "mooyah", productId: id },
@@ -203,12 +219,19 @@ export function CatalogDrawerProvider({
 
   return (
     <CatalogDrawerContext.Provider
-      value={{ openProduct, openIngredient, productHref }}
+      value={{
+        openProduct,
+        openIngredient,
+        productHref,
+        priceVersion,
+        pricesSaved,
+        setReviewing,
+      }}
     >
       {children}
       {ingredient !== undefined && (
         <CatalogDrawer
-          key={`ingredient:${ingredient}`}
+          key={`ingredient:${ingredient}:${priceVersion}`}
           {...common}
           kind="ingredient"
           rawId={ingredient}
@@ -218,7 +241,7 @@ export function CatalogDrawerProvider({
       )}
       {product !== undefined && (
         <CatalogDrawer
-          key={`product:${product}`}
+          key={`product:${product}:${priceVersion}`}
           {...common}
           kind="product"
           rawId={product}

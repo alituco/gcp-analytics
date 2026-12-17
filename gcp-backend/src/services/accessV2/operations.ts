@@ -444,6 +444,7 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/admin/itrade/coverage",
     "/admin/itrade/reviews",
     "/recipe-catalog/mooyah/flags",
+    "/recipe-catalog/mooyah/pricing-revision",
     "/recipe-catalog/mooyah/editor/options",
     "/recipe-catalog/mooyah/recipes/:recipeId/editor",
     "/recipe-catalog/mooyah/recipes/:recipeId/sales",

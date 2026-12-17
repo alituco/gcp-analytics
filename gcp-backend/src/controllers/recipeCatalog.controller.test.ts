@@ -562,3 +562,15 @@ test("only platform admins can preview a future recipe version and dates must be
   assert.equal(allowed.captured.statusCode, 200);
   assert.equal(allowed.captured.body.canEdit, true);
 });
+
+test("pricing revisions require the same administrator access as recipe costs", async () => {
+  platformAdmin = false;
+  const denied = response();
+  await controllers.getRecipePricingRevision(request(), denied.res);
+  assert.equal(denied.captured.statusCode, 403);
+  platformAdmin = true;
+  accessProfile = "restricted";
+  const restricted = response();
+  await controllers.getRecipePricingRevision(request(), restricted.res);
+  assert.equal(restricted.captured.statusCode, 403);
+});

@@ -1,3 +1,4 @@
+import { scheduleRecipePrices } from "../repositories/recipePriceSnapshots.repo";
 import { Router } from "express";
 import { blockImpersonatedSecurityActions } from "../services/auth/impersonation";
 import { accessManagementRoutes } from "./access.routes";
@@ -31,6 +32,14 @@ routes.use(accessManagementRoutes);
 
 routes.use(healthRoutes);
 routes.use(mooyahSalesRoutes);
+routes.use(["/admin/itrade", "/recipe-catalog/mooyah"], (req, res, next) => {
+  if (["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) {
+    res.once("finish", () => {
+      if (res.statusCode >= 200 && res.statusCode < 300) scheduleRecipePrices();
+    });
+  }
+  next();
+});
 routes.use("/admin/itrade", itradeRoutes);
 routes.use(recipeCatalogRoutes);
 routes.use(dunnRoutes);

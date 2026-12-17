@@ -4,6 +4,9 @@ import type { UrlObject } from "url";
 import { recipeCatalogTarget } from "./brandViewerState";
 
 type DrawerNavigation = {
+  priceVersion: number;
+  pricesSaved: () => void;
+  setReviewing: (reviewing: boolean) => void;
   openProduct: (id: string) => void;
   openIngredient: (id: string) => void;
   productHref: (id: string) => UrlObject;
