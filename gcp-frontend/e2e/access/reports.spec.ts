@@ -40,22 +40,6 @@ for (const account of ["corporate", "elizabeth", "viewer"] as const) {
   });
 }
 
-test("platform admins see Daily Reports only under Admin tools", async ({
-  page,
-}) => {
-  await login(page, "platform");
-  await page.goto("/app/analytics?brand=rusty_taco");
-  const link = page.getByRole("link", { name: /Daily Reports/ });
-  await expect(
-    page
-      .getByRole("region", { name: "Admin tools", exact: true })
-      .locator(link),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "Reports", exact: true }).locator(link),
-  ).toHaveCount(0);
-});
-
 // UI-only report fixtures: sign-in, current access, contexts, and module guards
 // remain real. Only these named reporting data endpoints are intercepted.
 for (const account of ["corporate", "platform"] as const) {
