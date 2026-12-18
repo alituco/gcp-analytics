@@ -25,6 +25,21 @@
 - `public.store_site_profile`
 - `public.fiscal_periods`
 
+## Time Horizon Comparison
+
+The Daily Sales PTD, QTD and YTD rows always sum all reported sales and traffic in the selected fiscal window. For MOOYAH, Rusty Taco and Dunn, the percentage compares summed sales for the same authorized stores on paired business dates 52 weeks apart. A day can contribute to sales and traffic even if it cannot contribute to the percentage. This can produce a different percentage from a daily email that compares whole-period totals.
+
+The [store comparison calendar](../../../../gcp-backend/src/services/sales/comparableHorizons.ts) accepts a brand and store number, without leading zeroes. Use `comparableFrom` for the first **current-year** comparison date, normally 364 days after the first day of service. Use `closedDates` for individually confirmed closure dates in either year. Document the evidence beside each entry. The calendar currently sets MOOYAH #359 to April 6, 2026. Stores without a cutoff use all eligible pairs.
+
+- A reported zero or verified closure counts as zero. A sales record takes precedence over a closure.
+- A missing report on either side removes that pair from the percentage. For a single store whose comparison starts partway through a period, the table shows the start date (for example, “Since Apr 6”). Day counts stay internal.
+- Days before the cutoff or outside prior-year access are excluded from the eligible count. The percentage is unavailable if there are no matching days or if matched prior sales total zero.
+- This calculation is separate from the Comp Sales checkbox, weekly and hourly reports, and emailed reports. No sales records are created or modified.
+
+## MOOYAH Comp Sales
+
+The dollar amount includes all reported sales for the selected COMP stores. The year-over-year percentage compares the summed sales of stores with complete paired reports for the selected range, 52 weeks apart. “9/10 matched” means nine of the ten selected COMP stores qualified for that comparison. A reported zero counts as data. If no stores match or their prior sales total zero, the card leaves the percentage unavailable.
+
 ## Notes
 
 - Rusty Key Metrics, Purchase Activity, Time Horizon Comparison, and Store

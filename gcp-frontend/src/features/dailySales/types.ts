@@ -27,6 +27,13 @@ export interface TimeHorizonData {
   sales: number;
   trafficCount: number;
   varianceToLY: number | null;
+  coverage?: {
+    matchedDays: number;
+    eligibleDays: number;
+    excludedDays: number;
+    comparisonStart: string | null;
+    storeCount: number;
+  };
 }
 
 export interface SalesChannelDatum {

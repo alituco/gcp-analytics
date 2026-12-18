@@ -4,6 +4,7 @@ import test, { type TestContext } from "node:test";
 import type { QueryConfig } from "pg";
 
 import { pool } from "../../config/db";
+import { withSharedSales } from "../sales/dashboardSources";
 import type { DunnDailyReportStore } from "../../repositories/dunnDailyReport.repo";
 import {
   getDunnDailyTrend,
@@ -319,7 +320,7 @@ function dunnFixtureRows(): FixtureMetricRow[] {
   return rows;
 }
 
-test("Dunn Daily Sales page metrics exactly reconcile to the sent daily reports", async (t: TestContext) => {
+test("Dunn Daily Sales reconciles full totals and compares matched store-days", async (t: TestContext) => {
   const stores = [
     reportStore(6, "Freight House", true, "corporate"),
     reportStore(7, "Hopkins", true, "zone_1"),
@@ -360,6 +361,18 @@ test("Dunn Daily Sales page metrics exactly reconcile to the sent daily reports"
         endDate,
         requestedStoreIds,
       );
+
+      if (sql.includes("d.business_date::text AS business_date")) {
+        return {
+          rows: rows.map((row) => ({
+            store_key: String(row.storeId),
+            business_date: row.businessDate,
+            net_sales_cents: String(row.netSalesCents),
+            trans_count: row.traffic,
+          })),
+          rowCount: rows.length,
+        };
+      }
 
       if (sql.includes("GROUP BY d.business_date")) {
         const byDate = new Map<string, FixtureMetricRow[]>();
@@ -527,6 +540,17 @@ test("Dunn Daily Sales page metrics exactly reconcile to the sent daily reports"
     })),
   );
 
+  // #29 has current sales but no LY history. It contributes to sales and
+  // traffic above, while the comparison matches the report for paired stores.
+  const pairedStores = systemStores.filter((s) => s.storeIdNum !== 29);
+  const pairedSales = dunnDailyFlashTestUtils
+    .buildReport({ ...context, systemStores: pairedStores }, "net_sales")
+    .summary.find((row) => row.label === "System Sales");
+  assert.ok(pairedSales);
+  const pairedHorizons = await getDunnTimeHorizons(
+    AS_OF,
+    pairedStores.map((s) => s.storeIdNum),
+  );
   for (const horizon of horizons) {
     const horizonKey = horizon.horizon.toLowerCase() as "ptd" | "qtd" | "ytd";
     const reportSales: { sales: number; vsLY: number | null } =
@@ -535,7 +559,15 @@ test("Dunn Daily Sales page metrics exactly reconcile to the sent daily reports"
       systemTraffic[horizonKey];
     assert.equal(horizon.sales, reportSales.sales);
     assert.equal(horizon.trafficCount, reportTraffic.sales);
-    assert.equal(horizon.varianceToLY, roundDisplayedPercent(reportSales.vsLY));
+    const expected = roundDisplayedPercent(pairedSales[horizonKey].vsLY);
+    assert.equal(horizon.varianceToLY, expected);
+    assert.notEqual(
+      horizon.varianceToLY,
+      roundDisplayedPercent(reportSales.vsLY),
+    );
+    const paired = pairedHorizons.find((r) => r.horizon === horizon.horizon);
+    assert.equal(paired?.sales, pairedSales[horizonKey].sales);
+    assert.equal(paired?.varianceToLY, expected);
   }
 
   const performanceByStore = new Map(
@@ -707,7 +739,7 @@ function rustyFixtureRows(): RustyFixtureRow[] {
   return rows;
 }
 
-test("Rusty Daily Sales page metrics exactly reconcile to the sent daily reports", async (t: TestContext) => {
+test("Rusty Daily Sales reconciles full totals and compares matched store-days", async (t: TestContext) => {
   const priorMomosEmail = process.env.MOMOS_EMAIL;
   const priorMomosPassword = process.env.MOMOS_PASSWORD;
   delete process.env.MOMOS_EMAIL;
@@ -903,14 +935,27 @@ test("Rusty Daily Sales page metrics exactly reconcile to the sent daily reports
     })),
   );
 
+  // #3959 has current days only and #3998 has LY days only. Neither
+  // contributes to the percentage. The historical system store #3999 does.
+  const pairedIds = [536, 3848, 3999];
+  const pairedSales = (
+    await buildRustyPlumHybridDailyFlashData(AS_OF, pairedIds, pairedIds)
+  ).summary.find((row) => row.label === "Total");
+  assert.ok(pairedSales);
+  const pairedHorizons = await getRustyTimeHorizons(AS_OF, pairedIds);
   for (const horizon of horizons) {
     const key = horizon.horizon.toLowerCase() as "ptd" | "qtd" | "ytd";
     assert.equal(horizon.sales, totalSales[key].sales);
     assert.equal(horizon.trafficCount, totalTraffic[key].sales);
-    assert.equal(
+    const expected = roundDisplayedPercent(pairedSales[key].vsLY);
+    assert.equal(horizon.varianceToLY, expected);
+    assert.notEqual(
       horizon.varianceToLY,
       roundDisplayedPercent(totalSales[key].vsLY),
     );
+    const paired = pairedHorizons.find((r) => r.horizon === horizon.horizon);
+    assert.equal(paired?.sales, pairedSales[key].sales);
+    assert.equal(paired?.varianceToLY, expected);
   }
 
   const performanceByStore = new Map(
@@ -936,3 +981,72 @@ test("Rusty Daily Sales page metrics exactly reconcile to the sent daily reports
     );
   }
 });
+
+for (const brand of ["dunn_brothers", "rusty_taco"] as const) {
+  test(`${brand} shared horizons pair exact dates and keep unmatched current sales`, async (t) => {
+    const calls: unknown[][] = [];
+    t.mock.method(
+      pool,
+      "query",
+      async (query: string | QueryConfig, values: unknown[]) => {
+        const sql = queryText(query);
+        const fiscal = fiscalQueryResult(sql);
+        if (fiscal) return fiscal;
+        assert.match(sql, /FROM sales_history\.sales_daily/);
+        calls.push(values);
+        const day = (business_date: string, dollars: number) => ({
+          store_key: "6",
+          business_date,
+          trans_count: dollars ? 3 : 0,
+          ...(brand === "rusty_taco"
+            ? { net_sales: dollars.toFixed(2), no_data: false }
+            : { net_sales_cents: String(dollars * 100) }),
+        });
+        const rows =
+          values[1] === FISCAL.ytd.startDate
+            ? [
+                day(CURRENT_WEEK[0], 125),
+                day(CURRENT_WEEK[1], 20),
+                day(CURRENT_WEEK[2], 25),
+              ]
+            : [
+                day(PRIOR_WEEK[0], 100),
+                day(PRIOR_WEEK[1], 0),
+                day(PRIOR_WEEK[3], 75),
+              ];
+        return { rows, rowCount: rows.length };
+      },
+    );
+    const read = (scope: number[]) =>
+      withSharedSales(brand, "daily", () =>
+        brand === "rusty_taco"
+          ? getRustyTimeHorizons(AS_OF, [7], scope)
+          : getDunnTimeHorizons(AS_OF, scope),
+      );
+    const horizons = await read([6]);
+    assert.equal(horizons.length, 3);
+    for (const row of horizons) {
+      assert.equal(row.sales, 170);
+      assert.equal(row.trafficCount, 9);
+      // The recorded $0 on day two counts. Days three and four are unpaired.
+      assert.equal(row.varianceToLY, 45);
+      assert.equal(row.coverage.matchedDays, 2);
+      if (row.horizon === "PTD") assert.equal(row.coverage.eligibleDays, 7);
+    }
+    for (const row of await read([])) {
+      assert.equal(row.sales, 0);
+      assert.equal(row.varianceToLY, null);
+      assert.equal(row.coverage.storeCount, 0);
+    }
+    const ids = brand === "rusty_taco" ? ["6"] : [6];
+    assert.deepEqual(
+      calls,
+      [FISCAL.ytd, FISCAL.lyYtd].map(({ startDate, endDate }) => [
+        brand,
+        startDate,
+        endDate,
+        ids,
+      ]),
+    );
+  });
+}

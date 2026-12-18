@@ -571,7 +571,8 @@ export default function DailySalesDashboard({
     setLoadingTrend(true);
     setMooyahFacts(null);
     setKpiError(null);
-    loadFacts("daily", 366, asOf, controller.signal)
+    // A 53-week fiscal year needs all 371 days for the YTD comparison.
+    loadFacts("daily", 371, asOf, controller.signal)
       .then((report) => {
         if (controller.signal.aborted) return;
         setStores(directory(report));

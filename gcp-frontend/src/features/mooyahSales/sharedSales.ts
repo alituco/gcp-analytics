@@ -27,6 +27,15 @@ type Facts = SalesReport & {
     netCents: number;
     checks: number;
   }[];
+  horizonComparisons?: {
+    horizon: TimeHorizonData["horizon"];
+    storeId: number;
+    netCents: number;
+    checks: number;
+    matchedNetCents: number;
+    priorNetCents: number;
+    coverage: NonNullable<TimeHorizonData["coverage"]>;
+  }[];
   fiscal?: Partial<Record<"PTD" | "QTD" | "YTD", string>>;
 };
 type Row = Facts["days"][number];
@@ -335,6 +344,71 @@ export function mooyahWeeklyChannelMix(
   };
 }
 
+// Store selection is local to the MOOYAH dashboard. Combine cents, never
+// store percentages, and keep the displayed period totals independent.
+function timeHorizons(report: Facts, keys?: number[]) {
+  const horizons: TimeHorizonData[] = [];
+  const ids = new Set(
+    report.stores
+      .filter((store) => !keys || keys.includes(Number(store.storeKey)))
+      .map((store) => store.id),
+  );
+  for (const horizon of ["PTD", "QTD", "YTD"] as const) {
+    const start = report.fiscal?.[horizon];
+    if (!start) continue;
+    if (!report.horizonComparisons) {
+      // Older responses have no per-store calendar or coverage information.
+      const v = span(report, start, report.date, keys);
+      if (v.rows.length)
+        horizons.push({
+          horizon,
+          sales: v.sales / 100,
+          trafficCount: v.traffic,
+          varianceToLY: change(v.sales, v.prior?.sales),
+        });
+      continue;
+    }
+    const parts = report.horizonComparisons.filter(
+      (part) => part.horizon === horizon && ids.has(part.storeId),
+    );
+    if (
+      !parts.length ||
+      (!parts.some((part) => part.coverage.matchedDays > 0) &&
+        !report.days.some((day) => day.date >= start && ids.has(day.storeId)))
+    )
+      continue;
+    let sales = 0,
+      trafficCount = 0,
+      matched = 0,
+      prior = 0;
+    const coverage: NonNullable<TimeHorizonData["coverage"]> = {
+      matchedDays: 0,
+      eligibleDays: 0,
+      excludedDays: 0,
+      storeCount: parts.length,
+      comparisonStart:
+        parts.length === 1 ? parts[0].coverage.comparisonStart : null,
+    };
+    for (const part of parts) {
+      sales += part.netCents;
+      trafficCount += part.checks;
+      matched += part.matchedNetCents;
+      prior += part.priorNetCents;
+      coverage.matchedDays += part.coverage.matchedDays;
+      coverage.eligibleDays += part.coverage.eligibleDays;
+      coverage.excludedDays += part.coverage.excludedDays;
+    }
+    horizons.push({
+      horizon,
+      sales: sales / 100,
+      trafficCount,
+      varianceToLY: change(matched, prior),
+      coverage,
+    });
+  }
+  return horizons;
+}
+
 export function dailyWidgets(
   r: Facts,
   keys: number[] | undefined,
@@ -352,35 +426,32 @@ export function dailyWidgets(
         .filter((store) => reportingStores.has(store.id))
         .flatMap((store) => {
           const result = span(r, start, asOf, [Number(store.storeKey)]);
-          return result.prior ? [result] : [];
+          return result.prior
+            ? [{ comp: store.comp, current: result, prior: result.prior }]
+            : [];
         });
-  const comparison = k.prior
-    ? {
-        currentSales: k.sales,
-        currentTraffic: k.traffic,
-        priorSales: k.prior.sales,
-        priorTraffic: k.prior.traffic,
-      }
-    : matchedStores.length
-      ? {
-          currentSales: matchedStores.reduce(
-            (sum, store) => sum + store.sales,
-            0,
-          ),
-          currentTraffic: matchedStores.reduce(
-            (sum, store) => sum + store.traffic,
-            0,
-          ),
-          priorSales: matchedStores.reduce(
-            (sum, store) => sum + store.prior!.sales,
-            0,
-          ),
-          priorTraffic: matchedStores.reduce(
-            (sum, store) => sum + store.prior!.traffic,
-            0,
-          ),
-        }
-      : null;
+  // A complete period can use its totals directly. Otherwise use the same
+  // set of stores on both sides of each comparison, including the COMP subset.
+  function compare(period: typeof k, matches: typeof matchedStores) {
+    if (period.prior) {
+      return {
+        currentSales: period.sales,
+        currentTraffic: period.traffic,
+        priorSales: period.prior.sales,
+        priorTraffic: period.prior.traffic,
+        count: new Set(period.rows.map((row) => row.storeId)).size,
+      };
+    }
+    if (!matches.length) return null;
+    return {
+      currentSales: matches.reduce((sum, s) => sum + s.current.sales, 0),
+      currentTraffic: matches.reduce((sum, s) => sum + s.current.traffic, 0),
+      priorSales: matches.reduce((sum, s) => sum + s.prior.sales, 0),
+      priorTraffic: matches.reduce((sum, s) => sum + s.prior.traffic, 0),
+      count: matches.length,
+    };
+  }
+  const comparison = compare(k, matchedStores);
   const comparisonLabel = matchedStores.length
     ? `vs LY · ${matchedStores.length} matched ${matchedStores.length === 1 ? "store" : "stores"}`
     : undefined;
@@ -392,6 +463,7 @@ export function dailyWidgets(
     format: KPIMetric["format"],
     comparableValue = value,
     labelForComparison?: string,
+    unavailableLabel = "Last year unavailable",
   ) =>
     kpis.push({
       label,
@@ -401,8 +473,7 @@ export function dailyWidgets(
       changePercent: change(comparableValue, previous),
       comparisonLabel: labelForComparison,
       hideComparison: previous === undefined,
-      supportingText:
-        previous === undefined ? "Last year unavailable" : undefined,
+      supportingText: previous === undefined ? unavailableLabel : undefined,
     });
   if (k.rows.length) {
     add(
@@ -436,14 +507,23 @@ export function dailyWidgets(
     const compKeys = r.stores
       .filter((s) => s.comp && (!keys || keys.includes(Number(s.storeKey))))
       .map((s) => Number(s.storeKey));
-    const c = span(r, first(asOf, kpiRange), asOf, compKeys);
-    if (c.rows.length)
+    const c = span(r, start, asOf, compKeys);
+    if (c.rows.length) {
+      const paired = compare(
+        c,
+        matchedStores.filter((store) => store.comp),
+      );
+      const matched = `${paired?.count ?? 0}/${compKeys.length} matched`;
       add(
         "Comp Sales",
         c.sales / 100,
-        c.prior ? c.prior.sales / 100 : undefined,
+        paired ? paired.priorSales / 100 : undefined,
         "currency",
+        paired ? paired.currentSales / 100 : undefined,
+        `vs LY · ${matched}`,
+        matched,
       );
+    }
   }
   const byDate = new Map<
     string,
@@ -478,23 +558,10 @@ export function dailyWidgets(
         : [];
     })
     .sort((a, b) => b.sales - a.sales);
-  const horizons: TimeHorizonData[] = [];
-  for (const horizon of ["PTD", "QTD", "YTD"] as const) {
-    const start = r.fiscal?.[horizon];
-    if (!start) continue;
-    const v = span(r, start, asOf, keys);
-    if (v.rows.length)
-      horizons.push({
-        horizon,
-        sales: v.sales / 100,
-        trafficCount: v.traffic,
-        varianceToLY: change(v.sales, v.prior?.sales),
-      });
-  }
   return {
     kpis,
     trend: [...byDate.values()],
-    horizons,
+    horizons: timeHorizons(r, keys),
     top: ranked.slice(0, 5),
     bottom: ranked.slice(-5).reverse(),
   };

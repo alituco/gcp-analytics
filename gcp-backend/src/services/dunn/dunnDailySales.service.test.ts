@@ -183,6 +183,7 @@ test("Dunn daily metrics and dayparts use separate shared facts with store and d
     withSharedSales(brand, "daily", () => {
       for (const sql of [
         dunnDailySalesTestUtils.periodAggSql(),
+        dunnDailySalesTestUtils.horizonDaysSql(),
         dunnDailySalesTestUtils.dailyAggSql(),
         dunnDailySalesTestUtils.storePeriodAggSql(),
         dunnDailySalesTestUtils.daypartCoverageSql(),

@@ -12,6 +12,10 @@ import {
  */
 import { pool } from "../../config/db";
 import { dunnDailySourceSql, dunnHourlySourceSql } from "./dunnSalesSources";
+import {
+  buildSalesHorizons,
+  type HorizonDay,
+} from "../sales/comparableHorizons";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
 import {
   getDaypartForHour,
@@ -132,20 +136,8 @@ function resolveRange(
 
 // ── sql helpers ─────────────────────────────────────────────────────────────
 
-function periodAggSql() {
+function scopedDailyRowsSql() {
   return `
-SELECT
-  COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count,
-  round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
-  COALESCE(
-    SUM(d.trans_count) FILTER (WHERE s.comp = true),
-    0
-  )::bigint                                                    AS comp_check_count,
-  round(
-    COALESCE(SUM(d.net_sales) FILTER (WHERE s.comp = true), 0) * 100
-  )::bigint                                                    AS comp_net_sales_cents,
-  round(COALESCE(SUM(d.gross_sales), 0) * 100)::bigint        AS gross_sales_cents,
-  round(COALESCE(SUM(d.tax), 0) * 100)::bigint                AS taxes_cents
 FROM ${dunnDailySourceSql("daily")} d
 JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
 WHERE d.brand_key = $1
@@ -161,24 +153,42 @@ WHERE d.brand_key = $1
   `.trim();
 }
 
+function horizonDaysSql() {
+  return `
+SELECT
+  COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0') AS store_key,
+  d.business_date::text AS business_date,
+  round(d.net_sales * 100)::bigint AS net_sales_cents,
+  d.trans_count
+${scopedDailyRowsSql()}
+  `.trim();
+}
+
+function periodAggSql() {
+  return `
+SELECT
+  COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count,
+  round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
+  COALESCE(
+    SUM(d.trans_count) FILTER (WHERE s.comp = true),
+    0
+  )::bigint                                                    AS comp_check_count,
+  round(
+    COALESCE(SUM(d.net_sales) FILTER (WHERE s.comp = true), 0) * 100
+  )::bigint                                                    AS comp_net_sales_cents,
+  round(COALESCE(SUM(d.gross_sales), 0) * 100)::bigint        AS gross_sales_cents,
+  round(COALESCE(SUM(d.tax), 0) * 100)::bigint                AS taxes_cents
+${scopedDailyRowsSql()}
+  `.trim();
+}
+
 function dailyAggSql() {
   return `
 SELECT
   d.business_date::text                                      AS busi_date,
   round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
   COALESCE(SUM(d.trans_count), 0)::bigint                     AS check_count
-FROM ${dunnDailySourceSql("daily")} d
-JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
-WHERE d.brand_key = $1
-    AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
-  AND d.business_date BETWEEN $2::date AND $3::date
-  AND (
-    $4::int[] IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-    )
-  )
+${scopedDailyRowsSql()}
 GROUP BY d.business_date
 ORDER BY d.business_date ASC
   `.trim();
@@ -201,18 +211,7 @@ SELECT
   round(COALESCE(SUM(d.net_sales), 0) * 100)::bigint          AS net_sales_cents,
   round(COALESCE(SUM(d.gross_sales), 0) * 100)::bigint        AS gross_sales_cents,
   round(COALESCE(SUM(d.tax), 0) * 100)::bigint                AS taxes_cents
-FROM ${dunnDailySourceSql("daily")} d
-JOIN public.stores s ON s.id = d.store_id AND s.brand_key = d.brand_key
-WHERE d.brand_key = $1
-    AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
-  AND d.business_date BETWEEN $2::date AND $3::date
-  AND (
-    $4::int[] IS NULL
-    OR (
-      s.store_key ~ '^[0-9]+$'
-      AND COALESCE(NULLIF(ltrim(s.store_key, '0'), ''), '0')::int = ANY($4::int[])
-    )
-  )
+${scopedDailyRowsSql()}
 GROUP BY 1, 2, 3, s.store_key
 ORDER BY net_sales_cents DESC
   `.trim();
@@ -857,57 +856,48 @@ async function fetchDailyTrend(
 
 // ── internal: time horizons (PTD / QTD / YTD) ──────────────────────────────
 
+async function queryHorizonDays(
+  range: { startDate: string; endDate: string },
+  storeIds?: number[],
+): Promise<HorizonDay[]> {
+  if (storeIds?.length === 0) return [];
+  const { rows } = await queryWithAccessScope<{
+    store_key: string;
+    business_date: string;
+    net_sales_cents: string;
+    trans_count: number;
+  }>(pool, BRAND_KEY, horizonDaysSql(), [
+    BRAND_KEY,
+    range.startDate,
+    range.endDate,
+    storeIdsParam(storeIds),
+  ]);
+  return rows.map((row) => ({
+    storeKey: row.store_key,
+    date: row.business_date,
+    netCents: Number(row.net_sales_cents),
+    checks: Number(row.trans_count),
+  }));
+}
+
 async function fetchTimeHorizons(
   asOf: string,
   storeIds?: number[],
 ): Promise<TimeHorizonResponse[]> {
   const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
-  const horizons = [
-    {
-      label: "PTD" as const,
-      startDate: fiscalBounds.ptd.startDate,
-      endDate: fiscalBounds.ptd.endDate,
-      lyStartDate: fiscalBounds.lyPtd.startDate,
-      lyEndDate: fiscalBounds.lyPtd.endDate,
-    },
-    {
-      label: "QTD" as const,
-      startDate: fiscalBounds.qtd.startDate,
-      endDate: fiscalBounds.qtd.endDate,
-      lyStartDate: fiscalBounds.lyQtd.startDate,
-      lyEndDate: fiscalBounds.lyQtd.endDate,
-    },
-    {
-      label: "YTD" as const,
-      startDate: fiscalBounds.ytd.startDate,
-      endDate: fiscalBounds.ytd.endDate,
-      lyStartDate: fiscalBounds.lyYtd.startDate,
-      lyEndDate: fiscalBounds.lyYtd.endDate,
-    },
-  ];
-
-  const results = await Promise.all(
-    horizons.map(async (h) => {
-      const [cur, ly] = await Promise.all([
-        queryPeriodAgg(h.startDate, h.endDate, storeIds),
-        queryPeriodAgg(h.lyStartDate, h.lyEndDate, storeIds),
-      ]);
-
-      const sales = c2d(num(cur.net_sales_cents));
-      const lySales = c2d(num(ly.net_sales_cents));
-      const traffic = num(cur.check_count);
-
-      return {
-        horizon: h.label,
-        sales,
-        trafficCount: traffic,
-        varianceToLY: reportComparablePctChange(sales, lySales),
-        varianceToIndustry: 0,
-      };
-    }),
+  // Keep store-days intact until the current and prior dates have been paired.
+  // The two fiscal YTD windows also contain the QTD and PTD rows.
+  const [currentRows, priorRows] = await Promise.all([
+    queryHorizonDays(fiscalBounds.ytd, storeIds),
+    queryHorizonDays(fiscalBounds.lyYtd, storeIds),
+  ]);
+  return buildSalesHorizons(
+    BRAND_KEY,
+    fiscalBounds,
+    currentRows,
+    priorRows,
+    storeIds,
   );
-
-  return results;
 }
 
 // ── internal: leaderboard ───────────────────────────────────────────────────
@@ -1258,6 +1248,7 @@ function computeQuartiles(
 }
 
 export const dunnDailySalesTestUtils = {
+  horizonDaysSql,
   periodAggSql,
   dailyAggSql,
   storePeriodAggSql,

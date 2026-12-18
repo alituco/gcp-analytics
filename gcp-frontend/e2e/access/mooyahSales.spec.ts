@@ -46,8 +46,10 @@ test("an explicitly assigned MOOYAH corporate viewer sees the three sales cards 
   await page.goto("/app/analytics");
   const home = page.locator(".analytics-home");
   await expect(home.locator("a.analytics-home-card")).toHaveCount(3);
-  for (const module of modules)
-    await expect(home.locator(`a[href*="/analytics/${module}"]`)).toBeVisible();
+  for (const moduleId of modules)
+    await expect(
+      home.locator(`a[href*="/analytics/${moduleId}"]`),
+    ).toBeVisible();
   await expect(
     home.getByText(/Daily Reports|Recipes|Admin tools|No analytics pages/i),
   ).toHaveCount(0);
@@ -156,7 +158,7 @@ for (const [grain, title] of [
   }) => {
     const requests: URL[] = [];
     const errors: string[] = [];
-    if (grain === "hourly")
+    if (grain === "hourly" || grain === "daily")
       await page.clock.setFixedTime(new Date("2026-12-10T18:00:00Z"));
     page.on("pageerror", (err) => errors.push(err.message));
     await page.route("**/api/**", async (route) => {
@@ -243,7 +245,10 @@ for (const [grain, title] of [
         date: day,
         start: hasPeriod ? "2026-12-07" : day,
         end: day,
-        stores,
+        stores:
+          grain === "daily"
+            ? stores.map((s) => ({ ...s, comp: true }))
+            : stores,
         expected,
         days,
         hourly,
@@ -275,6 +280,29 @@ for (const [grain, title] of [
                 })),
               },
       };
+      if (grain === "daily") {
+        return route.fulfill({
+          json: {
+            ...report,
+            fiscal: { YTD: "2026-01-05" },
+            horizonComparisons: stores.map(({ id }) => ({
+              horizon: "YTD",
+              storeId: id,
+              netCents: id === 21 ? 3215 : 0,
+              checks: id === 21 ? 3 : 0,
+              matchedNetCents: id === 21 ? 2000 : 0,
+              priorNetCents: id === 21 ? 2500 : 0,
+              coverage: {
+                storeCount: 1,
+                eligibleDays: 3,
+                matchedDays: id === 21 ? 2 : 0,
+                excludedDays: 1,
+                comparisonStart: "2026-04-06",
+              },
+            })),
+          },
+        });
+      }
       return route.fulfill({
         json:
           grain === "hourly"
@@ -293,10 +321,38 @@ for (const [grain, title] of [
       .toBe(true);
     if (grain === "daily") {
       await expect(page.locator(".kpi-card").first()).toContainText("$32.15");
+      const compCard = page
+        .locator(".kpi-card")
+        .filter({ hasText: "Comp Sales" });
+      await expect(compCard).toContainText("+7.2%");
+      await expect(compCard).toContainText("vs LY · 1/2 matched");
       await page
         .getByRole("option", { name: /Preview South/ })
         .first()
         .waitFor({ state: "attached" });
+      const table = page.locator(".time-horizon-grid-table");
+      await expect(table).toContainText("-20.0%");
+      await expect(table).not.toContainText(/Since|\d+\/\d+|missing|excluded/);
+      await page
+        .locator(".daily-sales-header__store-select")
+        .selectOption("901");
+      await expect(compCard).toContainText("vs LY · 1/1 matched");
+      await expect(
+        table.getByText("Since Apr 6", { exact: true }),
+      ).toBeVisible();
+      await expect(table).not.toContainText(/\d+\/\d+|missing|excluded/);
+      await expect(table).toContainText("-20.0%");
+      await expect(
+        table.getByRole("cell", { name: "$32", exact: true }),
+      ).toBeVisible();
+      expect(
+        requests.some((url) => url.searchParams.get("lookback") === "371"),
+      ).toBe(true);
+      await page.setViewportSize({ width: 375, height: 812 });
+      await expect(compCard).toBeVisible();
+      expect(
+        await compCard.evaluate((card) => card.scrollWidth <= card.clientWidth),
+      ).toBe(true);
     }
     if (grain === "weekly")
       await expect(

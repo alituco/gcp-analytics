@@ -1,4 +1,5 @@
 import type { DbRustyAuthoritativeDailySalesTrafficRow } from "../../repositories/plumIngestion.repo";
+import type { HorizonDay } from "../sales/comparableHorizons";
 
 // Dashboard aggregates only consume resolved fields. The report/export
 // reader also supplies source metadata that the dashboard doesn't need.
@@ -78,6 +79,17 @@ function matchesFilter(
   if (filter.startDate && row.business_date < filter.startDate) return false;
   if (filter.endDate && row.business_date > filter.endDate) return false;
   return !storeIdSet || storeIdSet.has(normalizeStoreId(row.store_key));
+}
+
+export function rustyHorizonDays(rows: RustyDashboardDailyRow[]): HorizonDay[] {
+  return rows
+    .filter((row) => !row.no_data)
+    .map((row) => ({
+      storeKey: normalizeStoreId(row.store_key),
+      date: row.business_date,
+      netCents: moneyToCents(row.net_sales),
+      checks: Math.max(0, Math.round(Number(row.trans_count) || 0)),
+    }));
 }
 
 export function aggregateRustyAuthoritativeRows(

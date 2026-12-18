@@ -127,6 +127,7 @@
   .kpi-card__trend-row {
     align-items: center;
     display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
     line-height: 1.12;
     white-space: nowrap;
@@ -157,6 +158,8 @@
     font-size: 0.76rem;
     font-weight: 500;
     letter-spacing: 0.008em;
+    white-space: normal;
+    text-wrap: balance;
   }
 
   .kpi-card__trend-row--secondary .kpi-card__trend-meta {
