@@ -650,7 +650,7 @@ function Answer({
             )}
           </form>
         ) : (
-          <p>Only platform admins can enter measurements.</p>
+          <p>You don’t have permission to enter measurements.</p>
         )}
         <RecipeFlagScope data={data} item={item} selectedCount={count} />
         {error && (

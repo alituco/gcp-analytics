@@ -11,7 +11,7 @@ Keep existing user IDs, historical-password migration, and Google/native identit
 | Role or profile   | Reporting scope and actions                                                                                    | People administration                                                                                         |
 | ----------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | Platform Admin    | Explicit platform-wide administration                                                                          | Staff access, businesses, owners, memberships, module approvals, store assignments, and global account status |
-| Corporate Viewer  | View/download approved reports for assigned brands. Can create and edit shared Dunn Item Sales groups.         | None                                                                                                          |
+| Corporate Viewer  | View and download assigned reports. Edit shared Dunn item groups and MOOYAH recipes with the relevant grants.         | None                                                                                                          |
 | Franchisee Owner  | All approved stores and modules in their business; view/download only                                          | Add/remove business admins and viewers; manage viewers' assignments                                           |
 | Franchisee Admin  | Same business-wide reporting scope as owner; view/download only                                                | Add/remove viewers and change viewers' assignments; cannot manage owners or other admins                      |
 | Franchisee Viewer | Explicit stores or all current/future eligible stores; explicit modules or all current/future approved modules | None                                                                                                          |
@@ -56,12 +56,14 @@ The corporate reporting preset contains:
 | rusty-plum-labor-report | Labor reporting where published, no administration                                     |
 | royalty                 | Royalty & Ad Fund reporting, no rates or settings changes                              |
 | ezcater-overview        | Sales, earnings, fees; no connection, import, or scheduling administration             |
-| reciprofity-recipes     | Recipe Viewer, no tags/catalog/product-match edits                                     |
+| reciprofity-recipes     | Dunn Recipe Viewer (read only). MOOYAH Recipes includes editing and resolving flags.                                     |
 | dunn-historical-checks  | Dunn QU Checks, including scoped receipt detail                                        |
 | item-sales              | Dunn Item Sales, custom reports, CSV downloads, and shared group creation and editing  |
 | cogs-items              | COGS Item Pricing and its necessary read dependencies, no sync administration          |
 
-For MOOYAH, select the brand explicitly on a Corporate Viewer profile and grant Daily Sales, Weekly Sales or Hourly Sales individually. Each assigned dashboard includes all of its reporting stores, including franchisees. All Brands and Custom Staff profiles do not grant MOOYAH sales. Franchisee memberships keep their own store and date limits. MOOYAH Recipes requires Platform Admin access.
+For MOOYAH, select the brand explicitly on a Corporate Viewer profile. Assign Daily Sales, Weekly Sales, Hourly Sales and Recipes individually. Each sales dashboard includes all of its reporting stores, including franchisees. All Brands and Custom Staff profiles do not grant these MOOYAH permissions. Franchisee memberships keep their own store and date limits.
+
+Selecting Recipes grants access to the full MOOYAH catalog, including ingredient purchase prices and cost history across stores. These viewers can create, duplicate and edit recipes and resolve recipe flags. Recipe sales, product matching and iTrade imports require Platform Admin access.
 
 Daily Reports and SiteZeus require Platform Admin access. Corporate viewers and custom staff cannot use either module, even if their profiles still contain an older grant.
 

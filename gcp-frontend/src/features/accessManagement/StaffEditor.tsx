@@ -18,7 +18,10 @@ const bodyFor = (draft: StaffDraft, modules: Overview["modules"]) => ({
   isActive: draft.isActive,
 });
 function summary(draft: StaffDraft, overview: Overview): string[] {
-  const { selected, options, notice } = staffReports(draft, overview.modules);
+  const { selected, options, label, notice } = staffReports(
+    draft,
+    overview.modules,
+  );
   const labels = options
     .filter(({ value }) => selected.includes(value))
     .map(({ label }) => label);
@@ -29,9 +32,9 @@ function summary(draft: StaffDraft, overview: Overview): string[] {
     draft.brandMode === "all"
       ? "All current and future brands except MOOYAH"
       : `Brands: ${draft.brandKeys.length ? draft.brandKeys.map((key) => overview.brands.find((brand) => brand.brand_key === key)?.display_name ?? key).join(", ") : "none"}`,
-    `Reports: ${labels.join(", ") || "none"}`,
+    `${label}: ${labels.join(", ") || "none"}`,
     ...(notice ? [notice] : []),
-    "Access stays limited to the selected reports and brands.",
+    "Access applies only to the selected options and brands.",
   ];
 }
 function StaffFields({
@@ -46,6 +49,7 @@ function StaffFields({
   const {
     selected: modules,
     options,
+    label,
     notice,
     warning,
   } = staffReports(draft, overview.modules);
@@ -79,7 +83,7 @@ function StaffFields({
       )}
       {notice && <Alert variant={warning ? "warning" : "info"}>{notice}</Alert>}
       <CheckList
-        label="Reports"
+        label={label}
         values={modules}
         options={options}
         onChange={(nextModules) =>
@@ -215,7 +219,7 @@ export function UserAccessEditor({
               });
             }}
           >
-            <p>Choose which brands and reports this person can access.</p>
+            <p>Choose the brands and tools this person can access.</p>
             <StaffFields
               draft={draft}
               onChange={setDraft}

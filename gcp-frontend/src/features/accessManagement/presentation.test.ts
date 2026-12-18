@@ -183,6 +183,89 @@ const staffModules: Overview["modules"] = {
   "daily-reports": { ...salesModule, corporateEligible: false },
 };
 
+const recipeModule = "reciprofity-recipes";
+const recipeModules: Overview["modules"] = {
+  ...staffModules,
+  [recipeModule]: {
+    ...salesModule,
+    franchiseeEligible: false,
+    readiness: { dunn_brothers: "ready", mooyah: "ready" },
+    actions: ["read", "export", "recipes.manage", "mapping.update"],
+  },
+};
+
+test("MOOYAH Recipes is an explicit choice with editing and flag permissions separate from sales", () => {
+  const unassigned = staffReports(
+    { ...staffDraft(recipeModules), brandKeys: ["mooyah"] },
+    recipeModules,
+  );
+  assert.deepEqual(
+    unassigned.options.map((option) => option.label),
+    ["Daily Sales", "Weekly Sales", "Hourly Sales", "Recipes"],
+  );
+  assert.deepEqual(unassigned.selected, []);
+  assert.equal(unassigned.warning, true);
+  assert.match(unassigned.notice, /Selecting Recipes allows editing/);
+
+  const grants = [{ moduleId: recipeModule, action: "read" }];
+  const staff = profile({ brands: ["mooyah"], grants });
+  const choices = staffReports(staffDraft(recipeModules, staff), recipeModules);
+  assert.deepEqual(choices.selected, [recipeModule]);
+  assert.equal(choices.warning, false);
+  const data = overview({
+    memberships: [],
+    staffProfiles: [staff],
+    modules: recipeModules,
+  });
+  const info = personPresentation(user("1"), data);
+  assert.deepEqual(info.brandKeys, ["mooyah"]);
+  assert.deepEqual(info.roles, ["Corporate viewer"]);
+  for (const text of [info.summary, choices.notice]) {
+    assert.match(text, /full MOOYAH recipe catalog/);
+    assert.match(text, /ingredients, costs and history/);
+    assert.match(
+      text,
+      /create, duplicate and edit recipes and resolve all recipe flags/,
+    );
+  }
+  assert.doesNotMatch(info.summary, /assigned report|sales|platform admin/i);
+  const combined = personPresentation(user("1"), {
+    ...data,
+    staffProfiles: [
+      {
+        ...staff,
+        grants: [...grants, { moduleId: "daily-sales", action: "read" }],
+      },
+    ],
+  });
+  assert.match(combined.summary, /1 assigned report.*resolve all recipe flags/);
+});
+
+test("all brands, custom staff, inactive and export-only profiles never imply MOOYAH recipe editing", () => {
+  const assigned = {
+    brands: ["mooyah"],
+    grants: [{ moduleId: recipeModule, action: "read" }],
+  };
+  for (const staff of [
+    profile({ ...assigned, brand_mode: "all" }),
+    profile({ ...assigned, profile_kind: "custom_staff" }),
+    profile({ ...assigned, is_active: false }),
+    profile({
+      ...assigned,
+      grants: [{ moduleId: recipeModule, action: "export" }],
+    }),
+  ]) {
+    const data = overview({
+      memberships: [],
+      staffProfiles: [staff],
+      modules: recipeModules,
+    });
+    const info = personPresentation(user("1"), data);
+    assert.ok(!info.brandKeys.includes("mooyah"));
+    assert.doesNotMatch(info.summary, /edit recipes|recipe flags/);
+  }
+});
+
 test("a new MOOYAH-only staff invitation offers ready selected-brand sales with no implicit grants", () => {
   const draft = staffDraft(staffModules);
   assert.equal(staffReports(draft, staffModules).options.length, 4);

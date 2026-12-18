@@ -283,6 +283,18 @@ export function authorizeModuleOperation(
       return canDownloadSales ? allow(definition) : deny("module_forbidden");
     }
     if (!readAction(operation.action)) {
+      // The MOOYAH Recipes checkbox includes recipe edits and flag answers.
+      // Reuse the read decision, including explicit brand and profile checks.
+      if (
+        operation.moduleId === "reciprofity-recipes" &&
+        operation.brandKey === "mooyah" &&
+        operation.action === "recipes.manage"
+      )
+        return authorizeModuleOperation(
+          context,
+          { ...operation, action: "read" },
+          manifest,
+        );
       // Only corporate Dunn Item Sales reporters can build custom reports and
       // maintain the shared item lists those reports use.
       const allowed =

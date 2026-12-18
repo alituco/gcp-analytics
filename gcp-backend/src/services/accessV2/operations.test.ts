@@ -14,6 +14,37 @@ import {
 const classify = (method: string, path: string) =>
   classifyAccessOperation({ method, path });
 
+// Review any new recipe routes separately before opening them to staff.
+const recipeOperations = new Set([
+  "GET flags",
+  "GET pricing-revision",
+  "GET editor/options",
+  "GET recipes/:recipeId/editor",
+  "GET recipes/:recipeId/workbook",
+  "GET recipes/:recipeId/cost-history",
+  "GET recipes",
+  "GET recipes/:recipeId",
+  "GET ingredients/:ingredientId",
+  "GET products/:productId",
+  "POST editor/flag-cost-preview",
+  "POST editor/preview",
+  "POST editor/portion-groups",
+  "POST editor/serving-groups",
+  "POST editor/measurements",
+  "POST recipes",
+  "POST recipes/:recipeId/versions",
+]);
+
+test("recipe grants do not include product matching, recipe sales, or imports", () => {
+  for (const [method, path] of [
+    ["GET", "/recipe-catalog/mooyah/recipes/123/sales"],
+    ["GET", "/recipe-catalog/mooyah/product-matches"],
+    ["PUT", "/recipe-catalog/mooyah/product-matches/123/456"],
+    ["POST", "/admin/itrade/import"],
+  ] as const)
+    assert.equal(classify(method, path)?.kind, "platform-admin");
+});
+
 test("MOOYAH DSR comp settings require platform administration", () => {
   const path = "/mooyah/plum/store-comp";
   assert.equal(classify("GET", path)?.kind, "platform-admin");
@@ -516,7 +547,24 @@ test("registered API inventory cannot silently inherit authority from broad path
               `${method} ${path}`,
               `${filename}: ${path} must not inherit a different parameterized route's permission`,
             );
-            if (router === "itradeRoutes" || router === "recipeCatalogRoutes")
+            if (
+              router === "recipeCatalogRoutes" &&
+              recipeOperations.has(
+                `${method} ${path.replace("/recipe-catalog/mooyah/", "")}`,
+              )
+            ) {
+              assert(result.kind === "module", `${method} ${path}`);
+              assert.equal(result.brandKey, "mooyah");
+              assert.equal(result.moduleId, "reciprofity-recipes");
+              assert.equal(result.scopeAdapter, "recipe-catalog");
+              assert.equal(
+                result.action,
+                method === "GET" ? "read" : "recipes.manage",
+              );
+            } else if (
+              router === "itradeRoutes" ||
+              router === "recipeCatalogRoutes"
+            )
               assert.equal(result.kind, "platform-admin", `${method} ${path}`);
             checked++;
           }

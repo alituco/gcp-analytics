@@ -252,7 +252,10 @@ export function getAnalyticsModuleAccess(
             .map(([brand]) => brand as AnalyticsBrand);
     if (
       entry.id === "reciprofity-recipes" &&
-      context.access.canManagePlatform &&
+      // Admins can use the catalog even before a store is available.
+      // Other accounts need the effective MOOYAH grant, independent of Dunn.
+      (context.access.canManagePlatform ||
+        context.access.effectiveModulesByBrand.mooyah?.includes(entry.id)) &&
       context.capabilities.includes("mooyah.recipes.manage") &&
       context.accessibleBrands.includes("mooyah")
     ) {

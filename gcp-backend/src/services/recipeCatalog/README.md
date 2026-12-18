@@ -24,7 +24,9 @@ Where to look:
 
 Saved product-match approvals live in the database tables `recipe_catalog.product_match_reviews` and `recipe_catalog.product_match_review_history`, not these JSON files. An accepted estimate is not an Ops confirmation.
 
-An active `viewer` account with an explicit catalog grant can read that brand's recipes, ingredients, products and cost history. Product-match reviews and recipe sales require an administrator. Catalog grants do not give access to stores or other brands.
+For MOOYAH, an active Corporate Viewer must have MOOYAH explicitly selected and the `reciprofity-recipes` read grant on the same profile. That grant includes viewing ingredient and product purchase history across stores, viewing recipe costs, creating, duplicating and editing recipes, and resolving recipe flags. The API checks the effective user on every request, including during View as. All Brands, Custom Staff and legacy catalog grants alone do not qualify.
+
+Recipe sales, product matching and iTrade imports require Platform Admin access. The Recipes grant confers no sales dashboard permissions. Dunn Recipe Viewer remains read-only.
 
 Historical reports and database provenance retain their original paths and hashes. Use [archive/relocations.json](archive/relocations.json) to find a moved file; superseded policy JSON retains its original bytes. Archived policies are not selected by the runtime calculator.
 

@@ -1,13 +1,11 @@
 import { previewFlagCosts } from "../repositories/recipeFlagCostPreview.repo";
 import type { Request, Response } from "express";
 import { requireCatalogAccess } from "./recipeCatalog.controller";
-import { isRecipePlatformAdmin } from "../repositories/recipeCatalogAccess.repo";
 import {
   saveRecipePortionGroup,
   saveRecipeServingGroup,
 } from "../repositories/recipeFlags.repo";
 import { previewCatalogRecipeCost } from "../repositories/recipeCatalogCostHistory.repo";
-import { requireRequestAuthContext } from "../services/auth/authorization.service";
 import { saveIngredientMeasurement } from "../services/recipeCatalog/ingredientMeasurements";
 import { isPrepBatchReviewUnit } from "../services/recipeCatalog/prepBatchMeasurements";
 import {
@@ -51,19 +49,10 @@ function editorHandler(
           detail: "Recipe editing is available only for MOOYAH.",
         });
       }
-      if (!(await requireCatalogAccess(req, res))) return;
-      const auth = await requireRequestAuthContext(req, res);
-      if (!auth) return;
-      if (
-        auth.accessProfile !== "standard" ||
-        !(await isRecipePlatformAdmin(auth.user.id))
-      ) {
-        return res.status(403).json({
-          error: "forbidden",
-          detail: "Recipe editing requires a platform admin.",
-        });
-      }
-      return res.json(await operation(req, auth.user.id));
+      const access = await requireCatalogAccess(req, res);
+      if (!access) return;
+      if (!access.canEdit) return res.status(403).json({ error: "forbidden" });
+      return res.json(await operation(req, access.userId));
     } catch (error) {
       if (error instanceof RecipeVersionError) {
         return res.status(error.status).json({

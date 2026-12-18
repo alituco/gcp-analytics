@@ -1,11 +1,9 @@
 import type { Request, Response } from "express";
-import { isRecipePlatformAdmin } from "../repositories/recipeCatalogAccess.repo";
 import { listFlagAnswers } from "../repositories/recipeFlags.repo";
 import {
   readRecipeFlagQueue,
   sharePriceRead,
 } from "../repositories/recipePriceSnapshots.repo";
-import { requireRequestAuthContext } from "../services/auth/authorization.service";
 import { centralToday } from "../services/dunn/itemSales/validation";
 import {
   parseRecipeDate,
@@ -15,15 +13,14 @@ import { requireCatalogAccess } from "./recipeCatalog.controller";
 
 export async function getRecipeFlags(req: Request, res: Response) {
   try {
-    const brand = await requireCatalogAccess(req, res);
-    if (!brand) return;
+    const access = await requireCatalogAccess(req, res);
+    if (!access) return;
+    const { brandKey: brand, canEdit: canReview } = access;
     if (brand !== "mooyah")
       return res.status(404).json({
         error: "not_found",
         detail: "Recipe flags are available for MOOYAH.",
       });
-    const auth = await requireRequestAuthContext(req, res);
-    if (!auth) return;
     if (Object.keys(req.query ?? {}).some((key) => key !== "effectiveDate")) {
       return res.status(400).json({
         error: "bad_request",
@@ -35,7 +32,6 @@ export async function getRecipeFlags(req: Request, res: Response) {
       req.query?.effectiveDate === undefined
         ? today
         : parseRecipeDate(req.query.effectiveDate);
-    const canReview = await isRecipePlatformAdmin(auth.user.id);
     if (!canReview && asOf > today) {
       return res.status(400).json({
         error: "bad_request",

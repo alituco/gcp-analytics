@@ -42,6 +42,10 @@ export const staffDraft = (
   isActive: profile?.is_active ?? true,
 });
 
+const recipes = "reciprofity-recipes";
+const recipeScope =
+  "Can view the full MOOYAH recipe catalog, including ingredients, costs and history. Can create, duplicate and edit recipes and resolve all recipe flags.";
+
 function staffReportScope(draft: StaffDraft, modules: Overview["modules"]) {
   const reads = new Set(
     draft.moduleGrants
@@ -68,6 +72,8 @@ function staffReportScope(draft: StaffDraft, modules: Overview["modules"]) {
     mooyah,
     available,
     mooyahReads,
+    mooyahRecipes: mooyahReads.includes(recipes),
+    mooyahReports: mooyahReads.filter((id) => id !== recipes),
     mooyahOnly: mooyah && draft.brandKeys.length === 1,
     warning: mooyah && !mooyahReads.length,
   };
@@ -76,10 +82,8 @@ function staffReportScope(draft: StaffDraft, modules: Overview["modules"]) {
 // Grants are shared across the profile. Keep prior choices visible for
 // removal even when they no longer apply to the selected brand.
 export function staffReports(draft: StaffDraft, modules: Overview["modules"]) {
-  const { reads, mooyah, available, mooyahOnly, warning } = staffReportScope(
-    draft,
-    modules,
-  );
+  const { reads, mooyah, available, mooyahOnly, mooyahRecipes, warning } =
+    staffReportScope(draft, modules);
   const selected = [
     ...new Set(
       corporateGrants(draft.moduleGrants, modules).map((g) => g.moduleId),
@@ -92,7 +96,8 @@ export function staffReports(draft: StaffDraft, modules: Overview["modules"]) {
         (!mooyahOnly || available.includes(id) || selected.includes(id)),
     )
     .map(([id, definition]) => {
-      let label = moduleName(id);
+      let label =
+        id === recipes && available.includes(id) ? "Recipes" : moduleName(id);
       if (mooyah && !available.includes(id))
         label += " (unavailable for MOOYAH)";
       else if (selected.includes(id) && !reads.has(id))
@@ -101,19 +106,42 @@ export function staffReports(draft: StaffDraft, modules: Overview["modules"]) {
         label += " (not available yet)";
       return { value: id, label };
     });
-  let notice = "";
+  const notices: string[] = [];
   if (mooyah) {
     if (draft.profileKind !== "corporate_viewer")
-      notice =
-        "Select Corporate Viewer under Advanced profile settings to give access to MOOYAH sales.";
-    else if (!available.length) notice = "No MOOYAH reports are available.";
+      notices.push(
+        "Select Corporate Viewer under Advanced profile settings to give access to MOOYAH.",
+      );
+    else if (!available.length)
+      notices.push("No MOOYAH reports are available.");
     else {
-      const names = new Intl.ListFormat("en").format(available.map(moduleName));
-      notice = `MOOYAH supports ${names}. Each report includes all reporting stores, including franchisees. Other report selections do not apply to MOOYAH.`;
-      if (warning) notice += " No MOOYAH reports are selected for viewing.";
+      const reports = available.filter((id) => id !== recipes);
+      if (reports.length) {
+        const names = new Intl.ListFormat("en").format(reports.map(moduleName));
+        notices.push(
+          `MOOYAH supports ${names}. Each selected report includes all reporting stores, including franchisees.`,
+        );
+      }
+      if (mooyahRecipes) notices.push(recipeScope);
+      else if (available.includes(recipes))
+        notices.push(
+          "Selecting Recipes allows editing MOOYAH recipes and resolving flags.",
+        );
+      if (warning)
+        notices.push(
+          available.includes(recipes)
+            ? "No MOOYAH reports or recipes are selected."
+            : "No MOOYAH reports are selected for viewing.",
+        );
     }
   }
-  return { selected, options, notice, warning };
+  return {
+    selected,
+    options,
+    label: available.includes(recipes) ? "Reports and recipes" : "Reports",
+    notice: notices.join(" "),
+    warning,
+  };
 }
 
 export type PeopleFilter =
@@ -190,7 +218,7 @@ export function personPresentation(user: User, overview: Overview) {
               )
               .join(", ") || "no brands";
       const count = reporting.mooyahOnly
-        ? reporting.mooyahReads.length
+        ? reporting.mooyahReports.length
         : reporting.reads.size;
       if (!reporting.mooyahOnly || count)
         descriptions.push(
@@ -200,10 +228,11 @@ export function personPresentation(user: User, overview: Overview) {
         descriptions.push(
           "No MOOYAH reports are available through this profile.",
         );
-      else if (!reporting.mooyahOnly && reporting.mooyahReads.length)
+      else if (!reporting.mooyahOnly && reporting.mooyahReports.length)
         descriptions.push(
-          `MOOYAH includes ${reporting.mooyahReads.map(moduleName).join(", ")}.`,
+          `MOOYAH includes ${reporting.mooyahReports.map(moduleName).join(", ")}.`,
         );
+      if (reporting.mooyahRecipes) descriptions.push(recipeScope);
     }
     if (effective.length)
       descriptions.push(

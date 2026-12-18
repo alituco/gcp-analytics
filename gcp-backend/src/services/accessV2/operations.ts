@@ -260,6 +260,41 @@ for (const suffix of [
     "recipe-catalog",
     "dunn_brothers",
   );
+// Recipe sales and supplier matching remain separate platform operations.
+for (const suffix of [
+  "flags",
+  "pricing-revision",
+  "editor/options",
+  "recipes/:recipeId/editor",
+  "recipes/:recipeId/workbook",
+  "recipes/:recipeId/cost-history",
+  "recipes",
+  "recipes/:recipeId",
+  "ingredients/:ingredientId",
+  "products/:productId",
+])
+  moduleRead(
+    `/recipe-catalog/mooyah/${suffix}`,
+    "reciprofity-recipes",
+    "recipe-catalog",
+    "mooyah",
+  );
+for (const suffix of [
+  "editor/flag-cost-preview",
+  "editor/preview",
+  "editor/portion-groups",
+  "editor/serving-groups",
+  "editor/measurements",
+  "recipes",
+  "recipes/:recipeId/versions",
+])
+  bind("POST", `/recipe-catalog/mooyah/${suffix}`, {
+    kind: "module",
+    moduleId: "reciprofity-recipes",
+    action: "recipes.manage",
+    scopeAdapter: "recipe-catalog",
+    brandKey: "mooyah",
+  });
 // Literal paths must precede a parameterized receipt path.
 for (const suffix of ["", "/stores", "/summary", "/:historicalCheckId"])
   moduleRead(
@@ -443,18 +478,8 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/admin/itrade/access",
     "/admin/itrade/coverage",
     "/admin/itrade/reviews",
-    "/recipe-catalog/mooyah/flags",
-    "/recipe-catalog/mooyah/pricing-revision",
-    "/recipe-catalog/mooyah/editor/options",
-    "/recipe-catalog/mooyah/recipes/:recipeId/editor",
     "/recipe-catalog/mooyah/recipes/:recipeId/sales",
     "/recipe-catalog/mooyah/product-matches",
-    "/recipe-catalog/mooyah/recipes/:recipeId/workbook",
-    "/recipe-catalog/mooyah/recipes/:recipeId/cost-history",
-    "/recipe-catalog/mooyah/recipes",
-    "/recipe-catalog/mooyah/recipes/:recipeId",
-    "/recipe-catalog/mooyah/ingredients/:ingredientId",
-    "/recipe-catalog/mooyah/products/:productId",
     "/rusty/hello",
     "/dunn/hello",
     "/rusty/dashboard",
@@ -519,13 +544,6 @@ const platformRoutes: Record<string, readonly string[]> = {
     "/admin/itrade/import",
     "/admin/itrade/reviews",
     "/admin/itrade/reviews/visibility",
-    "/recipe-catalog/mooyah/editor/flag-cost-preview",
-    "/recipe-catalog/mooyah/editor/preview",
-    "/recipe-catalog/mooyah/editor/portion-groups",
-    "/recipe-catalog/mooyah/editor/serving-groups",
-    "/recipe-catalog/mooyah/editor/measurements",
-    "/recipe-catalog/mooyah/recipes",
-    "/recipe-catalog/mooyah/recipes/:recipeId/versions",
     "/rusty/plum/ingestion-sales-anomalies/:id/resolve",
     "/dunn/plum/item-mappings/:id/review",
     "/rusty/plum/manual-ingestion",

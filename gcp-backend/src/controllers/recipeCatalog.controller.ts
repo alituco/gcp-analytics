@@ -7,10 +7,8 @@ import {
 } from "../repositories/recipePriceSnapshots.repo";
 import { getCatalogRecipeCostHistory } from "../repositories/recipeCatalogCostHistory.repo";
 import { getRecipeWorkbook } from "../repositories/recipeFlags.repo";
-import {
-  getUserRecipeCatalogBrands,
-  isRecipePlatformAdmin,
-} from "../repositories/recipeCatalogAccess.repo";
+import { getUserRecipeCatalogBrands } from "../repositories/recipeCatalogAccess.repo";
+import { mooyahRecipeAccess } from "../services/recipeCatalog/access";
 import {
   getCatalogIngredient,
   getCatalogProduct,
@@ -19,7 +17,6 @@ import {
   listCatalogRecipes,
 } from "../repositories/recipeCatalog.repo";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
-import type { RequestAuthContext } from "../services/auth/authorization.service";
 import {
   getRecipeSales,
   RecipeSalesValidationError,
@@ -42,13 +39,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function getRecipeCatalogSales(req: Request, res: Response) {
   try {
-    const brandKey = await requireCatalogAccess(req, res);
-    if (!brandKey) return;
-    const auth = await requireRequestAuthContext(req, res);
-    if (!auth) return;
-    // Catalog-only grants are not a blanket grant to store financials. This
-    // first sales integration remains admin-only until sales-store ACLs exist.
-    if (brandKey !== "mooyah" && auth.role !== "admin")
+    const access = await requireCatalogAccess(req, res);
+    if (!access) return;
+    const { brandKey } = access;
+    // Recipe editing never grants access to store financials.
+    if (!access.admin)
       return res.status(403).json({
         error: "forbidden",
         detail: "Recipe sales access requires an administrator.",
@@ -86,9 +81,7 @@ export async function getRecipeCatalogSales(req: Request, res: Response) {
       options[key] = value;
     }
     if (options.asOf) {
-      const canSeeFuture =
-        options.asOf > centralToday() &&
-        (await canEditCatalogRecipes(brandKey, auth.user.id));
+      const canSeeFuture = options.asOf > centralToday() && access.canEdit;
       if (requestedAsOf(req, res, canSeeFuture) === null) return;
     }
     const sales = await getRecipeSales(brandKey, id, options);
@@ -151,10 +144,7 @@ function requestedPriceYear(
   return null;
 }
 
-export async function requireCatalogAccess(
-  req: Request,
-  res: Response,
-): Promise<string | null> {
+export async function requireCatalogAccess(req: Request, res: Response) {
   const brandKey = param(req.params.brandKey);
   if (!BRANDS.has(brandKey)) {
     res.status(400).json({
@@ -166,15 +156,17 @@ export async function requireCatalogAccess(
   const auth = await requireRequestAuthContext(req, res);
   if (!auth) return null;
   if (brandKey === "mooyah") {
-    if (
-      auth.accessProfile === "standard" &&
-      (await isRecipePlatformAdmin(auth.user.id))
-    ) {
-      return brandKey;
-    }
+    const level = await mooyahRecipeAccess(auth);
+    if (level)
+      return {
+        brandKey,
+        userId: auth.user.id,
+        canEdit: true,
+        admin: level === "platform",
+      };
     res.status(403).json({
       error: "forbidden",
-      detail: "MOOYAH recipes require a platform administrator.",
+      detail: "MOOYAH recipe access is required.",
     });
     return null;
   }
@@ -190,11 +182,12 @@ export async function requireCatalogAccess(
     });
     return null;
   }
-  return brandKey;
-}
-
-async function canEditCatalogRecipes(brandKey: string, userId: number) {
-  return brandKey === "mooyah" && (await isRecipePlatformAdmin(userId));
+  return {
+    brandKey,
+    userId: auth.user.id,
+    canEdit: false,
+    admin: auth.role === "admin",
+  };
 }
 
 function requestedAsOf(
@@ -221,8 +214,9 @@ function requestedAsOf(
 
 export async function getRecipePricingRevision(req: Request, res: Response) {
   try {
-    const brandKey = await requireCatalogAccess(req, res);
-    if (!brandKey) return;
+    const access = await requireCatalogAccess(req, res);
+    if (!access) return;
+    const { brandKey } = access;
     return res.json({ revision: await currentPricingRevision(brandKey) });
   } catch {
     return res.status(500).json({
@@ -234,15 +228,14 @@ export async function getRecipePricingRevision(req: Request, res: Response) {
 
 export async function listRecipeCatalog(req: Request, res: Response) {
   try {
-    const brandKey = await requireCatalogAccess(req, res);
-    if (!brandKey) return;
+    const access = await requireCatalogAccess(req, res);
+    if (!access) return;
+    const { brandKey } = access;
     const priceYear = requestedPriceYear(req, res);
     if (priceYear === null) return;
     const locationId = requestedLocation(req, res);
     if (locationId === null) return;
-    const auth = await requireRequestAuthContext(req, res);
-    if (!auth) return;
-    const canEdit = await canEditCatalogRecipes(brandKey, auth.user.id);
+    const { canEdit } = access;
     const asOf = requestedAsOf(req, res, canEdit);
     if (asOf === null) return;
     const dates: [string] | [] = asOf ? [asOf] : [];
@@ -267,8 +260,9 @@ export async function listRecipeCatalog(req: Request, res: Response) {
 
 export async function getRecipeCatalogRecipe(req: Request, res: Response) {
   try {
-    const brandKey = await requireCatalogAccess(req, res);
-    if (!brandKey) return;
+    const access = await requireCatalogAccess(req, res);
+    if (!access) return;
+    const { brandKey } = access;
     const priceYear = requestedPriceYear(req, res);
     if (priceYear === null) return;
     const id = param(req.params.recipeId);
@@ -278,9 +272,7 @@ export async function getRecipeCatalogRecipe(req: Request, res: Response) {
         .json({ error: "bad_request", detail: "Invalid recipe ID." });
     const locationId = requestedLocation(req, res);
     if (locationId === null) return;
-    const auth = await requireRequestAuthContext(req, res);
-    if (!auth) return;
-    const canEdit = await canEditCatalogRecipes(brandKey, auth.user.id);
+    const { canEdit } = access;
     const asOf = requestedAsOf(req, res, canEdit);
     if (asOf === null) return;
     const result = await getCatalogRecipe(
@@ -295,7 +287,7 @@ export async function getRecipeCatalogRecipe(req: Request, res: Response) {
       ? res.json({
           ...result,
           canEdit,
-          canViewSales: canEdit || auth.role === "admin",
+          canViewSales: access.admin,
         })
       : res
           .status(404)
@@ -309,8 +301,9 @@ export async function getRecipeCatalogRecipe(req: Request, res: Response) {
 
 export async function getRecipeCatalogWorkbook(req: Request, res: Response) {
   try {
-    const brand = await requireCatalogAccess(req, res);
-    if (!brand) return;
+    const access = await requireCatalogAccess(req, res);
+    if (!access) return;
+    const { brandKey: brand } = access;
     if (brand !== "mooyah")
       return res.status(404).json({
         error: "not_found",
@@ -337,8 +330,9 @@ export async function getRecipeCatalogWorkbook(req: Request, res: Response) {
 
 export async function getRecipeCatalogIngredient(req: Request, res: Response) {
   try {
-    const brandKey = await requireCatalogAccess(req, res);
-    if (!brandKey) return;
+    const access = await requireCatalogAccess(req, res);
+    if (!access) return;
+    const { brandKey } = access;
     const priceYear = requestedPriceYear(req, res);
     if (priceYear === null) return;
     const id = param(req.params.ingredientId);
@@ -367,8 +361,9 @@ export async function getRecipeCatalogIngredient(req: Request, res: Response) {
 
 export async function getRecipeCatalogProduct(req: Request, res: Response) {
   try {
-    const brandKey = await requireCatalogAccess(req, res);
-    if (!brandKey) return;
+    const access = await requireCatalogAccess(req, res);
+    if (!access) return;
+    const { brandKey } = access;
     const priceYear = requestedPriceYear(req, res);
     if (priceYear === null) return;
     const id = param(req.params.productId);
@@ -397,8 +392,9 @@ export async function getRecipeCatalogProduct(req: Request, res: Response) {
 
 export async function getRecipeCatalogCostHistory(req: Request, res: Response) {
   try {
-    const brandKey = await requireCatalogAccess(req, res);
-    if (!brandKey) return;
+    const access = await requireCatalogAccess(req, res);
+    if (!access) return;
+    const { brandKey } = access;
     const priceYear = requestedPriceYear(req, res);
     if (priceYear === null) return;
     const id = param(req.params.recipeId);
@@ -406,11 +402,7 @@ export async function getRecipeCatalogCostHistory(req: Request, res: Response) {
       return res
         .status(400)
         .json({ error: "bad_request", detail: "Invalid recipe ID." });
-    const auth = await requireRequestAuthContext(req, res);
-    if (!auth) return;
-    const canSeeFuture =
-      req.query?.asOf !== undefined &&
-      (await canEditCatalogRecipes(brandKey, auth.user.id));
+    const canSeeFuture = req.query?.asOf !== undefined && access.canEdit;
     const asOf = requestedAsOf(req, res, canSeeFuture);
     if (asOf === null) return;
     const chart = req.query?.view === "chart" && brandKey === "mooyah";
@@ -446,13 +438,13 @@ async function requireProductReviewAccess(req: Request, res: Response) {
     });
     return null;
   }
-  const brandKey = await requireCatalogAccess(req, res);
-  if (!brandKey) return null;
-  const auth =
-    (req as Request & { authz?: RequestAuthContext }).authz ||
-    (await requireRequestAuthContext(req, res));
-  if (!auth) return null;
-  return { brandKey, userId: auth.user.id };
+  const access = await requireCatalogAccess(req, res);
+  if (!access) return null;
+  if (!access.admin) {
+    res.status(403).json({ error: "forbidden" });
+    return null;
+  }
+  return { brandKey: access.brandKey, userId: access.userId };
 }
 
 export async function listRecipeCatalogProductMatches(

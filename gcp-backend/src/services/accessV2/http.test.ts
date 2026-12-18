@@ -144,6 +144,7 @@ test("only the active platform context can run MOOYAH Plum before stores exist",
     assert.equal(auth.accessV2?.operation.kind, "platform-admin");
     assert.equal(auth.hasCapability("mooyah.plum.admin"), true);
     assert.deepEqual(auth.accessView?.effectiveModulesByBrand.mooyah, [
+      "reciprofity-recipes",
       moduleId,
     ]);
     for (const brand of ["dunn_brothers", "rusty_taco"]) {

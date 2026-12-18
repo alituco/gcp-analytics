@@ -1,6 +1,4 @@
-import { isPlatformAdmin } from "../repositories/platformAdmin.repo";
-import type { RequestAuthContext } from "../services/auth/authorization.service";
-import { hasPlatformAccess } from "../services/accessV2/policy";
+import { mooyahRecipeAccess } from "../services/recipeCatalog/access";
 import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env";
@@ -139,14 +137,6 @@ async function passwordLogin(req: Request, res: Response) {
   });
 }
 
-async function canUseMooyahPilot(auth: RequestAuthContext) {
-  return (
-    auth.accessProfile === "standard" &&
-    (!auth.accessV2 || hasPlatformAccess(auth.accessV2.context)) &&
-    (await isPlatformAdmin(auth.user.id))
-  );
-}
-
 async function currentUser(req: Request, res: Response) {
   const acting = req as ActingRequest;
   // requireAuth already verified token, but we can return a fresh user record
@@ -156,7 +146,7 @@ async function currentUser(req: Request, res: Response) {
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return;
   const { user } = authz;
-  const pilot = await canUseMooyahPilot(authz);
+  const recipeAccess = await mooyahRecipeAccess(authz);
   const organization = authz.accessView
     ? (authz.accessView.contexts.find(
         (context) => context.key === authz.accessView?.selectedContext,
@@ -174,13 +164,15 @@ async function currentUser(req: Request, res: Response) {
       franchisee_id: user.franchisee_id,
       organization,
       display_name: displayName,
-      accessibleBrands: pilot
+      accessibleBrands: recipeAccess
         ? [...new Set([...authz.accessibleBrands, "mooyah"])]
         : authz.accessibleBrands,
-      recipeCatalogBrands: pilot ? ["mooyah"] : [],
-      capabilities: pilot
-        ? [...authz.capabilities, "mooyah.recipes.manage", "itrade.import"]
-        : authz.capabilities,
+      recipeCatalogBrands: recipeAccess ? ["mooyah"] : [],
+      capabilities: [
+        ...authz.capabilities,
+        ...(recipeAccess ? ["mooyah.recipes.manage"] : []),
+        ...(recipeAccess === "platform" ? ["itrade.import"] : []),
+      ],
       accessProfile: authz.accessProfile,
       authProvider: acting.impersonation
         ? "impersonation"
@@ -230,7 +222,7 @@ export async function getBrands(req: Request, res: Response) {
       : authz.accessibleBrands;
 
   return res.json({
-    brands: (await canUseMooyahPilot(authz))
+    brands: (await mooyahRecipeAccess(authz))
       ? [...new Set([...brands, "mooyah"])]
       : brands,
   });

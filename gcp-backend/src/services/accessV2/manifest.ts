@@ -7,6 +7,7 @@ export type ModuleAction =
   | "tags.update"
   | "profile.update"
   | "catalog.search"
+  | "recipes.manage"
   | "groups.create"
   | "groups.update"
   | "groups.archive"
@@ -82,10 +83,14 @@ export const ACCESS_MANIFEST = {
   "rusty-plum-labor-report": reading(RUSTY),
   royalty: reading(RUSTY),
   "ezcater-overview": reading(BOTH),
-  "reciprofity-recipes": reading(DUNN, false, "brand", [
-    "tags.update",
-    "mapping.update",
-  ]),
+  "reciprofity-recipes": {
+    ...reading({ ...DUNN, mooyah: "ready" }, false, "brand", [
+      "tags.update",
+      "mapping.update",
+      "recipes.manage",
+    ]),
+    corporateEligibleByBrand: { mooyah: "selected" },
+  },
   "dunn-historical-checks": reading(DUNN),
   "item-sales": reading(DUNN, false, "store_dates", [
     "catalog.search",
