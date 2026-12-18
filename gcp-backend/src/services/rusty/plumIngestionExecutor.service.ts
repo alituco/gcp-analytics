@@ -12,6 +12,7 @@
  *   7. Mark run as "succeeded" (or "failed")
  */
 
+import { resolveByStoreKey } from "../../data/rustyLocations";
 import {
   type DbPlumIngestionRunFailedRow,
   type DbPlumIngestionRunUpsertedRow,
@@ -91,6 +92,7 @@ type DryRunOptions = {
 };
 
 type DateSourceRoutes = {
+  selectedStoreIds: number[];
   plumStoreIds: number[];
   toastRoutes: ToastStoreDateRoute[];
 };
@@ -319,23 +321,32 @@ async function resolveDateSourceRoutes(input: {
   activeReportStoreIds: number[];
   businessDate: string;
 }): Promise<DateSourceRoutes> {
+  // A new store should never fall through to Plum during pre-opening
+  // lookbacks. Existing stores switching POS keep all their earlier dates.
+  const selectedStoreIds = input.activeReportStoreIds.filter((storeId) => {
+    const first = resolveByStoreKey(String(storeId))?.toastOpeningDate;
+    return !first || input.businessDate >= first;
+  });
   const routes = await resolvePosStoreRoutesForDate({
     brandKey: BRAND_KEY,
-    storeKeyNumbers: input.activeReportStoreIds,
+    storeKeyNumbers: selectedStoreIds,
     businessDate: input.businessDate,
   });
   const toastRoutes = routes
-    .filter((route) => route.source_system === "toast_pos")
+    // Without a dated source row the repository defaults to Plum. Fail the
+    // new store's configuration check instead of silently importing Plum.
+    .filter(
+      (route) =>
+        route.source_system === "toast_pos" ||
+        resolveByStoreKey(route.store_key)?.toastOpeningDate,
+    )
     .map((route) => ({ businessDate: input.businessDate, route }));
   const toastStoreIds = new Set(
-    toastRoutes
-      .map((entry) => normalizeStoreIdNum(entry.route.store_key))
-      .filter((storeId): storeId is number => storeId !== null),
+    toastRoutes.map((entry) => normalizeStoreIdNum(entry.route.store_key)),
   );
   return {
-    plumStoreIds: input.activeReportStoreIds.filter(
-      (storeId) => !toastStoreIds.has(storeId),
-    ),
+    selectedStoreIds,
+    plumStoreIds: selectedStoreIds.filter((id) => !toastStoreIds.has(id)),
     toastRoutes,
   };
 }
@@ -358,6 +369,70 @@ async function markSourceStep(input: {
     startedAt: input.status === "running" ? new Date() : undefined,
     finishedAt: finished ? new Date() : undefined,
   });
+}
+
+// The run-step key is per date and source. Write each status once for
+// that date, keeping individual stores visible even on a partial failure.
+async function ingestToastSteps(
+  input: Parameters<typeof ingestToastStoreDates>[0],
+) {
+  const storesByDate = new Map<string, string[]>();
+  for (const { businessDate, route } of input.routes) {
+    const stores = storesByDate.get(businessDate) ?? [];
+    stores.push(route.store_key);
+    storesByDate.set(businessDate, stores);
+  }
+  const step = {
+    runId: input.runId,
+    sourceSystem: "toast_pos",
+    metricType: "sales",
+  } as const;
+  for (const [businessDate, storeKeys] of storesByDate) {
+    await markSourceStep({
+      ...step,
+      businessDate,
+      status: "running",
+      rowsAttempted: storeKeys.length,
+      metadata: { storeKeys },
+    });
+  }
+
+  const result = await ingestToastStoreDates(input);
+  for (const [businessDate, storeKeys] of storesByDate) {
+    const errors: string[] = [];
+    const stores = storeKeys.map((storeKey) => {
+      const failure = result.failedRows.find(
+        (row) =>
+          row.storeKey === storeKey &&
+          row.reason.startsWith(`${businessDate}:`),
+      );
+      if (!failure) return { storeKey, status: "succeeded", staged: true };
+
+      const prefix = `${businessDate} #${storeKey}:`;
+      const reason = failure.reason.slice(businessDate.length + 1);
+      errors.push(
+        result.issues.find((issue) => issue.startsWith(prefix)) ??
+          `${prefix} ${reason}`,
+      );
+      return {
+        storeKey,
+        status: "failed",
+        staged: reason.startsWith("toast_incomplete_"),
+        reason,
+      };
+    });
+    await markSourceStep({
+      ...step,
+      businessDate,
+      status: errors.length ? "failed" : "succeeded",
+      rowsAttempted: stores.length,
+      rowsUpserted: stores.filter((s) => s.staged).length,
+      rowsFailed: errors.length,
+      errorText: errors.length ? errors.join(" | ") : null,
+      metadata: { stores },
+    });
+  }
+  return result;
 }
 
 function parseMoneyNumber(raw: string | null | undefined): number {
@@ -658,12 +733,11 @@ async function alertSelectedStoreNoSales(input: {
   runId: number;
   targetBusiDate: string;
   recipients?: string[];
+  selectedStoreIds: number[];
 }): Promise<void> {
-  const [selectedStoreIds, storeMetadata] = await Promise.all([
-    getActiveRustyPlumStoreIds(),
-    getBrandStoreMetadata(BRAND_KEY),
-  ]);
+  const { selectedStoreIds } = input;
   if (selectedStoreIds.length === 0) return;
+  const storeMetadata = await getBrandStoreMetadata(BRAND_KEY);
 
   const storeNamesById = new Map<number, string>();
   for (const store of storeMetadata) {
@@ -893,6 +967,7 @@ export async function executePlumDryRun(
 
   try {
     const activeReportStoreIds = await getActiveRustyPlumStoreIds();
+    let selectedStoreIds: number[] = [];
     if (activeReportStoreIds.length === 0) {
       throw new Error(
         "active Rusty Plum daily-sales report checklist is empty",
@@ -911,6 +986,8 @@ export async function executePlumDryRun(
         activeReportStoreIds,
         businessDate: busiDate,
       });
+      if (busiDate === targetBusiDate)
+        selectedStoreIds = dateRoutes.selectedStoreIds;
       toastRoutesForRun.push(...dateRoutes.toastRoutes);
       const plumStoreIds = dateRoutes.plumStoreIds;
       await markSourceStep({
@@ -1037,7 +1114,7 @@ export async function executePlumDryRun(
         runId,
         businessDate: busiDate,
         rows: activeRows.rows,
-        activeReportStoreIds,
+        activeReportStoreIds: dateRoutes.selectedStoreIds,
       });
 
       for (let i = 0; i < activeRows.rows.length; i += BATCH_SIZE) {
@@ -1144,94 +1221,18 @@ export async function executePlumDryRun(
 
     if (toastRoutesForRun.length > 0) {
       sourceUsedForRun = "mixed";
-      for (const entry of toastRoutesForRun) {
-        await markSourceStep({
-          runId,
-          businessDate: entry.businessDate,
-          sourceSystem: "toast_pos",
-          metricType: "sales",
-          status: "running",
-          rowsAttempted: 1,
-          metadata: { storeKey: entry.route.store_key },
-        });
-      }
-      try {
-        const toastResult = await ingestToastStoreDates({
-          runId,
-          routes: toastRoutesForRun,
-          queuePriority: "dry_run",
-          timeoutMs: remainingDryRunMs(deadlineAtMs, "Toast metrics scrape"),
-        });
-        counts.rowsAttempted += toastResult.rowsAttempted;
-        counts.rowsUpserted += toastResult.rowsStaged;
-        failedRowsForRun.push(...toastResult.failedRows);
-        upsertedRowsForRun.push(...toastResult.upsertedRows);
-        partialIssues.push(...toastResult.issues);
-        counts.rowsFailed = failedRowsForRun.length;
-        for (const entry of toastRoutesForRun) {
-          const failedRow = toastResult.failedRows.find(
-            (row) =>
-              row.storeKey === entry.route.store_key &&
-              row.reason.startsWith(`${entry.businessDate}:`),
-          );
-          const failed = Boolean(failedRow);
-          const staged =
-            failedRow?.reason.includes("toast_incomplete_") ?? false;
-          await markSourceStep({
-            runId,
-            businessDate: entry.businessDate,
-            sourceSystem: "toast_pos",
-            metricType: "sales",
-            status: failed ? "failed" : "succeeded",
-            rowsAttempted: 1,
-            rowsUpserted: failed && !staged ? 0 : 1,
-            rowsFailed: failed ? 1 : 0,
-            errorText: failed
-              ? toastResult.issues.find((issue) =>
-                  issue.startsWith(
-                    `${entry.businessDate} #${entry.route.store_key}:`,
-                  ),
-                )
-              : null,
-          });
-        }
-      } catch (error) {
-        const detail = formatPlumError(error);
-        partialIssues.push(`Toast scrape failed: ${detail}`);
-        for (const entry of toastRoutesForRun) {
-          counts.rowsAttempted += 1;
-          failedRowsForRun.push({
-            storeKey: entry.route.store_key,
-            reason: `${entry.businessDate}:toast_request_failed`,
-          });
-          await markSourceStep({
-            runId,
-            businessDate: entry.businessDate,
-            sourceSystem: "toast_pos",
-            metricType: "sales",
-            status: "failed",
-            rowsAttempted: 1,
-            rowsFailed: 1,
-            errorText: detail,
-          });
-        }
-        counts.rowsFailed = failedRowsForRun.length;
-        if (!options.suppressAlerts) {
-          await sendRustyFailureAlert({
-            source: "toast_ingestion_partial",
-            summary: "Toast ingestion requires review",
-            detail,
-            recipients: options.alertRecipients,
-            metadata: {
-              runId,
-              targetBusiDate,
-              toastStoreDates: toastRoutesForRun.length,
-              runType: "dry_run",
-            },
-            dedupeKey: `toast_ingestion_partial:${runId}:${targetBusiDate}`,
-          });
-        }
-      }
+      const toastResult = await ingestToastSteps({
+        runId,
+        routes: toastRoutesForRun,
+        queuePriority: "dry_run",
+        timeoutMs: remainingDryRunMs(deadlineAtMs, "Toast metrics scrape"),
+      });
+      counts.rowsAttempted += toastResult.rowsAttempted;
+      counts.rowsUpserted += toastResult.rowsStaged;
+      failedRowsForRun.push(...toastResult.failedRows);
+      upsertedRowsForRun.push(...toastResult.upsertedRows);
+      partialIssues.push(...toastResult.issues);
+      counts.rowsFailed = failedRowsForRun.length;
       await updatePlumIngestionRunProgress(runId, counts);
     }
 
@@ -1239,6 +1240,7 @@ export async function executePlumDryRun(
     if (!options.suppressAlerts) {
       await alertSelectedStoreNoSales({
         runId,
+        selectedStoreIds,
         targetBusiDate,
         recipients: options.alertRecipients,
       });
@@ -1461,7 +1463,7 @@ export async function executePlumIngestion(
         runId,
         businessDate: busiDate,
         rows: activeRows.rows,
-        activeReportStoreIds,
+        activeReportStoreIds: dateRoutes.selectedStoreIds,
       });
 
       console.log(
@@ -1658,90 +1660,17 @@ export async function executePlumIngestion(
 
     if (toastRoutesForRun.length > 0) {
       sourceUsedForRun = "mixed";
-      for (const entry of toastRoutesForRun) {
-        await markSourceStep({
-          runId,
-          businessDate: entry.businessDate,
-          sourceSystem: "toast_pos",
-          metricType: "sales",
-          status: "running",
-          rowsAttempted: 1,
-          metadata: { storeKey: entry.route.store_key },
-        });
-      }
-      try {
-        const toastResult = await ingestToastStoreDates({
-          runId,
-          routes: toastRoutesForRun,
-          queuePriority: "production",
-        });
-        counts.rowsAttempted += toastResult.rowsAttempted;
-        counts.rowsUpserted += toastResult.rowsStaged;
-        failedRowsForRun.push(...toastResult.failedRows);
-        upsertedRowsForRun.push(...toastResult.upsertedRows);
-        partialIssues.push(...toastResult.issues);
-        counts.rowsFailed = failedRowsForRun.length;
-        for (const entry of toastRoutesForRun) {
-          const failedRow = toastResult.failedRows.find(
-            (row) =>
-              row.storeKey === entry.route.store_key &&
-              row.reason.startsWith(`${entry.businessDate}:`),
-          );
-          const failed = Boolean(failedRow);
-          const staged =
-            failedRow?.reason.includes("toast_incomplete_") ?? false;
-          await markSourceStep({
-            runId,
-            businessDate: entry.businessDate,
-            sourceSystem: "toast_pos",
-            metricType: "sales",
-            status: failed ? "failed" : "succeeded",
-            rowsAttempted: 1,
-            rowsUpserted: failed && !staged ? 0 : 1,
-            rowsFailed: failed ? 1 : 0,
-            errorText: failed
-              ? toastResult.issues.find((issue) =>
-                  issue.startsWith(
-                    `${entry.businessDate} #${entry.route.store_key}:`,
-                  ),
-                )
-              : null,
-          });
-        }
-      } catch (error) {
-        const detail = formatPlumError(error);
-        partialIssues.push(`Toast scrape failed: ${detail}`);
-        for (const entry of toastRoutesForRun) {
-          counts.rowsAttempted += 1;
-          failedRowsForRun.push({
-            storeKey: entry.route.store_key,
-            reason: `${entry.businessDate}:toast_request_failed`,
-          });
-          await markSourceStep({
-            runId,
-            businessDate: entry.businessDate,
-            sourceSystem: "toast_pos",
-            metricType: "sales",
-            status: "failed",
-            rowsAttempted: 1,
-            rowsFailed: 1,
-            errorText: detail,
-          });
-        }
-        counts.rowsFailed = failedRowsForRun.length;
-        await sendRustyFailureAlert({
-          source: "toast_ingestion_partial",
-          summary: "Toast ingestion requires review",
-          detail,
-          metadata: {
-            runId,
-            targetBusiDate,
-            toastStoreDates: toastRoutesForRun.length,
-            runType: "ingestion",
-          },
-          dedupeKey: `toast_ingestion_partial:${runId}:${targetBusiDate}`,
-        });
-      }
+      const toastResult = await ingestToastSteps({
+        runId,
+        routes: toastRoutesForRun,
+        queuePriority: "production",
+      });
+      counts.rowsAttempted += toastResult.rowsAttempted;
+      counts.rowsUpserted += toastResult.rowsStaged;
+      failedRowsForRun.push(...toastResult.failedRows);
+      upsertedRowsForRun.push(...toastResult.upsertedRows);
+      partialIssues.push(...toastResult.issues);
+      counts.rowsFailed = failedRowsForRun.length;
       await updatePlumIngestionRunProgress(runId, counts);
     }
 

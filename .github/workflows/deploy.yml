@@ -202,6 +202,24 @@ jobs:
       - name: Configure iTrade upload limits and Dunn item sales export timeout
         run: sudo -n python3 deploy/configure_itrade_uploads.py
 
+      - name: Install scraper service
+        id: scraper
+        env:
+          INITIAL_EMAIL: ${{ github.ref == 'refs/heads/prod' && secrets.TOAST_3973_EMAIL || '' }}
+          INITIAL_PASSWORD: ${{ github.ref == 'refs/heads/prod' && secrets.TOAST_3973_PASSWORD || '' }}
+        run: |
+          set -euo pipefail
+          root=/opt/gcp-analytics
+          installer="$root/plum_scraping/deploy/install_rusty_plum_host.sh"
+          if [[ -n "$INITIAL_EMAIL" || -n "$INITIAL_PASSWORD" ]]; then
+            [[ -n "$INITIAL_EMAIL" && -n "$INITIAL_PASSWORD" ]] || exit 1
+            printf '%s\n%s\n' "$INITIAL_EMAIL" "$INITIAL_PASSWORD" |
+              sudo -n bash "$installer" "$root" --provision-3973
+            echo 'verify=true' >> "$GITHUB_OUTPUT"
+          else
+            sudo -n bash "$installer" "$root"
+          fi
+
       - name: Deploy on VPS
         run: |
           set -e
@@ -210,7 +228,13 @@ jobs:
           echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u ${{ github.repository_owner }} --password-stdin
 
           sudo -n install -d -m 0700 /var/lib/gcp-analytics/ezcater /var/lib/gcp-analytics/dunn-hot-cold-snapshots /opt/gcp-analytics/ezcater-config
-          sudo -n bash /opt/gcp-analytics/plum_scraping/deploy/install_rusty_plum_host.sh /opt/gcp-analytics
           bash /opt/gcp-analytics/deploy/deploy_ezcater.sh
 
           docker image prune -f
+
+      - name: Compare both Dulles accounts with a closed day (no email or writes)
+        if: steps.scraper.outputs.verify == 'true'
+        timeout-minutes: 12
+        run: |
+          cd /opt/gcp-analytics
+          docker compose -f docker-compose.yml exec -T backend node dist/scripts/verify_toast_accounts.js

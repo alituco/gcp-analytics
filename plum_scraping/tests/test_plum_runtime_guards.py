@@ -377,6 +377,304 @@ class BrowserProfileGuardTests(unittest.TestCase):
         self.assertEqual(start_driver.call_count, 2)
 
 
+class ToastStoreIsolationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # Never consult a developer's local Toast configuration in these tests.
+        dotenv = mock.patch.object(toast_metrics, "load_dotenv", None)
+        dotenv.start()
+        self.addCleanup(dotenv.stop)
+        env = mock.patch.dict(os.environ, {
+            "TOAST_EMAIL": "d@example.invalid",
+            "TOAST_PASSWORD": "fixture-D",
+            "TOAST_3973_EMAIL": "e@example.invalid",
+            "TOAST_3973_PASSWORD": "fixture-E",
+        }, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.profile = Path(temp.name).resolve() / "toast"
+        self.workers = {
+            key: toast_metrics.ToastBrowserWorker(self.profile, headful=True, store_key=key)
+            for key in toast_metrics.TOAST_STORES
+        }
+        for worker in self.workers.values():
+            self.addCleanup(worker.stop)
+        workers = mock.patch.object(host_service, "_toast_workers", self.workers)
+        workers.start()
+        self.addCleanup(workers.stop)
+
+    def post(self, store_key):
+        guid = "00000000-0000-4000-8000-000000000001"
+        payload = json.dumps({
+            "business_dates": ["2026-12-15"],
+            "store_key": store_key,
+            "restaurant_guid": guid,
+            "management_set_guid": guid,
+            "restaurant_set_guid": guid,
+            "report_group_id": "example",
+            "report_location_token": "location-" + str(store_key),
+        }).encode()
+        handler = mock.Mock()
+        handler.path = "/toast_daily_metrics"
+        handler.headers = {"Content-Length": str(len(payload))}
+        handler.rfile = io.BytesIO(payload)
+        with mock.patch.object(host_service, "_missing_endpoint_dependencies", return_value=[]):
+            host_service.Handler.do_POST(handler)
+        return handler._write_json.call_args.args
+
+    def test_two_profiles_reuse_only_their_own_login_and_refresh(self) -> None:
+        d, e = mock.MagicMock(), mock.MagicMock()
+        for driver in (d, e):
+            driver.current_url = toast_metrics.TOAST_HOME_URL
+            driver.execute_script.return_value = 1
+        with (
+            mock.patch.object(toast_metrics, "build_driver", side_effect=[d, e]) as build,
+            mock.patch.object(toast_metrics, "ensure_logged_in") as login,
+            mock.patch.object(toast_metrics, "capture_bearer_token", side_effect=["D", "E", "E2"]),
+            mock.patch.object(
+                toast_metrics, "request_sales_summary_report",
+                side_effect=[{"httpStatus": s} for s in (200, 401, 200, 200, 200)],
+            ) as fetch,
+        ):
+            for store in ("3959", "3973", "3959", "3973"):
+                status, data = self.post(store)
+                self.assertEqual(status, 200)
+                self.assertEqual(data["storeKey"], store)
+            self.assertEqual([c.args[0] for c in build.call_args_list], [
+                self.profile, self.profile.with_name("toast-3973"),
+            ])
+            self.assertEqual(login.call_args_list, [
+                mock.call(d, "d@example.invalid", "fixture-D"),
+                mock.call(e, "e@example.invalid", "fixture-E"),
+                mock.call(e, "e@example.invalid", "fixture-E"),
+            ])
+            self.assertEqual([(c.kwargs["driver"], c.kwargs["token"]) for c in fetch.call_args_list],
+                             [(d, "D"), (e, "E"), (e, "E2"), (d, "D"), (e, "E2")])
+
+    def test_report_redirect_reauthenticates_only_that_store_on_next_request(self) -> None:
+        d, e = mock.MagicMock(), mock.MagicMock()
+        for driver in (d, e):
+            driver.current_url = toast_metrics.TOAST_HOME_URL
+            driver.execute_script.return_value = 1
+        ok = {"httpStatus": 200}
+        redirect = toast_metrics.ToastAuthenticationRequired("login redirect")
+        with (
+            mock.patch.object(toast_metrics, "build_driver", side_effect=[d, e]) as build,
+            mock.patch.object(toast_metrics, "ensure_logged_in") as login,
+            mock.patch.object(toast_metrics, "capture_bearer_token", side_effect=["D", "E", "E2"]),
+            mock.patch.object(
+                toast_metrics, "request_sales_summary_report",
+                side_effect=[ok, ok, redirect, ok, ok],
+            ) as fetch,
+        ):
+            self.assertEqual(self.post("3959")[0], 200)
+            self.assertEqual(self.post("3973")[0], 200)
+            status, error = self.post("3973")
+            self.assertEqual(status, 503)
+            self.assertEqual(error["error"], "toast_authentication_required")
+            self.assertEqual(error["toastBrowser"]["state"], "auth_required")
+            self.assertTrue(error["toastBrowser"]["browserStarted"])
+            self.assertEqual(self.post("3959")[0], 200)
+            self.assertEqual(self.post("3973")[0], 200)
+            self.assertEqual(build.call_count, 2)
+            e.quit.assert_not_called()
+            self.assertEqual([c.args[0] for c in login.call_args_list], [d, e, e])
+            self.assertEqual([c.kwargs["token"] for c in fetch.call_args_list],
+                             ["D", "E", "E", "D", "E2"])
+
+    def test_unsupported_store_never_reaches_queue_or_credentials(self) -> None:
+        with mock.patch.object(host_service._request_queue, "acquire") as acquire:
+            for bad in ("../3959", "03973", "3973 ", "3974", 3973, "0", "", None):
+                with self.subTest(store_key=bad):
+                    self.assertEqual(self.post(bad)[0], 400)
+                    with self.assertRaises(ValueError):
+                        toast_metrics.load_credentials(bad)
+            acquire.assert_not_called()
+
+    def test_unconfigured_account_or_profile_alias_fails_before_browser_launch(self) -> None:
+        with mock.patch.object(toast_metrics, "build_driver") as launch:
+            for missing in ("EMAIL", "PASSWORD"):
+                with mock.patch.dict(os.environ, {f"TOAST_3973_{missing}": ""}):
+                    status, data = self.post("3973")
+                    self.assertEqual(status, 503)
+                    self.assertEqual(data["error"], "toast_credentials_missing")
+                    self.assertEqual(data["toastBrowser"]["storeKey"], "3973")
+                    self.assertEqual(self.workers["3959"].health_snapshot()["state"], "not_started")
+            self.workers["3973"].profile_dir.symlink_to(self.profile)
+            self.assertEqual(self.post("3973")[1]["error"], "toast_scope_mismatch")
+            self.workers["3973"] = self.workers["3959"]
+            self.assertEqual(self.post("3973")[1]["error"], "toast_scope_mismatch")
+            launch.assert_not_called()
+
+    def test_error_and_health_output_omit_driver_details_and_secrets(self) -> None:
+        driver = mock.MagicMock()
+        driver.current_url = "https://www.toasttab.com/private-example?extra=private-example"
+        output = io.StringIO()
+        with (
+            mock.patch("sys.stdout", output),
+            mock.patch.object(toast_metrics, "build_driver", return_value=driver),
+            mock.patch.object(
+                toast_metrics,
+                "ensure_logged_in",
+                side_effect=toast_metrics.ToastSecurityVerificationRequired("private-example"),
+            ),
+        ):
+            status, error = self.post("3973")
+            health = mock.Mock(path="/healthz")
+            host_service.Handler.do_GET(health)
+        snapshot = health._write_json.call_args.args[1]
+        self.assertEqual(status, 503)
+        self.assertEqual(snapshot["toastBrowser"], snapshot["toastBrowsers"]["3959"])
+        self.assertEqual(error["toastBrowser"], snapshot["toastBrowsers"]["3973"])
+        self.assertEqual(error["toastBrowser"]["state"], "auth_required")
+        for text in ("private-example", "example.invalid", "fixture-E", str(self.profile)):
+            self.assertNotIn(text, output.getvalue() + json.dumps([error, snapshot]))
+
+    def test_report_redirects_cannot_change_store_or_business_day(self) -> None:
+        page = toast_metrics.TOAST_SALES_SUMMARY_URL
+        query = "?startDate=20261215&endDate=20261215"
+        scope = ("3973", "20261215", "location+e")
+        toast_metrics.check_report_selection(page + query + "&locations=location%2Be", *scope)
+        toast_metrics.check_report_selection(page + query, "3959", "20261215", "legacy")
+        for url in (
+            page + query,
+            page + query + "&locations=d",
+            page + query + "&locations=location%2Be&locations=d",
+            page + query.replace("20261215", "20261214") + "&locations=location%2Be",
+            toast_metrics.TOAST_HOME_URL + query + "&locations=location%2Be",
+        ):
+            with self.subTest(url=url), self.assertRaises(toast_metrics.ToastScopeMismatch):
+                toast_metrics.check_report_selection(url, *scope)
+
+    def test_report_checks_actual_locations_and_dates_before_polling(self) -> None:
+        guid = "00000000-0000-4000-8000-000000000001"
+        restaurant = {"locationType": "RESTAURANT", "locationGuid": guid}
+        summary = {
+            "reportName": "sales/SalesSummary",
+            "locations": [[restaurant]],
+            "dateRanges": {
+                "customDateRanges": [
+                    {"startDateYYYYMMDD": "20261215", "endDateYYYYMMDD": "20261215"}
+                ]
+            },
+        }
+
+        def event(url, **fields):
+            return {"message": json.dumps({"message": {
+                "method": "Network.requestWillBeSent",
+                "params": {"request": {"url": url, "method": "POST", **fields}},
+            }})}
+
+        base = toast_metrics.TOAST_REPORT_REQUEST_URL
+        create = event(base, postData=json.dumps(summary))
+        result = event(f"{base}/{guid}/results")
+        second = event(f"{base}/{guid[:-1]}2/results")
+        for events in ([result, create], [create, result, second], [create, result, create]):
+            driver = mock.MagicMock()
+            driver.get_log.return_value = events
+            with self.assertRaises(toast_metrics.ToastScopeMismatch):
+                toast_metrics._report_result_url_from_logs(driver, "20261215", set())
+        driver = mock.MagicMock()
+        driver.get_log.side_effect = [[create], [result, result]]
+        observed = set()
+        self.assertIsNone(toast_metrics._report_result_url_from_logs(driver, "20261215", observed))
+        self.assertEqual(
+            toast_metrics._report_result_url_from_logs(driver, "20261215", observed),
+            (f"{base}/{guid}/results", guid),
+        )
+
+        def report(body, store_key="3973"):
+            driver = mock.MagicMock()
+            driver.get.side_effect = lambda url: setattr(driver, "current_url", url)
+            events = [event(base, postData=json.dumps(body))] if body else []
+            events.append(event(f"{base}/{guid}/results"))
+            driver.get_log.side_effect = [[], events]
+            return toast_metrics.request_sales_summary_report(
+                driver=driver, store_key=store_key, token="fixture", user_agent="fixture",
+                business_date="2026-12-15", restaurant_guid=guid, management_set_guid=guid,
+                restaurant_set_guid=guid, report_group_id="example", report_location_token="e",
+            )
+
+        with mock.patch.object(toast_metrics.requests, "post") as post:
+            for invalid in (
+                None,
+                {**summary, "reportName": "other"},
+                {**summary, "locations": [[restaurant, restaurant]]},
+                {**summary, "locations": [[{**restaurant, "locationGuid": guid[:-1] + "2"}]]},
+                {**summary, "locations": [[{**restaurant, "locationType": "GROUP"}]]},
+                {**summary, "dateRanges": {"customDateRanges": [
+                    {"startDateYYYYMMDD": "20261214", "endDateYYYYMMDD": "20261215"}
+                ]}},
+            ):
+                with self.subTest(invalid=invalid), self.assertRaises(toast_metrics.ToastScopeMismatch):
+                    report(invalid)
+            post.assert_not_called()
+            post.return_value.status_code = 200
+            post.return_value.json.return_value = {"trendsByDate": [{"yyyymmdd": 20261215}]}
+            self.assertEqual(report(summary)["requestVariables"]["verifiedLocationGuid"], guid)
+            self.assertNotIn("verifiedLocationGuid", report(None, "3959")["requestVariables"])
+
+    def test_only_legacy_store_uses_resource_timing_without_ordered_log_events(self) -> None:
+        driver = mock.MagicMock()
+        driver.get_log.return_value = []
+        driver.current_url = "https://www.toasttab.com/login"
+        result = ("legacy-results", "legacy-id")
+        with (
+            mock.patch.object(
+                toast_metrics, "_report_result_url_from_resource_timing", return_value=result
+            ) as timing,
+            mock.patch.object(toast_metrics, "is_security_verification_page", return_value=False),
+        ):
+            args = {"timeout_seconds": 1, "compact_date": "20261215"}
+            with self.assertRaises(toast_metrics.ToastAuthenticationRequired):
+                toast_metrics._wait_for_report_result_url(driver, **args, observed_locations={"restaurant"})
+            timing.assert_not_called()
+            self.assertEqual(
+                toast_metrics._wait_for_report_result_url(driver, **args, observed_locations=None),
+                result,
+            )
+
+    def test_cli_and_host_apply_the_same_store_binding(self) -> None:
+        argv = [
+            "fetch_toast_daily_metrics.py", "--store-key", "3973",
+            "--profile-dir", str(self.profile), "--headful", "--business-date", "2026-12-15",
+            "--restaurant-guid", "restaurant", "--management-set-guid", "management",
+            "--restaurant-set-guid", "stores", "--report-group-id", "example",
+            "--report-location-token", "location", "--output", str(self.profile.parent / "test.json"),
+        ]
+        with (
+            mock.patch.object(sys, "argv", argv),
+            mock.patch.dict(os.environ, {"TOAST_3973_PASSWORD": ""}),
+            mock.patch.object(toast_metrics, "build_driver") as launch,
+            self.assertRaises(toast_metrics.ToastCredentialsMissing),
+        ):
+            toast_metrics.main()
+        launch.assert_not_called()
+
+    def test_installer_has_private_profiles_and_account_specific_variables(self) -> None:
+        installer = (REPO_ROOT / "plum_scraping/deploy/install_rusty_plum_host.sh").read_text()
+        for key, worker in self.workers.items():
+            prefix = "TOAST" if key == "3959" else f"TOAST_{key}"
+            for name in ("EMAIL", "PASSWORD"):
+                self.assertIn(f"  {prefix}_{name}\n", installer)
+            self.assertIn(
+                f"install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/{worker.profile_dir.name}\n",
+                installer,
+            )
+
+    def test_shutdown_attempts_every_profile_even_if_first_stop_fails(self) -> None:
+        with (
+            mock.patch.object(host_service, "ThreadingHTTPServer"),
+            mock.patch.object(host_service.signal, "signal"),
+            mock.patch.object(host_service.browser_host, "close_all"),
+            mock.patch.object(self.workers["3959"], "stop", side_effect=RuntimeError),
+            mock.patch.object(self.workers["3973"], "stop") as stop,
+        ):
+            host_service.main()
+        stop.assert_called_once_with()
+
+
 class ToastBrowserWorkerTests(unittest.TestCase):
     def test_toast_downloads_dependency_requires_writable_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:

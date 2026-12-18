@@ -80,6 +80,24 @@ function parsePayload(value: unknown): ToastMetricsHostPayload {
   };
 }
 
+// Only expose known error codes to ingestion logs. The raw response can
+// contain the upstream page or details of a browser session.
+const hostErrors = new Set([
+  "toast_credentials_missing",
+  "toast_authentication_required",
+  "toast_security_verification_required",
+  "toast_scope_mismatch",
+  "toast_browser_unavailable",
+]);
+export class ToastHostError extends PlumProxyError {
+  constructor(
+    public readonly code: string,
+    status: number,
+  ) {
+    super("Toast host service request failed", status);
+  }
+}
+
 function positiveTimeout(raw: unknown, fallback: number): number {
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
@@ -116,11 +134,12 @@ async function requestToastMetrics(
         signal: AbortSignal.timeout(remaining),
       });
       if (!response.ok) {
-        const responseText = await response.text().catch(() => "");
-        throw new PlumProxyError(
-          "Toast host service request failed",
+        const code = record(await response.json().catch(() => null)).error;
+        throw new ToastHostError(
+          typeof code === "string" && hostErrors.has(code)
+            ? code
+            : "toast_request_failed",
           response.status,
-          `url=${url} status=${response.status} body=${responseText.slice(0, 2_000) || response.statusText}`,
         );
       }
       return parsePayload(await response.json());
@@ -147,10 +166,17 @@ export function runToastDailyMetrics(
     30 * 60 * 1_000,
   );
 
+  const deadline =
+    input.timeoutMs === undefined ? undefined : Date.now() + input.timeoutMs;
   return enqueuePlumHostRequest({
     label: `/toast_daily_metrics:${input.storeKey}:${input.businessDates.join(",")}`,
     priority,
-    waitTimeoutMs: queueWaitTimeoutMs,
-    task: () => requestToastMetrics(input),
+    waitTimeoutMs: Math.min(queueWaitTimeoutMs, input.timeoutMs ?? Infinity),
+    task: async () => {
+      if (deadline === undefined) return requestToastMetrics(input);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new ToastHostError("toast_timeout", 504);
+      return requestToastMetrics({ ...input, timeoutMs: remaining });
+    },
   });
 }

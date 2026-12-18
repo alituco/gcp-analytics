@@ -6,6 +6,8 @@ export interface RustyLocation {
   lat: number;
   lng: number;
   showOnMap: boolean;
+  // Set only for locations that opened on Toast with no prior Plum history.
+  toastOpeningDate?: string;
 }
 
 /** Keyed by stores.store_key (the numeric string e.g. "3896", "536") */
@@ -216,6 +218,16 @@ export const RUSTY_LOCATIONS: Record<string, RustyLocation> = {
     lat: 33.082,
     lng: -96.7392,
     showOnMap: true,
+  },
+  "3973": {
+    displayName: "Dulles 2",
+    city: "Dulles",
+    state: "VA",
+    region: "Mid-Atlantic",
+    lat: 38.9531,
+    lng: -77.4565,
+    showOnMap: false,
+    toastOpeningDate: "2026-11-10",
   },
   "3959": {
     displayName: "Dulles IAD",

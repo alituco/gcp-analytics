@@ -9,6 +9,19 @@ UNIT_DEST="/etc/systemd/system/rusty-plum-host.service"
 ENV_DEST="/etc/default/rusty-plum-host"
 BACKEND_ENV_SRC="${GCP_BACKEND_ENV_FILE:-$REPO_ROOT/backend.env}"
 
+# The deployment runner can provision a new store over stdin. Never pass
+# these values on the command line or export them to installer subprocesses.
+if [[ "${2:-}" == "--provision-3973" ]]; then
+  IFS= read -r initial_email
+  IFS= read -r initial_password
+  if [[ "$initial_email" != *@* || -z "$initial_password" ||
+        "$initial_email$initial_password" == *"'"* ||
+        "$initial_email$initial_password" == *$'\r'* ]] || IFS= read -r _; then
+    echo "Invalid Toast account input" >&2
+    exit 1
+  fi
+fi
+
 if ! command -v python3 >/dev/null 2>&1; then
   echo "python3 is required"
   exit 1
@@ -94,6 +107,8 @@ shared_env_keys=(
   MOOYAH_PLUM_PASSWORD
   TOAST_EMAIL
   TOAST_PASSWORD
+  TOAST_3973_EMAIL
+  TOAST_3973_PASSWORD
   TOAST_CHROME_PROFILE_DIR
   TOAST_SESSION_HEADFUL
   TOAST_LOGIN_TIMEOUT_SEC
@@ -136,6 +151,15 @@ for key in "${shared_env_keys[@]}"; do
   if [ -z "$value_line" ]; then
     value_line="$(grep -m1 -E "^${key}=" "$ENV_DEST" || true)"
   fi
+  if [[ -n "${initial_email:-}" && ( "$key" == TOAST_3973_EMAIL || "$key" == TOAST_3973_PASSWORD ) ]]; then
+    initial_value="$initial_email"
+    if [[ "$key" == TOAST_3973_PASSWORD ]]; then initial_value="$initial_password"; fi
+    if [[ -n "$value_line" && "$value_line" != "$key=$initial_value" && "$value_line" != "$key='$initial_value'" ]]; then
+      echo "Conflicting existing $key. Leaving host settings untouched." >&2
+      exit 1
+    fi
+    value_line="$key='$initial_value'"
+  fi
   if [ -n "$value_line" ]; then
     printf '%s\n' "$value_line" >>"$env_tmp"
   elif [ -n "${shared_env_defaults[$key]:-}" ]; then
@@ -148,6 +172,7 @@ done
 install -o root -g root -m 0600 "$env_tmp" "$ENV_DEST"
 
 install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/toast
+install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/toast-3973
 install -d -o opsgui -g opsgui -m 0700 /home/opsgui/chrome-profiles/ezcater
 install -d -o opsgui -g opsgui -m 0700 "$REPO_ROOT/downloaded_files"
 chown -R opsgui:opsgui "$REPO_ROOT/plum_scraping"

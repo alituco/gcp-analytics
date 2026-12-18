@@ -14,6 +14,7 @@ import {
 } from "../../repositories/plumIngestion.repo";
 import {
   runToastDailyMetrics,
+  ToastHostError,
   type ToastMetricsHostResult,
 } from "./toastMetricsProxy.service";
 import type { PlumHostQueuePriority } from "../plum/plumHostQueue.service";
@@ -289,6 +290,23 @@ function sumField(value: unknown, names: string[]): number | null {
   return found ? total : null;
 }
 
+function hourlyMatchesDay({
+  hourly,
+  netSales,
+  transCount,
+}: Pick<ParsedToastMetrics, "hourly" | "netSales" | "transCount">): boolean {
+  const cents = hourly.reduce(
+    (sum, row) => sum + Math.round(Number(row.netSales) * 100),
+    0,
+  );
+  const orders = hourly.reduce((sum, row) => sum + (row.transCount ?? 0), 0);
+  return (
+    netSales !== null &&
+    cents === Math.round(Number(netSales) * 100) &&
+    orders === transCount
+  );
+}
+
 function parseSalesSummaryReport(
   result: ToastMetricsHostResult,
 ): ParsedToastMetrics {
@@ -341,25 +359,46 @@ function parseSalesSummaryReport(
     Number(grossSales) === 0 &&
     Number(tax) === 0;
 
-  const hourly = (
-    Array.isArray(responseBody.trendsByHour) ? responseBody.trendsByHour : []
-  )
-    .map((raw) => record(raw))
+  const hourRows = Array.isArray(responseBody.trendsByHour)
+    ? responseBody.trendsByHour.map(record)
+    : [];
+  const hourly = hourRows
     .map((row) => ({
-      hourIndex: Number(firstValue(row, ["hourOfDay"])),
+      hourIndex: /^\d{1,2}$/.test(String(row.hourOfDay))
+        ? Number(row.hourOfDay)
+        : NaN,
       transCount: nullableCount(firstValue(row, ["orderCount"])),
       netSales: nullableMoney(firstValue(row, ["netSales"])),
       grossSales: null,
       tax: null,
       guestCount: nullableCount(firstValue(row, ["guestCount"])),
     }))
-    .filter(
-      (row) =>
-        Number.isInteger(row.hourIndex) &&
-        row.hourIndex >= 0 &&
-        row.hourIndex <= 23,
-    )
     .sort((left, right) => left.hourIndex - right.hourIndex);
+
+  if (
+    hourly.some(
+      (row, index) =>
+        !Number.isInteger(row.hourIndex) ||
+        row.hourIndex < 0 ||
+        row.hourIndex > 23 ||
+        row.transCount === null ||
+        hourly[index - 1]?.hourIndex === row.hourIndex,
+    )
+  )
+    throw new Error("Toast returned invalid or duplicate hourly sales");
+
+  // Toast can explicitly return a null sale for an hour with orders.
+  // Preserve that null only when all sales and orders reconcile to the day.
+  if (hourly.some((row) => row.netSales === null)) {
+    if (
+      !completeForDailySales ||
+      hourRows.some(
+        (row) => row.netSales !== null && nullableMoney(row.netSales) === null,
+      ) ||
+      !hourlyMatchesDay({ hourly, netSales, transCount })
+    )
+      throw new Error("Toast hourly totals are incomplete");
+  }
 
   return {
     businessDate: result.businessDate,
@@ -469,6 +508,28 @@ function parseToastMetrics(
   };
 }
 
+// Used by the scheduled import and by the non-writing account check.
+export function parseStoreReport(
+  route: DbToastStoreRoute,
+  response: ToastMetricsHostResult,
+): ParsedToastMetrics {
+  const metrics = parseToastMetrics(response, route.timezone!);
+  if (
+    metrics.completeForDailySales &&
+    !metrics.noData &&
+    !metrics.hourly.length
+  )
+    throw new Error("Toast returned sales without hourly detail");
+  // Full-day and hourly totals agree for Dulles 2, including its one
+  // explicitly blank sales hour. Reject truncated series before any upsert.
+  if (
+    route.store_key === "3973" &&
+    (!metrics.completeForDailySales || !hourlyMatchesDay(metrics))
+  )
+    throw new Error("Dulles 2 hourly totals are incomplete");
+  return metrics;
+}
+
 export const toastIngestionTestUtils = {
   parseToastMetrics,
 };
@@ -484,11 +545,64 @@ function routeIdentity(route: DbToastStoreRoute): string {
   ].join("|");
 }
 
-function effectiveReportLocationToken(route: DbToastStoreRoute): string | null {
+export function effectiveReportLocationToken(
+  route: DbToastStoreRoute,
+): string | null {
   const configured = String(route.report_location_token ?? "").trim();
   if (configured) return configured;
   if (route.store_key !== "3959") return null;
   return String(process.env.TOAST_REPORT_LOCATION_TOKEN ?? "").trim() || null;
+}
+
+export function matchesToastSelection(
+  route: DbToastStoreRoute,
+  response: ToastMetricsHostResult,
+) {
+  const scope = response.requestVariables;
+  const restaurant = scope.verifiedLocationGuid;
+  const legacy = route.store_key === "3959";
+  if (
+    !legacy &&
+    (response.operationName !== "SalesSummaryReport" || !restaurant)
+  )
+    return false;
+  if (
+    restaurant &&
+    String(restaurant).toLowerCase() !== route.restaurant_guid?.toLowerCase()
+  )
+    return false;
+  if (response.operationName !== "SalesSummaryReport") return legacy;
+  if (
+    scope.reportLocationToken !== effectiveReportLocationToken(route) ||
+    String(scope.reportGroupId) !== route.report_group_id ||
+    scope.businessDate !== response.businessDate
+  )
+    return false;
+  const dates = record(response.responseBody).trendsByDate;
+  // Empty reports have no trend rows. Never accept another day's report or
+  // a multi-day aggregate as a single store-day.
+  return (
+    !Array.isArray(dates) ||
+    !dates.length ||
+    (dates.length === 1 &&
+      String(record(dates[0]).yyyymmdd) ===
+        response.businessDate.replaceAll("-", ""))
+  );
+}
+
+// The host caps requests at 35 days. Use the same one-week windows as
+// the daily job so a backfill releases the shared queue between windows.
+function* toastWindows(routes: ToastStoreDateRoute[]) {
+  const byStore = new Map<string, ToastStoreDateRoute[]>();
+  for (const entry of routes) {
+    const key = routeIdentity(entry.route);
+    const group = byStore.get(key) ?? [];
+    group.push(entry);
+    byStore.set(key, group);
+  }
+  for (const group of byStore.values()) {
+    for (let i = 0; i < group.length; i += 7) yield group.slice(i, i + 7);
+  }
 }
 
 export async function ingestToastStoreDates(input: {
@@ -506,13 +620,10 @@ export async function ingestToastStoreDates(input: {
     failedRows: [],
     upsertedRows: [],
   };
-  const routesByIdentity = new Map<string, ToastStoreDateRoute[]>();
-  for (const route of input.routes) {
-    const key = routeIdentity(route.route);
-    routesByIdentity.set(key, [...(routesByIdentity.get(key) ?? []), route]);
-  }
-
-  for (const groupedRoutes of routesByIdentity.values()) {
+  const deadline =
+    input.timeoutMs === undefined ? undefined : Date.now() + input.timeoutMs;
+  const blocked = new Map<string, string>();
+  for (const groupedRoutes of toastWindows(input.routes)) {
     const route = groupedRoutes[0]?.route;
     if (!route) continue;
     const reportLocationToken = effectiveReportLocationToken(route);
@@ -526,34 +637,81 @@ export async function ingestToastStoreDates(input: {
     ]
       .filter(([, value]) => !value)
       .map(([name]) => name);
-    if (!route.toast_enabled || missingConfig.length > 0) {
-      const detail = !route.toast_enabled
-        ? "Toast store configuration is disabled"
-        : `Toast store configuration is missing ${missingConfig.join(", ")}`;
-      for (const entry of groupedRoutes) {
+    const failStore = (code: string, detail: string) => {
+      for (const { businessDate } of groupedRoutes) {
         result.rowsFailed += 1;
-        result.issues.push(
-          `${entry.businessDate} #${route.store_key}: ${detail}`,
-        );
+        result.issues.push(`${businessDate} #${route.store_key}: ${detail}`);
         result.failedRows.push({
           storeKey: route.store_key,
-          reason: `${entry.businessDate}:toast_config_invalid`,
+          reason: `${businessDate}:${code}`,
         });
       }
+    };
+    if (route.source_system !== "toast_pos") {
+      failStore("toast_config_invalid", "Missing active Toast source period");
+      continue;
+    }
+    const blockedCode = blocked.get(route.store_key);
+    if (blockedCode) {
+      failStore(
+        blockedCode,
+        `Toast request skipped after a prior failure (${blockedCode})`,
+      );
+      continue;
+    }
+    if (!route.toast_enabled || missingConfig.length > 0) {
+      failStore(
+        "toast_config_invalid",
+        !route.toast_enabled
+          ? "Toast store configuration is disabled"
+          : `Toast store configuration is missing ${missingConfig.join(", ")}`,
+      );
       continue;
     }
 
-    const hostPayload = await runToastDailyMetrics({
-      businessDates: groupedRoutes.map((entry) => entry.businessDate),
-      storeKey: route.store_key,
-      restaurantGuid: route.restaurant_guid!,
-      managementSetGuid: route.management_set_guid!,
-      restaurantSetGuid: route.restaurant_set_guid!,
-      reportGroupId: route.report_group_id!,
-      reportLocationToken: reportLocationToken!,
-      queuePriority: input.queuePriority,
-      timeoutMs: input.timeoutMs,
-    });
+    const businessDates = groupedRoutes.map((entry) => entry.businessDate);
+    const remaining =
+      deadline === undefined ? undefined : deadline - Date.now();
+    if (remaining !== undefined && remaining <= 0) {
+      failStore("toast_timeout", "Toast run deadline exceeded");
+      continue;
+    }
+    let hostPayload;
+    try {
+      hostPayload = await runToastDailyMetrics({
+        businessDates,
+        storeKey: route.store_key,
+        restaurantGuid: route.restaurant_guid!,
+        managementSetGuid: route.management_set_guid!,
+        restaurantSetGuid: route.restaurant_set_guid!,
+        reportGroupId: route.report_group_id!,
+        reportLocationToken: reportLocationToken!,
+        queuePriority: input.queuePriority,
+        timeoutMs: remaining,
+      });
+    } catch (error) {
+      // The other account can still run if this store needs verification.
+      // Keep database errors outside this handler.
+      const code =
+        error instanceof ToastHostError ? error.code : "toast_request_failed";
+      blocked.set(route.store_key, code);
+      failStore(code, `Toast request failed (${code})`);
+      continue;
+    }
+    const dates = hostPayload.results.map((row) => row.businessDate);
+    if (
+      hostPayload.storeKey !== route.store_key ||
+      new Set(dates).size !== dates.length ||
+      dates.some((date) => !businessDates.includes(date)) ||
+      hostPayload.results.some((row) => !matchesToastSelection(route, row))
+    ) {
+      blocked.set(route.store_key, "toast_scope_mismatch");
+      failStore(
+        "toast_scope_mismatch",
+        "Toast returned an unexpected location or date",
+      );
+      continue;
+    }
     const responseByDate = new Map(
       hostPayload.results.map((response) => [response.businessDate, response]),
     );
@@ -579,7 +737,7 @@ export async function ingestToastStoreDates(input: {
       let parsed: ParsedToastMetrics | null = null;
       let parseError: string | null = null;
       try {
-        parsed = parseToastMetrics(response, route.timezone!);
+        parsed = parseStoreReport(route, response);
       } catch (error) {
         parseError = error instanceof Error ? error.message : String(error);
       }
@@ -634,24 +792,25 @@ export async function ingestToastStoreDates(input: {
         responseId,
         scrapedAt: safeFetchedAt,
       });
-      await replaceToastHourlyStoreMetrics({
-        brandKey: BRAND_KEY,
-        storeId: route.store_id,
-        businessDate: parsed.businessDate,
-        rows: parsed.hourly.map((hour) => ({
+      if (parsed.hourly.length || parsed.noData)
+        await replaceToastHourlyStoreMetrics({
           brandKey: BRAND_KEY,
           storeId: route.store_id,
-          businessDate: parsed!.businessDate,
-          hourIndex: hour.hourIndex,
-          transCount: hour.transCount,
-          netSales: hour.netSales,
-          grossSales: hour.grossSales,
-          tax: hour.tax,
-          guestCount: hour.guestCount,
-          responseId,
-          scrapedAt: safeFetchedAt,
-        })),
-      });
+          businessDate: parsed.businessDate,
+          rows: parsed.hourly.map((hour) => ({
+            brandKey: BRAND_KEY,
+            storeId: route.store_id,
+            businessDate: parsed!.businessDate,
+            hourIndex: hour.hourIndex,
+            transCount: hour.transCount,
+            netSales: hour.netSales,
+            grossSales: hour.grossSales,
+            tax: hour.tax,
+            guestCount: hour.guestCount,
+            responseId,
+            scrapedAt: safeFetchedAt,
+          })),
+        });
       await replaceToastDailyStoreBreakdownMetrics({
         brandKey: BRAND_KEY,
         storeId: route.store_id,

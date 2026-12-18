@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import parse_qs, urlencode, urlsplit
+from uuid import UUID
 
 import requests
 from selenium.common.exceptions import (
@@ -38,6 +39,9 @@ except ImportError:  # pragma: no cover
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[1]
 LOCAL_TOAST_ENV = REPO_ROOT / "scratch" / "toast" / "login" / ".env"
+# Only a known store can select a credential namespace or browser profile.
+LEGACY_TOAST_STORE = "3959"
+TOAST_STORES = (LEGACY_TOAST_STORE, "3973")
 
 TOAST_HOME_URL = "https://www.toasttab.com/restaurants/admin/home"
 TOAST_GRAPHQL_URL = (
@@ -46,6 +50,7 @@ TOAST_GRAPHQL_URL = (
 TOAST_SALES_SUMMARY_URL = (
     "https://www.toasttab.com/restaurants/admin/reports/sales/sales-summary"
 )
+TOAST_REPORT_REQUEST_URL = "https://www.toasttab.com/api/service/report-generator/v1/reportRequest"
 TOAST_REPORT_RESULT_RE = re.compile(
     r"https://www\.toasttab\.com/api/service/report-generator/v1/"
     r"reportRequest/([0-9a-f-]+)/results",
@@ -60,38 +65,57 @@ JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 
 class ToastBrowserError(RuntimeError):
     code = "toast_browser_failed"
+    public_detail = "Toast report could not be retrieved."
 
 
 class ToastSecurityVerificationRequired(ToastBrowserError):
     code = "toast_security_verification_required"
+    public_detail = "Complete verification in this store's Toast browser."
 
 
 class ToastAuthenticationRequired(ToastBrowserError):
     code = "toast_authentication_required"
+    public_detail = "Check this store's Toast sign-in and reporting access."
+
+
+class ToastCredentialsMissing(ToastAuthenticationRequired):
+    code = "toast_credentials_missing"
+    public_detail = "Toast credentials are missing for this store."
+
+
+class ToastScopeMismatch(ToastBrowserError):
+    code = "toast_scope_mismatch"
+    public_detail = "The Toast store, profile or report selection did not match."
 
 
 class ToastBrowserUnavailable(ToastBrowserError):
     code = "toast_browser_unavailable"
+    public_detail = "The Toast browser or report is unavailable."
 
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def load_credentials() -> tuple[str, str]:
+def toast_store_key(value: Any) -> str:
+    if not isinstance(value, str) or value not in TOAST_STORES:
+        raise ValueError("Invalid or unsupported Toast store_key")
+    return value
+
+
+def load_credentials(store_key: str) -> tuple[str, str]:
+    store_key = toast_store_key(store_key)
     if load_dotenv is not None and LOCAL_TOAST_ENV.is_file():
         load_dotenv(LOCAL_TOAST_ENV, override=False)
 
-    email = (
-        os.getenv("TOAST_EMAIL")
-        or os.getenv("toast_email")
-        or ""
-    ).strip()
-    password = os.getenv("TOAST_PASSWORD") or os.getenv("toast_password") or ""
+    if store_key == LEGACY_TOAST_STORE:
+        email = (os.getenv("TOAST_EMAIL") or os.getenv("toast_email") or "").strip()
+        password = os.getenv("TOAST_PASSWORD") or os.getenv("toast_password") or ""
+    else:
+        email = os.getenv(f"TOAST_{store_key}_EMAIL", "").strip()
+        password = os.getenv(f"TOAST_{store_key}_PASSWORD", "")
     if not email or not password:
-        raise RuntimeError(
-            "Toast credentials are missing; set TOAST_EMAIL and TOAST_PASSWORD"
-        )
+        raise ToastCredentialsMissing(ToastCredentialsMissing.public_detail)
     return email, password
 
 
@@ -172,7 +196,7 @@ def build_driver(profile_dir: Path, *, headful: bool) -> Any:
 
     from seleniumbase import Driver
 
-    profile_dir.mkdir(parents=True, exist_ok=True)
+    profile_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     driver = Driver(
         browser="chrome",
         uc=True,
@@ -191,16 +215,6 @@ def _open_toast_home(driver: Any) -> None:
         uc_open(TOAST_HOME_URL, reconnect_time=4)
         return
     driver.get(TOAST_HOME_URL)
-
-
-def safe_browser_url(driver: Any) -> str:
-    try:
-        parsed = urlsplit(str(driver.current_url or ""))
-    except Exception:
-        return ""
-    if not parsed.scheme or not parsed.netloc:
-        return ""
-    return f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
 
 
 def is_security_verification_page(driver: Any) -> bool:
@@ -382,9 +396,7 @@ def ensure_logged_in(driver: Any, email: str, password: str) -> None:
             "Toast security verification requires manual action in the "
             "persistent browser session"
         )
-    raise ToastAuthenticationRequired(
-        f"Toast login did not complete; final_url={safe_browser_url(driver)}"
-    )
+    raise ToastAuthenticationRequired("Toast login did not complete")
 
 
 def find_bearer_in_storage(driver: Any) -> str | None:
@@ -462,10 +474,7 @@ def capture_bearer_token(driver: Any) -> str:
             refreshed = True
 
         time.sleep(0.5)
-    raise ToastAuthenticationRequired(
-        "Toast web session loaded but no bearer token was captured; "
-        f"final_url={safe_browser_url(driver)}"
-    )
+    raise ToastAuthenticationRequired("Toast web session did not authenticate")
 
 
 def request_metrics(
@@ -547,11 +556,33 @@ def _parse_report_result_url(raw_url: Any) -> tuple[str, str] | None:
     return canonical_url, match.group(1)
 
 
-def _report_result_url_from_logs(driver: Any) -> tuple[str, str] | None:
+def _sales_summary_location(post_data: str, compact_date: str) -> str:
+    # The location selector in the URL is opaque. Verify the single restaurant
+    # and date actually submitted by the page, retaining only its location ID.
+    try:
+        body = json.loads(post_data)
+        [[location]] = body["locations"]
+        [period] = body["dateRanges"]["customDateRanges"]
+        if (
+            body["reportName"] != "sales/SalesSummary"
+            or location["locationType"] != "RESTAURANT"
+            or str(period["startDateYYYYMMDD"]) != compact_date
+            or str(period["endDateYYYYMMDD"]) != compact_date
+        ):
+            raise ValueError
+        return str(UUID(str(location["locationGuid"])))
+    except (KeyError, TypeError, ValueError):
+        raise ToastScopeMismatch(ToastScopeMismatch.public_detail) from None
+
+
+def _report_result_url_from_logs(
+    driver: Any, compact_date: str, observed_locations: set[str] | None
+) -> tuple[str, str] | None:
     try:
         entries = driver.get_log("performance")
     except (AttributeError, WebDriverException):
         return None
+    result = None
     for entry in entries:
         try:
             message = json.loads(entry["message"])["message"]
@@ -560,10 +591,24 @@ def _report_result_url_from_logs(driver: Any) -> tuple[str, str] | None:
         if message.get("method") != "Network.requestWillBeSent":
             continue
         request = (message.get("params") or {}).get("request") or {}
+        if (
+            observed_locations is not None
+            and request.get("method") == "POST"
+            and str(request.get("url", "")).split("?", 1)[0].rstrip("/") == TOAST_REPORT_REQUEST_URL
+        ):
+            if observed_locations:
+                raise ToastScopeMismatch("Multiple Toast reports were requested")
+            observed_locations.add(_sales_summary_location(request.get("postData"), compact_date))
         found = _parse_report_result_url(request.get("url"))
         if found:
-            return found
-    return None
+            if observed_locations is None:
+                return found
+            # Polling one result repeatedly is valid. A result before the
+            # scoped POST or two different result IDs cannot be attributed.
+            if not observed_locations or (result is not None and result != found):
+                raise ToastScopeMismatch("Ambiguous Toast report results")
+            result = found
+    return result
 
 
 def _report_result_url_from_resource_timing(
@@ -592,11 +637,13 @@ def _wait_for_report_result_url(
     driver: Any,
     *,
     timeout_seconds: float,
+    compact_date: str,
+    observed_locations: set[str] | None,
 ) -> tuple[str, str] | None:
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        found = _report_result_url_from_logs(driver)
-        if not found:
+        found = _report_result_url_from_logs(driver, compact_date, observed_locations)
+        if not found and observed_locations is None:
             found = _report_result_url_from_resource_timing(driver)
         if found:
             return found
@@ -614,9 +661,29 @@ def _wait_for_report_result_url(
     return None
 
 
+def check_report_selection(
+    url: str, store_key: str, compact_date: str, report_location_token: str
+) -> None:
+    # Toast can redirect to a default restaurant. Never label a different
+    # selection with the caller's store key. The original single-store view
+    # can omit its location selector.
+    page = urlsplit(url)
+    params = parse_qs(page.query, keep_blank_values=True)
+    if (
+        f"{page.scheme}://{page.netloc}{page.path.rstrip('/')}" != TOAST_SALES_SUMMARY_URL
+        or any(params.get(key) != [compact_date] for key in ("startDate", "endDate"))
+        or (
+            (store_key != LEGACY_TOAST_STORE or "locations" in params)
+            and params.get("locations") != [report_location_token]
+        )
+    ):
+        raise ToastScopeMismatch(ToastScopeMismatch.public_detail)
+
+
 def request_sales_summary_report(
     *,
     driver: Any,
+    store_key: str,
     token: str,
     user_agent: str,
     business_date: str,
@@ -647,11 +714,16 @@ def request_sales_summary_report(
         if attempt > 0:
             _open_toast_home(driver)
             time.sleep(2)
+        # The legacy store can use resource timing alone. New stores require
+        # the Sales Summary request from this exact navigation.
+        observed_locations = None if store_key == LEGACY_TOAST_STORE else set()
         _clear_performance_logs(driver)
         driver.get(f"{report_page_url}&gcpAttempt={attempt + 1}")
         result_request = _wait_for_report_result_url(
             driver,
             timeout_seconds=capture_timeout,
+            compact_date=compact_date,
+            observed_locations=observed_locations,
         )
         if result_request:
             break
@@ -660,7 +732,20 @@ def request_sales_summary_report(
             f"Toast Sales Summary did not create a report for {business_date}"
         )
 
+    check_report_selection(
+        driver.current_url, store_key, compact_date, report_location_token
+    )
     result_url, report_request_id = result_request
+    request_variables = {
+        "businessDate": business_date,
+        "reportGroupId": report_group_id,
+        "reportLocationToken": report_location_token,
+        "reportRequestId": report_request_id,
+    }
+    if observed_locations is not None:
+        if observed_locations != {restaurant_guid.lower()}:
+            raise ToastScopeMismatch(ToastScopeMismatch.public_detail)
+        request_variables["verifiedLocationGuid"] = next(iter(observed_locations))
     headers = {
         "Accept": "*/*",
         "Authorization": f"Bearer {token}",
@@ -693,12 +778,7 @@ def request_sales_summary_report(
     return {
         "businessDate": business_date,
         "operationName": "SalesSummaryReport",
-        "requestVariables": {
-            "businessDate": business_date,
-            "reportGroupId": report_group_id,
-            "reportLocationToken": report_location_token,
-            "reportRequestId": report_request_id,
-        },
+        "requestVariables": request_variables,
         "httpStatus": response.status_code,
         "responseBody": body,
     }
@@ -707,8 +787,15 @@ def request_sales_summary_report(
 class ToastBrowserWorker:
     """Own one visible Toast browser and reuse its authenticated session."""
 
-    def __init__(self, profile_dir: Path, *, headful: bool) -> None:
+    def __init__(
+        self, profile_dir: Path, *, headful: bool, store_key: str = LEGACY_TOAST_STORE
+    ) -> None:
+        self.store_key = toast_store_key(store_key)
         self.profile_dir = profile_dir.expanduser().resolve()
+        if store_key != LEGACY_TOAST_STORE:
+            self.profile_dir = self.profile_dir.with_name(
+                f"{self.profile_dir.name}-{store_key}"
+            )
         self.headful = headful
         self._operation_lock = threading.Lock()
         self._state_lock = threading.Lock()
@@ -721,7 +808,6 @@ class ToastBrowserWorker:
         self._last_success_at: str | None = None
         self._last_error_at: str | None = None
         self._last_error: str | None = None
-        self._last_url = ""
 
     def _set_state(self, state: str, *, error: str | None = None) -> None:
         with self._state_lock:
@@ -729,8 +815,6 @@ class ToastBrowserWorker:
             if error is not None:
                 self._last_error = error[:1_000]
                 self._last_error_at = utc_now_iso()
-            if self._driver is not None:
-                self._last_url = safe_browser_url(self._driver)
 
     def health_snapshot(self) -> dict[str, Any]:
         with self._state_lock:
@@ -738,12 +822,11 @@ class ToastBrowserWorker:
                 "state": self._state,
                 "browserStarted": self._driver is not None,
                 "headful": self.headful,
-                "profileDir": str(self.profile_dir),
+                "storeKey": self.store_key,
                 "startedAt": self._started_at,
                 "lastSuccessAt": self._last_success_at,
                 "lastErrorAt": self._last_error_at,
                 "lastError": self._last_error,
-                "lastUrl": self._last_url,
             }
 
     def _driver_is_alive(self) -> bool:
@@ -773,6 +856,8 @@ class ToastBrowserWorker:
             self._set_state(final_state)
 
     def _start_browser(self) -> None:
+        if self.profile_dir.resolve() != self.profile_dir:
+            raise ToastScopeMismatch("Toast profile must not alias another directory")
         self._set_state("starting")
         timeout_seconds = max(
             1, int(os.getenv("TOAST_PROFILE_LOCK_TIMEOUT_SEC", "30"))
@@ -794,10 +879,9 @@ class ToastBrowserWorker:
         self._close_browser()
         self._start_browser()
 
-    def _refresh_authentication(self) -> None:
+    def _refresh_authentication(self, email: str, password: str) -> None:
         if self._driver is None:
             raise ToastBrowserUnavailable("Toast browser is not running")
-        email, password = load_credentials()
         ensure_logged_in(self._driver, email, password)
         if not str(self._driver.current_url or "").startswith(TOAST_HOME_URL):
             _open_toast_home(self._driver)
@@ -819,9 +903,12 @@ class ToastBrowserWorker:
         report_group_id: str,
         report_location_token: str,
     ) -> dict[str, Any]:
+        if store_key != self.store_key:
+            raise ToastScopeMismatch("Toast worker belongs to a different store")
+        credentials = load_credentials(self.store_key)
         self._ensure_browser()
         if not self._token or not self._user_agent:
-            self._refresh_authentication()
+            self._refresh_authentication(*credentials)
 
         def fetch_all() -> list[dict[str, Any]]:
             if not self._token or not self._user_agent:
@@ -829,6 +916,7 @@ class ToastBrowserWorker:
             return [
                 request_sales_summary_report(
                     driver=self._driver,
+                    store_key=self.store_key,
                     token=self._token,
                     user_agent=self._user_agent,
                     business_date=business_date,
@@ -844,7 +932,7 @@ class ToastBrowserWorker:
         results = fetch_all()
         if any(result.get("httpStatus") in {401, 403} for result in results):
             self._token = None
-            self._refresh_authentication()
+            self._refresh_authentication(*credentials)
             results = fetch_all()
         if any(result.get("httpStatus") in {401, 403} for result in results):
             raise ToastAuthenticationRequired(
@@ -894,22 +982,27 @@ class ToastBrowserWorker:
                     ToastSecurityVerificationRequired,
                     ToastAuthenticationRequired,
                 ) as exc:
-                    self._set_state("auth_required", error=str(exc))
+                    # A redirect can interrupt report loading before an HTTP
+                    # 401/403. Keep this browser open for verification and
+                    # refresh only this store's session on its next request.
+                    self._token = None
+                    self._user_agent = None
+                    self._set_state("auth_required", error=exc.code)
                     raise
-                except WebDriverException as exc:
-                    self._set_state("failed", error=f"browser crash: {exc}")
+                except WebDriverException:
+                    self._set_state("failed", error=ToastBrowserUnavailable.code)
                     self._close_browser()
                     if attempt == 0:
                         continue
                     raise ToastBrowserUnavailable(
                         "Toast browser crashed after one controlled restart"
-                    ) from exc
+                    ) from None
                 except ToastBrowserError as exc:
-                    self._set_state("failed", error=str(exc))
+                    self._set_state("failed", error=exc.code)
                     raise
-                except Exception as exc:
-                    self._set_state("failed", error=f"{type(exc).__name__}: {exc}")
-                    raise
+                except Exception:
+                    self._set_state("failed", error=ToastBrowserError.code)
+                    raise ToastBrowserError(ToastBrowserError.public_detail) from None
             raise ToastBrowserUnavailable("Toast browser request failed")
 
     def stop(self) -> None:
@@ -1008,7 +1101,7 @@ def write_persisted_query_diagnostic(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--business-date", action="append", required=True)
-    parser.add_argument("--store-key", default="3959")
+    parser.add_argument("--store-key", choices=TOAST_STORES, default=LEGACY_TOAST_STORE)
     parser.add_argument("--restaurant-guid", required=True)
     parser.add_argument("--management-set-guid", required=True)
     parser.add_argument("--restaurant-set-guid", required=True)
@@ -1016,6 +1109,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--report-location-token", required=True)
     parser.add_argument(
         "--profile-dir",
+        help="Base Chrome profile. Other stores use a sibling suffixed with -<store-key>.",
         default=os.getenv(
             "TOAST_CHROME_PROFILE_DIR",
             str(Path.home() / "chrome-profiles" / "toast"),
@@ -1030,7 +1124,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     profile_dir = Path(args.profile_dir).expanduser().resolve()
-    worker = ToastBrowserWorker(profile_dir, headful=args.headful)
+    worker = ToastBrowserWorker(profile_dir, headful=args.headful, store_key=args.store_key)
     try:
         output = worker.fetch_metrics(
             business_dates=args.business_date,
