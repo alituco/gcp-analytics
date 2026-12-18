@@ -1,3 +1,5 @@
+import type { StaffAccessProfile } from "./types";
+
 /** Readiness is a ceiling; franchisee brand settings and individual grants remain separate. All IDs match the UI registry. */
 export type ModuleAction =
   | "read"
@@ -30,7 +32,8 @@ export type ModuleDefinition = Readonly<{
   dataScopeByBrand?: Readonly<Record<string, DataScopeType>>;
   franchiseeEligible: boolean;
   corporateEligible: boolean;
-  corporateEligibleByBrand?: Readonly<Record<string, boolean>>;
+  // "selected" requires the corporate viewer's explicit brand assignment.
+  corporateEligibleByBrand?: Readonly<Record<string, boolean | "selected">>;
   readiness: Readonly<Record<string, ModuleStage>>;
 }>;
 const BOTH = { rusty_taco: "ready", dunn_brothers: "ready" } as const;
@@ -60,10 +63,10 @@ const administrative = (
   readiness,
 });
 
-// Existing all-brand staff grants do not enroll users in the MOOYAH franchisee rollout.
+// Existing all-brand staff grants must not enroll users in MOOYAH sales.
 const storeSales = {
   ...reading({ ...BOTH, mooyah: "ready" }, true),
-  corporateEligibleByBrand: { mooyah: false },
+  corporateEligibleByBrand: { mooyah: "selected" },
 } as const;
 
 export const ACCESS_MANIFEST = {
@@ -181,12 +184,17 @@ export function getModuleDefinition(
   moduleId: string,
   manifest: AccessManifest = ACCESS_MANIFEST,
   brandKey?: string,
+  staff?: StaffAccessProfile,
 ): ModuleDefinition | null {
   if (!Object.hasOwn(manifest, moduleId)) return null;
   const definition = manifest[moduleId]!;
   if (!brandKey) return definition;
   const scopes = definition.dataScopeByBrand;
   const eligibility = definition.corporateEligibleByBrand;
+  const rule =
+    eligibility && Object.hasOwn(eligibility, brandKey)
+      ? eligibility[brandKey]
+      : definition.corporateEligible;
   return {
     ...definition,
     dataScope:
@@ -194,8 +202,10 @@ export function getModuleDefinition(
         ? scopes[brandKey]!
         : definition.dataScope,
     corporateEligible:
-      eligibility && Object.hasOwn(eligibility, brandKey)
-        ? eligibility[brandKey]!
-        : definition.corporateEligible,
+      rule === true ||
+      (rule === "selected" &&
+        staff?.profileKind === "corporate_viewer" &&
+        staff.brandMode === "selected" &&
+        staff.brandKeys.includes(brandKey)),
   };
 }

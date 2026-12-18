@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { dailyReportBrands, getAnalyticsModuleAccess } from "./moduleAccess";
 import { plumIngestionBrands } from "@/src/features/plumIngestionSettings/api/types";
+import { buildAnalyticsHomeModel } from "@/src/features/analyticsHome/model";
 import { ANALYTICS_REGISTRY } from "@/src/config/analyticsRegistry";
 import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/navAccess";
 
@@ -44,6 +45,54 @@ test("Plum settings and the brand switcher follow ingestion capabilities even be
   };
   assert.deepEqual(plumIngestionBrands(viewer.capabilities), []);
   assert.equal(getAnalyticsModuleAccess(feature, viewer).allowed, false);
+});
+
+test("MOOYAH corporate viewers discover only the sales reports granted to their active account", () => {
+  const sales = ["daily-sales", "weekly-sales", "hourly-sales"] as const;
+  for (const selectedContext of ["account", "staff"]) {
+    for (const grants of [[], ["weekly-sales"], [...sales]]) {
+      const viewer = {
+        role: "viewer",
+        capabilities: ["analytics.read"],
+        accessibleBrands: ["mooyah"],
+        selectedBrand: "mooyah",
+        releaseChannel: "production" as const,
+        access: {
+          version: 2 as const,
+          selectedContext,
+          contexts: [],
+          canManagePlatform: false,
+          canManageTeam: false,
+          effectiveModulesByBrand: { mooyah: grants },
+        },
+      };
+      const home = buildAnalyticsHomeModel(viewer);
+      assert.deepEqual(
+        home.reports.map((card) => card.entry.id),
+        grants,
+      );
+      assert.deepEqual(home.brands, grants.length ? ["mooyah"] : []);
+      assert.deepEqual(home.adminTools, []);
+      assert.deepEqual(home.development, []);
+      for (const id of [
+        ...sales,
+        "reciprofity-recipes",
+        "daily-reports",
+      ] as const) {
+        assert.equal(
+          getAnalyticsModuleAccess(id, viewer).allowed,
+          grants.includes(id),
+        );
+      }
+      assert.deepEqual(
+        filterMenuItemsForAccess(
+          sales.map((moduleId) => ({ moduleId })),
+          viewer,
+        ).map(({ moduleId }) => moduleId),
+        grants,
+      );
+    }
+  }
 });
 
 test("Daily Reports requires platform authority even with legacy admin capabilities or stale grants", () => {

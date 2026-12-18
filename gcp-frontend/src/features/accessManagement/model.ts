@@ -46,6 +46,7 @@ export function franchiseeStatus(franchisee: Franchisee): string {
 export type ModuleDefinition = {
   franchiseeEligible: boolean;
   corporateEligible: boolean;
+  corporateEligibleByBrand?: Record<string, boolean | "selected">;
   readiness: Record<string, string>;
   actions: string[];
 };

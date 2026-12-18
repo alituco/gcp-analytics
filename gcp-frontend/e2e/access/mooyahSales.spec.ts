@@ -8,6 +8,56 @@ const stores = [
 ];
 const modules = ["daily-sales", "weekly-sales", "hourly-sales"];
 
+test("an explicitly assigned MOOYAH corporate viewer sees the three sales cards without admin reports or recipes", async ({
+  page,
+}) => {
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path !== "/api/auth/me") return route.fulfill({ json: {} });
+    return route.fulfill({
+      json: {
+        user: {
+          id: 1,
+          email: "sales-viewer@example.invalid",
+          role: "viewer",
+          accessProfile: "standard",
+          capabilities: ["analytics.read"],
+          accessibleBrands: ["mooyah"],
+          access: {
+            version: 2,
+            contexts: [
+              {
+                kind: "staff",
+                key: "staff",
+                role: "corporate_viewer",
+                label: "Corporate reporting",
+              },
+            ],
+            selectedContext: "account",
+            effectiveModulesByBrand: { mooyah: modules },
+            canManagePlatform: false,
+            canManageTeam: false,
+            managementOrganizations: [],
+          },
+        },
+      },
+    });
+  });
+  await page.goto("/app/analytics");
+  const home = page.locator(".analytics-home");
+  await expect(home.locator("a.analytics-home-card")).toHaveCount(3);
+  for (const module of modules)
+    await expect(home.locator(`a[href*="/analytics/${module}"]`)).toBeVisible();
+  await expect(
+    home.getByText(/Daily Reports|Recipes|Admin tools|No analytics pages/i),
+  ).toHaveCount(0);
+  for (const path of ["daily-reports", "reciprofity-recipes"]) {
+    await page.goto(`/app/analytics/${path}?brand=mooyah`);
+    await expect(page).toHaveURL(/\/app\/analytics\/?(?:\?.*)?$/);
+    await expect(home.locator("a.analytics-home-card")).toHaveCount(3);
+  }
+});
+
 test("platform administrators can save MOOYAH store inclusion and comp independently", async ({
   page,
 }) => {

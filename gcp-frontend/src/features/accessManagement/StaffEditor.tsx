@@ -2,36 +2,14 @@ import React, { useEffect, useId, useState } from "react";
 import { Alert, Button, Card, Form } from "react-bootstrap";
 import { CheckList, type ReviewChange } from "./Controls";
 import styles from "./AccessManagement.module.css";
-import { corporateGrants } from "./presentation";
 import {
-  moduleName,
-  type Overview,
-  type StaffProfile,
-  type User,
-} from "./model";
+  corporateGrants,
+  staffDraft,
+  staffReports,
+  type StaffDraft,
+} from "./presentation";
+import { type Overview, type StaffProfile, type User } from "./model";
 
-type StaffDraft = {
-  profileKind: "corporate_viewer" | "custom_staff";
-  brandMode: "all" | "selected";
-  brandKeys: string[];
-  moduleGrants: StaffProfile["grants"];
-  isActive: boolean;
-};
-const initial = (
-  modules: Overview["modules"],
-  profile?: StaffProfile,
-): StaffDraft => ({
-  profileKind: profile?.profile_kind ?? "corporate_viewer",
-  brandMode: profile?.brand_mode ?? "selected",
-  brandKeys: profile?.brands ?? [],
-  moduleGrants: corporateGrants(profile?.grants ?? [], modules),
-  isActive: profile?.is_active ?? true,
-});
-const selectedModules = (draft: StaffDraft, modules: Overview["modules"]) => [
-  ...new Set(
-    corporateGrants(draft.moduleGrants, modules).map((grant) => grant.moduleId),
-  ),
-];
 const bodyFor = (draft: StaffDraft, modules: Overview["modules"]) => ({
   profileKind: draft.profileKind,
   brandMode: draft.brandMode,
@@ -40,15 +18,19 @@ const bodyFor = (draft: StaffDraft, modules: Overview["modules"]) => ({
   isActive: draft.isActive,
 });
 function summary(draft: StaffDraft, overview: Overview): string[] {
-  const modules = selectedModules(draft, overview.modules);
+  const { selected, options, notice } = staffReports(draft, overview.modules);
+  const labels = options
+    .filter(({ value }) => selected.includes(value))
+    .map(({ label }) => label);
   return [
     draft.profileKind === "corporate_viewer"
       ? "Corporate Viewer"
       : "Custom Staff",
     draft.brandMode === "all"
-      ? "All current and future brands and stores"
+      ? "All current and future brands except MOOYAH"
       : `Brands: ${draft.brandKeys.length ? draft.brandKeys.map((key) => overview.brands.find((brand) => brand.brand_key === key)?.display_name ?? key).join(", ") : "none"}`,
-    `Reports: ${modules.length ? modules.map(moduleName).join(", ") : "none"}`,
+    `Reports: ${labels.join(", ") || "none"}`,
+    ...(notice ? [notice] : []),
     "Access stays limited to the selected reports and brands.",
   ];
 }
@@ -61,7 +43,12 @@ function StaffFields({
   onChange: (value: StaffDraft) => void;
   overview: Overview;
 }) {
-  const modules = selectedModules(draft, overview.modules);
+  const {
+    selected: modules,
+    options,
+    notice,
+    warning,
+  } = staffReports(draft, overview.modules);
   return (
     <>
       <Form.Label>Brands</Form.Label>
@@ -77,7 +64,7 @@ function StaffFields({
         }
       >
         <option value="selected">Choose brands</option>
-        <option value="all">All current and future brands</option>
+        <option value="all">All current and future brands except MOOYAH</option>
       </Form.Select>
       {draft.brandMode === "selected" && (
         <CheckList
@@ -90,15 +77,11 @@ function StaffFields({
           onChange={(brandKeys) => onChange({ ...draft, brandKeys })}
         />
       )}
+      {notice && <Alert variant={warning ? "warning" : "info"}>{notice}</Alert>}
       <CheckList
         label="Reports"
         values={modules}
-        options={Object.entries(overview.modules)
-          .filter(([, module]) => module.corporateEligible)
-          .map(([id, module]) => ({
-            value: id,
-            label: `${moduleName(id)}${Object.values(module.readiness).some((state) => state === "ready") ? "" : " (not available yet)"}`,
-          }))}
+        options={options}
         onChange={(nextModules) =>
           onChange({
             ...draft,
@@ -178,12 +161,14 @@ export function UserAccessEditor({
   onSaved?: () => void;
   onCancel?: () => void;
 }) {
-  const [draft, setDraft] = useState(() => initial(overview.modules, profile));
+  const [draft, setDraft] = useState(() =>
+    staffDraft(overview.modules, profile),
+  );
   const [dbac, setDbac] = useState(user.dbac_access ?? "none");
   const [reportingReason, setReportingReason] = useState("");
   const [dbacReason, setDbacReason] = useState("");
   useEffect(() => {
-    setDraft(initial(overview.modules, profile));
+    setDraft(staffDraft(overview.modules, profile));
     setReportingReason("");
   }, [user.id, profile, overview.modules]);
   useEffect(() => {
@@ -196,7 +181,7 @@ export function UserAccessEditor({
     : !profile.is_active
       ? "Disabled"
       : profile.brand_mode === "all"
-        ? "All brands"
+        ? "All brands except MOOYAH"
         : `${profile.brands.length} ${profile.brands.length === 1 ? "brand" : "brands"}`;
   return (
     <div>
@@ -420,7 +405,7 @@ export function StaffInvitationEditor({
   const [email, setEmail] = useState("");
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<StaffDraft>(() =>
-    initial(overview.modules),
+    staffDraft(overview.modules),
   );
   const [dbac, setDbac] = useState("none");
   const [reason, setReason] = useState("");
@@ -463,7 +448,7 @@ export function StaffInvitationEditor({
           onSaved: () => {
             setOpen(false);
             setEmail("");
-            setDraft(initial(overview.modules));
+            setDraft(staffDraft(overview.modules));
             setDbac("none");
             setReason("");
             onSaved?.();

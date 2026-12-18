@@ -61,6 +61,8 @@ The corporate reporting preset contains:
 | item-sales              | Dunn Item Sales, custom reports, CSV downloads, and shared group creation and editing  |
 | cogs-items              | COGS Item Pricing and its necessary read dependencies, no sync administration          |
 
+For MOOYAH, select the brand explicitly on a Corporate Viewer profile and grant Daily Sales, Weekly Sales or Hourly Sales individually. Each assigned dashboard includes all of its reporting stores, including franchisees. All Brands and Custom Staff profiles do not grant MOOYAH sales. Franchisee memberships keep their own store and date limits. MOOYAH Recipes requires Platform Admin access.
+
 Daily Reports and SiteZeus require Platform Admin access. Corporate viewers and custom staff cannot use either module, even if their profiles still contain an older grant.
 
 Generic export navigation is not a blanket data grant: every export must resolve to an approved module/action/dataset. Unapproved APIs remain denied even when they use the same underlying sales tables. Copilot, LTO campaign/export administration, invoice administration, ingestion settings, Data Validation, and unpublished modules are not included in the corporate preset. The Franchisee Dashboard currently remains unpublished; it is not silently included when it becomes ready.
