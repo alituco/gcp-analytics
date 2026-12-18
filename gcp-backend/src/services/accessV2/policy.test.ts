@@ -476,6 +476,70 @@ test("only corporate viewers with both Dunn Item Sales grants can build reports 
   }
 });
 
+test("MOOYAH recipe editing follows only explicit corporate viewer read grants and remains independent of Dunn", () => {
+  const moduleId = "reciprofity-recipes";
+  const source = snapshot();
+  for (const profileKind of ["corporate_viewer", "custom_staff"] as const)
+    for (const brandMode of ["all", "selected"] as const)
+      for (const brandKeys of [
+        ["dunn_brothers"],
+        ["mooyah"],
+        ["mooyah", "dunn_brothers"],
+      ])
+        for (const action of [
+          "read",
+          "export",
+          "recipes.manage",
+          "mapping.update",
+        ]) {
+          const staff = context(
+            { kind: "staff" },
+            snapshot({
+              platformAdmin: null,
+              staffProfiles: [
+                {
+                  ...source.staffProfiles[0]!,
+                  profileKind,
+                  brandMode,
+                  brandKeys,
+                  moduleGrants: [{ moduleId, action }],
+                },
+              ],
+            }),
+          );
+          const allowed = (brandKey: string, verb: string) =>
+            authorizeModuleOperation(staff, {
+              brandKey,
+              moduleId,
+              action: verb,
+            }).ok;
+          const editable =
+            profileKind === "corporate_viewer" &&
+            brandMode === "selected" &&
+            brandKeys.includes("mooyah") &&
+            action === "read";
+          assert.equal(allowed("mooyah", "read"), editable);
+          assert.equal(allowed("mooyah", "recipes.manage"), editable);
+          assert.equal(allowed("mooyah", "mapping.update"), false);
+          assert.equal(allowed("mooyah", "tags.update"), false);
+          assert.equal(allowed("dunn_brothers", "recipes.manage"), false);
+          assert.equal(
+            allowed("dunn_brothers", "read"),
+            action === "read" &&
+              (brandMode === "all" || brandKeys.includes("dunn_brothers")),
+          );
+        }
+  for (const role of ["owner", "admin", "viewer"] as const)
+    assert.equal(
+      authorizeModuleOperation(organizationContext(role), {
+        moduleId,
+        brandKey: "mooyah",
+        action: "recipes.manage",
+      }).ok,
+      false,
+    );
+});
+
 test("Daily Reports require platform authority even with stale all-brand or brand grants", () => {
   const moduleId = "daily-reports";
   assert.equal(CORPORATE_MODULE_IDS.includes(moduleId), false);

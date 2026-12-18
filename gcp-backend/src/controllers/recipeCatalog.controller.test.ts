@@ -180,10 +180,7 @@ test("recipe sales protects financial scope, UUIDs, filter types and imported da
   let r = response();
   await controllers.getRecipeCatalogSales(request(), r.res);
   assert.equal(r.captured.statusCode, 403);
-  assert.equal(
-    r.captured.body.detail,
-    "MOOYAH recipes require a platform administrator.",
-  );
+  assert.equal(r.captured.body.detail, "MOOYAH recipe access is required.");
   assert.equal(calls.length, 0);
   role = "admin";
   platformAdmin = true;
@@ -215,7 +212,7 @@ test("MOOYAH platform access includes the editor and index without a catalog or 
     ["index", "mooyah", undefined, true, undefined, true],
   ]);
 });
-test("MOOYAH readers and writers require a standard effective user with a live platform assignment", async () => {
+test("legacy MOOYAH requests require a standard effective user with a live platform assignment", async () => {
   storeBrands = ["mooyah"];
   grants = ["mooyah"];
   for (const scenario of [
@@ -559,7 +556,7 @@ test("losing platform access prevents another flags or answers read", async () =
   assert.equal(denied.captured.statusCode, 403);
   assert.equal(calls.length, 2);
 });
-test("original MOOYAH workbooks validate the recipe and require a platform admin", async () => {
+test("original MOOYAH workbooks validate the recipe and deny unassigned legacy users", async () => {
   const invoke = async (req: Request) => {
     const { res, captured } = response();
     await controllers.getRecipeCatalogWorkbook(req, res);
@@ -594,7 +591,7 @@ test("costs-as-of uses the same date for the index, store costs, recipe and hist
   ]);
 });
 
-test("only platform admins can preview a future recipe version and dates must be unambiguous", async () => {
+test("future recipe versions require editing access and unambiguous dates", async () => {
   const req = request();
   for (const query of [
     { asOf: "2025-02-30" },

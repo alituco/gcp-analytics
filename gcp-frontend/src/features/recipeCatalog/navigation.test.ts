@@ -6,6 +6,7 @@ import {
   type ModuleAccessContext,
 } from "@/src/lib/auth/moduleAccess";
 import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/navAccess";
+import { buildAnalyticsHomeModel } from "@/src/features/analyticsHome/model";
 
 const context: ModuleAccessContext = {
   role: "admin",
@@ -155,7 +156,80 @@ test("explicit authorized Dunn links still work while Mooyah is selected", () =>
   );
 });
 
-test("production pilot navigation follows the effective platform administrator", () => {
+test("MOOYAH Recipes is discoverable only with the effective brand grant and catalog capability", () => {
+  const moduleId = "reciprofity-recipes";
+  const viewer = {
+    role: "viewer",
+    accessibleBrands: ["mooyah"],
+    selectedBrand: "mooyah",
+    capabilities: ["analytics.read", "mooyah.recipes.manage"],
+    releaseChannel: "production",
+    access: {
+      version: 2,
+      contexts: [],
+      selectedContext: "account",
+      effectiveModulesByBrand: { mooyah: [moduleId] },
+      canManagePlatform: false,
+      canManageTeam: false,
+    },
+  } satisfies ModuleAccessContext;
+  const home = buildAnalyticsHomeModel(viewer);
+  const href = "/app/analytics/reciprofity-recipes?brand=mooyah";
+  assert.deepEqual(
+    home.reports.map((card) => card.href),
+    [href],
+  );
+  assert.deepEqual(home.adminTools, []);
+  assert.deepEqual(home.development, []);
+  assert.deepEqual(
+    filterMenuItemsForAccess(
+      [
+        { moduleId },
+        { moduleId: "daily-reports" },
+        { moduleId: "itrade-imports" },
+      ],
+      viewer,
+    ),
+    [{ moduleId, path: href }],
+  );
+  const mixed = {
+    ...viewer,
+    accessibleBrands: ["mooyah", "dunn_brothers"],
+    access: {
+      ...viewer.access,
+      effectiveModulesByBrand: {
+        dunn_brothers: [moduleId],
+        mooyah: [moduleId],
+      },
+    },
+  };
+  assert.deepEqual(getAnalyticsModuleAccess(moduleId, mixed).availableBrands, [
+    "dunn_brothers",
+    "mooyah",
+  ]);
+  for (const denied of [
+    { ...viewer, capabilities: ["analytics.read"] },
+    { ...viewer, accessibleBrands: [] },
+    {
+      ...mixed,
+      access: {
+        ...mixed.access,
+        effectiveModulesByBrand: {
+          dunn_brothers: [moduleId],
+          mooyah: ["daily-sales"],
+        },
+      },
+    },
+  ]) {
+    assert.equal(
+      getAnalyticsModuleAccess(moduleId, { ...denied, brandOverride: "mooyah" })
+        .allowed,
+      false,
+    );
+  }
+});
+
+test("platform admins retain MOOYAH access and only admins can import iTrade data", () => {
   const viewer: ModuleAccessContext = {
     ...context,
     capabilities: [...context.capabilities, "itrade.import"],
@@ -165,7 +239,7 @@ test("production pilot navigation follows the effective platform administrator",
       selectedContext: null,
       effectiveModulesByBrand: {
         dunn_brothers: ["reciprofity-recipes"],
-        mooyah: ["reciprofity-recipes", "itrade-imports"],
+        mooyah: ["itrade-imports"],
       },
       canManagePlatform: false,
       canManageTeam: false,

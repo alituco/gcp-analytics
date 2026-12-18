@@ -130,7 +130,7 @@ test.beforeEach(() => {
   actor = 17;
   called = [];
 });
-test("every editor endpoint, including preview and history, requires a platform assignment and MOOYAH", async () => {
+test("legacy editor requests require a platform assignment and MOOYAH", async () => {
   for (const fn of Object.values(ctrl)) {
     assert.equal(await invoke(fn), 403);
     assigned = true;

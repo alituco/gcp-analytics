@@ -614,7 +614,7 @@ export function RecipeFlags({
                   portion &&
                   !current.canReview && (
                     <p className={styles.context}>
-                      Only platform admins can answer flags.
+                      You don’t have permission to answer flags.
                     </p>
                   )}
                 {activeAnswer ? (
