@@ -21,6 +21,8 @@ import {
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+import { useAuthenticatedUser } from "@/src/lib/auth/AuthenticatedUserContext";
+import { dailyReportBrands } from "@/src/lib/auth/moduleAccess";
 import { withBase } from "@/src/lib/api/client";
 import { getRustyPlumSettings } from "@/src/features/rustyPlumDailySales/api/rustyPlumDailySalesApi";
 
@@ -109,7 +111,9 @@ function BrandDryRuns({
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const initialPdfAsOfRef = useRef(pdfAsOf);
-  const isRusty = brandKey === "rusty_taco";
+  const user = useAuthenticatedUser();
+  const canPreviewReport =
+    brandKey === "rusty_taco" && dailyReportBrands(user).includes(brandKey);
   const brandLabel = PLUM_BRAND_LABELS[brandKey];
 
   const selectedFailedRows = useMemo(
@@ -186,8 +190,8 @@ function BrandDryRuns({
 
   useEffect(() => {
     void loadDryRuns();
-    if (isRusty) void loadPdfPreview(initialPdfAsOfRef.current);
-  }, [isRusty, loadDryRuns, loadPdfPreview]);
+    if (canPreviewReport) void loadPdfPreview(initialPdfAsOfRef.current);
+  }, [canPreviewReport, loadDryRuns, loadPdfPreview]);
 
   useEffect(() => {
     return () => {
@@ -326,62 +330,64 @@ function BrandDryRuns({
         </Card.Body>
       </Card>
 
-      <Card className={`custom-card mt-3${isRusty ? "" : " d-none"}`}>
-        <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <Card.Title className="mb-0">PDF Preview</Card.Title>
-          <div className="d-flex align-items-end gap-2 flex-wrap">
-            <Form.Group controlId="dry-run-pdf-as-of">
-              <Form.Label className="mb-1">As Of</Form.Label>
-              <Form.Control
-                type="date"
-                value={pdfAsOf}
-                onChange={(e) => setPdfAsOf(e.target.value)}
-                disabled={pdfLoading}
-              />
-            </Form.Group>
-            <Button
-              variant="outline-primary"
-              onClick={() => void loadPdfPreview(pdfAsOf)}
-              disabled={pdfLoading || !/^\d{4}-\d{2}-\d{2}$/.test(pdfAsOf)}
-            >
-              {pdfLoading ? (
-                <>
-                  <Spinner animation="border" size="sm" className="me-2" />
-                  Loading...
-                </>
-              ) : (
-                "Refresh PDF"
-              )}
-            </Button>
-          </div>
-        </Card.Header>
-        <Card.Body>
-          {pdfError ? (
-            <Alert variant="danger" className="mb-3">
-              {pdfError}
-            </Alert>
-          ) : null}
-          {pdfLoading && !pdfUrl ? (
-            <div className="text-muted fs-13">
-              <Spinner animation="border" size="sm" className="me-2" />
-              Loading PDF preview...
+      {canPreviewReport && (
+        <Card className="custom-card mt-3">
+          <Card.Header className="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <Card.Title className="mb-0">PDF Preview</Card.Title>
+            <div className="d-flex align-items-end gap-2 flex-wrap">
+              <Form.Group controlId="dry-run-pdf-as-of">
+                <Form.Label className="mb-1">As Of</Form.Label>
+                <Form.Control
+                  type="date"
+                  value={pdfAsOf}
+                  onChange={(e) => setPdfAsOf(e.target.value)}
+                  disabled={pdfLoading}
+                />
+              </Form.Group>
+              <Button
+                variant="outline-primary"
+                onClick={() => void loadPdfPreview(pdfAsOf)}
+                disabled={pdfLoading || !/^\d{4}-\d{2}-\d{2}$/.test(pdfAsOf)}
+              >
+                {pdfLoading ? (
+                  <>
+                    <Spinner animation="border" size="sm" className="me-2" />
+                    Loading...
+                  </>
+                ) : (
+                  "Refresh PDF"
+                )}
+              </Button>
             </div>
-          ) : pdfUrl ? (
-            <iframe
-              title={`Rusty Taco Daily Sales Report ${pdfAsOf}`}
-              src={pdfUrl}
-              style={{
-                border: "1px solid rgba(0,0,0,0.12)",
-                borderRadius: 6,
-                height: "760px",
-                width: "100%",
-              }}
-            />
-          ) : (
-            <div className="text-muted fs-13">No PDF preview loaded.</div>
-          )}
-        </Card.Body>
-      </Card>
+          </Card.Header>
+          <Card.Body>
+            {pdfError ? (
+              <Alert variant="danger" className="mb-3">
+                {pdfError}
+              </Alert>
+            ) : null}
+            {pdfLoading && !pdfUrl ? (
+              <div className="text-muted fs-13">
+                <Spinner animation="border" size="sm" className="me-2" />
+                Loading PDF preview...
+              </div>
+            ) : pdfUrl ? (
+              <iframe
+                title={`Rusty Taco Daily Sales Report ${pdfAsOf}`}
+                src={pdfUrl}
+                style={{
+                  border: "1px solid rgba(0,0,0,0.12)",
+                  borderRadius: 6,
+                  height: "760px",
+                  width: "100%",
+                }}
+              />
+            ) : (
+              <div className="text-muted fs-13">No PDF preview loaded.</div>
+            )}
+          </Card.Body>
+        </Card>
+      )}
 
       <Modal
         show={selectedRun !== null}

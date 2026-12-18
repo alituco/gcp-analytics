@@ -23,6 +23,8 @@ import {
 } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
+import { useAuthenticatedUser } from "@/src/lib/auth/AuthenticatedUserContext";
+import { dailyReportBrands } from "@/src/lib/auth/moduleAccess";
 
 import {
   generateInvoiceRun,
@@ -325,6 +327,9 @@ function routeFor(storeId: number, page: "emails" | "royalty" | "invoices") {
 }
 
 export default function FranchiseeInvoicesAdminDashboard() {
+  const canOpenDailyReport = dailyReportBrands(useAuthenticatedUser()).includes(
+    "rusty_taco",
+  );
   const [admin, setAdmin] = useState<InvoiceAdminResponse | null>(null);
   const [settingsForm, setSettingsForm] = useState<SettingsForm | null>(null);
   const [asOf, setAsOf] = useState(todayYmd());
@@ -546,12 +551,14 @@ export default function FranchiseeInvoicesAdminDashboard() {
               <div className="fs-4 fw-semibold">
                 {admin?.counts.dailyChecklistStores ?? "—"}
               </div>
-              <div className="text-muted fs-12">
-                Synced from{" "}
-                <Link href="/app/analytics/daily-reports?brand=rusty_taco">
-                  Plum Daily Sales Report
-                </Link>
-              </div>
+              {canOpenDailyReport && (
+                <div className="text-muted fs-12">
+                  Synced from{" "}
+                  <Link href="/app/analytics/daily-reports?brand=rusty_taco">
+                    Plum Daily Sales Report
+                  </Link>
+                </div>
+              )}
             </Card.Body>
           </Card>
         </Col>

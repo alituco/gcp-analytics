@@ -117,6 +117,8 @@ test("withdrawn corporate modules are excluded from summaries and editable grant
     ...profile().grants,
     { moduleId: "site-zeus", action: "read" },
     { moduleId: "site-zeus", action: "export" },
+    { moduleId: "daily-reports", action: "read" },
+    { moduleId: "daily-reports", action: "export" },
     { moduleId: "daily-sales", action: "settings.update" },
     { moduleId: "unknown", action: "read" },
     { moduleId: "__proto__", action: "read" },
@@ -127,6 +129,16 @@ test("withdrawn corporate modules are excluded from summaries and editable grant
     staffProfiles: [profile({ grants })],
     modules: {
       ...overview().modules,
+      "daily-reports": {
+        corporateEligible: false,
+        franchiseeEligible: false,
+        readiness: {
+          rusty_taco: "ready",
+          dunn_brothers: "ready",
+          mooyah: "ready",
+        },
+        actions: ["read", "export", "send", "run", "settings.update"],
+      },
       "site-zeus": {
         corporateEligible: false,
         franchiseeEligible: false,
@@ -149,7 +161,7 @@ test("withdrawn corporate modules are excluded from summaries and editable grant
     personPresentation(user("1"), data).summary,
     /3 assigned reports/,
   );
-  assert.equal(grants.length, 10, "Do not mutate the server's stored grants");
+  assert.equal(grants.length, 12, "Do not mutate the server's stored grants");
 });
 
 test("mixed staff, DBAC and franchisee roles remain separate and count read reports once", () => {

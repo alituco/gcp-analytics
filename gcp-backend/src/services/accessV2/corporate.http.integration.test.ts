@@ -114,11 +114,12 @@ describe(
             [profileId, moduleId, action],
           );
       }
-      // Existing profiles can retain grants from before SiteZeus became platform-only.
-      await db.query(
-        "INSERT INTO staff_module_grants(profile_id,module_id,action) VALUES($1,'site-zeus','read'),($1,'site-zeus','export')",
-        [profileId],
-      );
+      // Staff grants can survive a module moving to platform administration.
+      for (const moduleId of ["site-zeus", "daily-reports"])
+        await db.query(
+          "INSERT INTO staff_module_grants(profile_id,module_id,action) VALUES($1,$2,'read'),($1,$2,'export')",
+          [profileId, moduleId],
+        );
       await db.query(
         await readFile(
           path.resolve(
@@ -250,6 +251,11 @@ describe(
       const dunnReport = async (_asOf: string, storeIds: number[]) => ({
         storeIds,
       });
+      replaceLeaf("../reports/dailyFlash.service", {
+        buildDailyFlashData: async (_asOf: string, storeIds: number[]) => ({
+          storeIds,
+        }),
+      });
       replaceLeaf("../reports/dailyFlash.template", {
         generateDailyFlashPdf: pdf,
       });
@@ -282,6 +288,8 @@ describe(
       for (const [path, exported] of [
         ["rusty", "rustyRoutes"],
         ["dunn", "dunnRoutes"],
+        ["reports", "reportRoutes"],
+        ["mooyahSales", "mooyahSalesRoutes"],
         ["storeSiteProfiles", "storeSiteProfilesRoutes"],
         ["cogs", "cogsRoutes"],
         ["ezcaterOverview", "ezcaterOverviewRoutes"],
@@ -348,8 +356,6 @@ describe(
         "/dunn/item-sales/groups",
         "/rusty/cogs/store-items?storeId=1&startDate=2026-10-01&endDate=2026-10-02",
         "/rusty/cogs/receipt-details?storeId=1&businessDate=2026-10-01&receiptKey=example",
-        "/rusty/plum/report-options",
-        "/dunn/plum/report-options",
       ];
       for (const path of reads) {
         const result = await request(path);
@@ -363,14 +369,6 @@ describe(
             data.profiles.map((s: { storeId: number }) => s.storeId),
             [rustyId],
           );
-        }
-        if (path.includes("report-options")) {
-          const data = JSON.parse(body);
-          assert.deepEqual(
-            data.stores.map((s: { storeIdNum: number }) => s.storeIdNum),
-            path.startsWith("/dunn") ? [109] : [1],
-          );
-          assert.ok(!body.includes("private-"));
         }
         if (path.includes("item-sales/groups")) {
           const data = JSON.parse(body);
@@ -419,50 +417,122 @@ describe(
         );
       }
     });
-    test("every approved PDF uses scoped report stores without exposing recipients or settings", async () => {
-      for (const [brand, types, ids] of [
-        ["rusty", ["daily-flash-pdf", "daily-traffic-pdf"], [1]],
+    const dailyPdfs = [
+      ["rusty", ["daily-flash-pdf", "daily-traffic-pdf"], [1]],
+      [
+        "dunn",
         [
-          "dunn",
-          [
-            "daily-sales-pdf",
-            "daily-traffic-pdf",
-            "wtd-summary-pdf",
-            "daily-comparison-pdf",
-          ],
-          [109],
+          "daily-sales-pdf",
+          "daily-traffic-pdf",
+          "wtd-summary-pdf",
+          "daily-comparison-pdf",
         ],
-      ] as const) {
-        for (const type of types) {
-          const result = await request(`/${brand}/plum/${type}`, "POST", {
-            asOf: "2026-10-01",
-            storeIds: ids,
-          });
-          const text = await result.text();
-          assert.equal(result.status, 200, `${brand}/${type}: ${text}`);
-          assert.match(
-            result.headers.get("content-type") ?? "",
-            /application\/pdf/,
-          );
-          const data = JSON.parse(text);
-          assert.deepEqual(data.storeIds, ids);
-          if (brand === "rusty") assert.deepEqual(data.systemStoreIds, [1]);
-        }
+        [109],
+      ],
+    ] as const;
+    const asOf = "2026-10-01";
+    async function assertNoDailyReports(context: string) {
+      for (const path of [
+        "/rusty/plum/report-options",
+        "/dunn/plum/report-options",
+        `/dunn/plum/report-readiness?asOf=${asOf}`,
+        `/reports/daily-flash?asOf=${asOf}&storeIds=1`,
+        `/reports/daily-flash/data?asOf=${asOf}&storeIds=1`,
+        "/mooyah/plum/store-comp",
+      ]) {
+        const result = await request(path, "GET", undefined, context);
+        assert.equal(result.status, 403, `${context}: ${path}`);
       }
-      assert.equal(
-        (
-          await request("/dunn/plum/daily-sales-pdf", "POST", {
-            asOf: "2026-10-01",
-            storeIds: [999],
-          })
-        ).status,
-        403,
+      for (const [brand, types, storeIds] of dailyPdfs)
+        for (const type of types) {
+          const path = `/${brand}/plum/${type}`;
+          const result = await request(
+            path,
+            "POST",
+            { asOf, storeIds },
+            context,
+          );
+          assert.equal(result.status, 403, `${context}: ${path}`);
+          assert.equal(result.headers.get("content-disposition"), null);
+        }
+    }
+    test("Daily Reports require an active platform assignment even with saved staff grants", async () => {
+      await assertNoDailyReports("staff");
+      await assertNoDailyReports("account");
+      await db.query(
+        "INSERT INTO platform_admin_assignments(user_id,is_active) VALUES($1,true) ON CONFLICT(user_id) DO UPDATE SET is_active=true",
+        [userId],
       );
-      const defaults = await request("/dunn/plum/daily-sales-pdf", "POST", {
-        asOf: "2026-10-01",
-      });
-      assert.equal(defaults.status, 200);
-      assert.deepEqual((await defaults.json()).storeIds, [109]);
+      try {
+        await assertNoDailyReports("staff");
+        for (const context of ["account", "platform"]) {
+          for (const [brand, types, ids] of dailyPdfs) {
+            const options = await request(
+              `/${brand}/plum/report-options`,
+              "GET",
+              undefined,
+              context,
+            );
+            const body = await options.text();
+            assert.equal(options.status, 200, body);
+            assert.deepEqual(
+              JSON.parse(body).stores.map(
+                (s: { storeIdNum: number }) => s.storeIdNum,
+              ),
+              ids,
+            );
+            assert.ok(!body.includes("private-"));
+            for (const type of types) {
+              const result = await request(
+                `/${brand}/plum/${type}`,
+                "POST",
+                {
+                  asOf,
+                  storeIds: ids,
+                },
+                context,
+              );
+              const text = await result.text();
+              assert.equal(result.status, 200, `${brand}/${type}: ${text}`);
+              assert.match(
+                result.headers.get("content-type") ?? "",
+                /application\/pdf/,
+              );
+              const data = JSON.parse(text);
+              assert.deepEqual(data.storeIds, ids);
+              if (brand === "rusty") assert.deepEqual(data.systemStoreIds, [1]);
+            }
+          }
+        }
+        assert.equal(
+          (
+            await request(
+              "/dunn/plum/daily-sales-pdf",
+              "POST",
+              {
+                asOf,
+                storeIds: [999],
+              },
+              "platform",
+            )
+          ).status,
+          403,
+        );
+        const defaults = await request(
+          "/dunn/plum/daily-sales-pdf",
+          "POST",
+          { asOf },
+          "platform",
+        );
+        assert.equal(defaults.status, 200);
+        assert.deepEqual((await defaults.json()).storeIds, [109]);
+      } finally {
+        await db.query(
+          "UPDATE platform_admin_assignments SET is_active=false WHERE user_id=$1",
+          [userId],
+        );
+      }
+      await assertNoDailyReports("account");
     });
     test("administrative edits, settings, sending and unknown routes stay denied", async () => {
       for (const [method, path] of [
@@ -471,9 +541,16 @@ describe(
         ["GET", "/rusty/plum/settings"],
         ["PUT", "/rusty/plum/settings"],
         ["POST", "/rusty/plum/manual-send"],
+        ["POST", "/rusty/plum/daily-sales-report"],
+        ["POST", "/rusty/plum/daily-flash-report"],
+        ["PUT", "/rusty/plum/store-comp"],
+        ["GET", "/rusty/plum/runs"],
         ["GET", "/dunn/plum/report-settings"],
         ["PUT", "/dunn/plum/report-settings"],
         ["POST", "/dunn/plum/manual-send"],
+        ["PUT", "/dunn/plum/report-store-options"],
+        ["GET", "/dunn/plum/report-runs"],
+        ["PUT", "/mooyah/plum/store-comp"],
         ["DELETE", "/dunn/item-sales/groups/1"],
         ["GET", "/dunn/item-sales/groups/1/audit"],
         ["PUT", "/dunn/reciprofity/recipes/1/tags"],
@@ -689,12 +766,15 @@ describe(
         (await request("/catering/rusty_taco/overview")).status,
         403,
       );
-      assert.equal((await request("/dunn/plum/report-options")).status, 200);
+      await assertNoDailyReports("staff");
+      const dunnOverview =
+        "/catering/dunn_brothers/overview?start=2026-10-01&end=2026-10-02";
+      assert.equal((await request(dunnOverview)).status, 200);
       await db.query(
-        "DELETE FROM staff_module_grants WHERE profile_id=$1 AND module_id='daily-reports'",
+        "DELETE FROM staff_module_grants WHERE profile_id=$1 AND module_id='ezcater-overview'",
         [profileId],
       );
-      assert.equal((await request("/dunn/plum/report-options")).status, 403);
+      assert.equal((await request(dunnOverview)).status, 403);
     });
   },
 );

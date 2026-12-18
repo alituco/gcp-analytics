@@ -1,50 +1,63 @@
 import { test, expect, login } from "./fixtures";
 
-// UI-only report fixtures: sign-in, current access, contexts, and module guards
-// remain real. Only these named reporting data endpoints are intercepted.
-test("corporate PDF controls use selected stores without scheduling or recipient administration [report fixtures]", async ({
+for (const account of ["corporate", "elizabeth", "viewer"] as const) {
+  test(`${account} cannot discover Daily Reports or open saved report links`, async ({
+    page,
+  }) => {
+    await login(page, account);
+    const cards = page.getByRole("link", { name: /Daily Reports/ });
+    await expect(
+      page.getByRole("heading", { name: "Reports", exact: true }),
+    ).toBeVisible();
+    await expect(cards).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: /Daily Sales Dashboard/ }),
+    ).toBeVisible();
+    const calls: string[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (
+        /^\/api\/(?:reports\/daily-flash|(?:rusty|dunn|mooyah)\/plum\/(?:report-|settings|store-comp|runs|daily-.*-pdf))/.test(
+          path,
+        )
+      )
+        calls.push(path);
+    });
+    for (const path of [
+      "daily-reports",
+      "daily-reports?brand=mooyah",
+      "rusty-plum-daily-sales-report",
+      "dunn-daily-reports",
+    ]) {
+      await page.goto(`/app/analytics/${path}`);
+      await expect(page).toHaveURL(/\/app\/analytics\/?(?:\?.*)?$/);
+      await expect(
+        page.getByRole("heading", { name: "Reports", exact: true }),
+      ).toBeVisible();
+      await expect(cards).toHaveCount(0);
+    }
+    expect(calls).toEqual([]);
+  });
+}
+
+test("platform admins see Daily Reports only under Admin tools", async ({
   page,
-}, info) => {
-  await page.route(/\/api\/(rusty|dunn)\/plum\/report-options$/, (route) =>
-    route.fulfill({
-      json: {
-        stores: [{ storeIdNum: 9001, displayName: "Synthetic report store" }],
-        reportTypes: ["sales", "traffic", "wtd-summary", "daily-comparison"],
-      },
-    }),
-  );
-  await login(page, "corporate", "Corporate reporting");
-  await page.goto("/app/analytics/daily-reports");
+}) => {
+  await login(page, "platform");
+  await page.goto("/app/analytics?brand=rusty_taco");
+  const link = page.getByRole("link", { name: /Daily Reports/ });
   await expect(
-    page.getByRole("heading", { name: "Daily Reports", exact: true }),
+    page
+      .getByRole("region", { name: "Admin tools", exact: true })
+      .locator(link),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Preview PDF", exact: true }),
-  ).toBeEnabled();
-  await expect(
-    page.getByRole("button", { name: "Download PDF", exact: true }),
-  ).toBeEnabled();
-  await page.getByLabel("All accessible stores", { exact: true }).uncheck();
-  await expect(
-    page.getByRole("button", { name: "Download PDF", exact: true }),
-  ).toBeDisabled();
-  await page
-    .getByLabel("Report brand", { exact: true })
-    .selectOption("dunn_brothers");
-  await expect(
-    page.getByLabel("Synthetic report store", { exact: true }),
-  ).toBeChecked();
-  await expect(
-    page.getByRole("button", {
-      name: /schedule|recipient|send email|settings|run job/i,
-    }),
+    page.getByRole("region", { name: "Reports", exact: true }).locator(link),
   ).toHaveCount(0);
-  await page.screenshot({
-    path: info.outputPath("corporate-pdf-controls.png"),
-    fullPage: true,
-  });
 });
 
+// UI-only report fixtures: sign-in, current access, contexts, and module guards
+// remain real. Only these named reporting data endpoints are intercepted.
 for (const account of ["corporate", "platform"] as const) {
   test(`${account} uses the standard Dunn Item Sales report with role-appropriate controls [report fixtures]`, async ({
     page,

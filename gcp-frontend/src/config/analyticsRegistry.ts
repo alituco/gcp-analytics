@@ -225,8 +225,13 @@ export const ANALYTICS_REGISTRY = [
     hrefByBrand: { mooyah: "/app/analytics/daily-reports?brand=mooyah" },
     status: "ready",
     category: "plum_admin",
+    adminOnly: true,
     brandAvailability: SALES_READY,
-    requiredAnyCapabilities: ["rusty.plum.admin", "dunn.plum.admin"],
+    requiredAnyCapabilities: [
+      "rusty.plum.admin",
+      "dunn.plum.admin",
+      "mooyah.plum.admin",
+    ],
   },
   {
     id: "dunn-lto-campaigns",

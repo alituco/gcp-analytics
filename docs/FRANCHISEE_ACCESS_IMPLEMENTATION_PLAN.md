@@ -60,9 +60,8 @@ The corporate reporting preset contains:
 | dunn-historical-checks  | Dunn QU Checks, including scoped receipt detail                                        |
 | item-sales              | Dunn Item Sales, custom reports, CSV downloads, and shared group creation and editing  |
 | cogs-items              | COGS Item Pricing and its necessary read dependencies, no sync administration          |
-| daily-reports           | Preview/download PDFs; no sending, recipient changes, schedules, or run administration |
 
-SiteZeus is restricted to Platform Admins. Corporate viewers and custom staff cannot use it, including accounts that retain older SiteZeus grants.
+Daily Reports and SiteZeus require Platform Admin access. Corporate viewers and custom staff cannot use either module, even if their profiles still contain an older grant.
 
 Generic export navigation is not a blanket data grant: every export must resolve to an approved module/action/dataset. Unapproved APIs remain denied even when they use the same underlying sales tables. Copilot, LTO campaign/export administration, invoice administration, ingestion settings, Data Validation, and unpublished modules are not included in the corporate preset. The Franchisee Dashboard currently remains unpublished; it is not silently included when it becomes ready.
 
@@ -183,7 +182,7 @@ Cache keys and artifacts include context, effective stores/windows, and authoriz
 | Dunn QU Checks          | Authorize search, summary, store options and individual receipt lookup independently.                                                                                                                    |
 | Dunn Item Sales         | Corporate Viewers with Dunn Item Sales access can search items, run one-off reports, and create, copy and edit shared groups. Exports use authorized stores. Archiving and the audit log require platform access. |
 | COGS Item Pricing       | Grant only required store-items, combo-item-receipts, receipt-details and store-option reads. Keep sync runs/settings and unrelated COGS administration denied.                                          |
-| Daily Reports           | Separate PDF preview/download and minimal scoped report options from settings, recipients, manual sends, schedules, run history and ingestion.                                                           |
+| Daily Reports           | Restrict previews, downloads, report options, settings, recipients, manual sends, schedules and run history to Platform Admins.                                                           |
 | SiteZeus                | Remove protected dataset from the client bundle/public static assets. Serve scoped data through an authorized API. Historical deployed assets need release/cache review before claiming confidentiality. |
 | DBAC                    | Keep read/manage independently enforced; John read, Elizabeth manage, other listed viewers none. Adding Hot/Cold to Elizabeth must not remove the rest of her reporting restriction.                     |
 

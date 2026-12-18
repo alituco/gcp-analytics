@@ -104,7 +104,8 @@ test("corporate read grants are Reports despite legacy administrative metadata",
       ],
     }),
   );
-  assert.equal(home.reports.length, 4);
+  assert.equal(home.reports.length, 3);
+  assert.ok(!home.reports.some((card) => card.entry.id === "daily-reports"));
   assert.deepEqual(home.adminTools, []);
   assert.ok(home.reports.every((card) => !card.isAdminTool));
   assert.ok(
@@ -116,6 +117,51 @@ test("corporate read grants are Reports despite legacy administrative metadata",
     buildAnalyticsHomeModel(admin).adminTools.map((card) => card.entry.id),
     ["ezcater-connection", "export-data"],
   );
+});
+
+test("Daily Reports appears once in Admin tools and never in Reports for any brand", () => {
+  const brands = ["rusty_taco", "dunn_brothers", "mooyah"] as const;
+  const admin = v2(
+    Object.fromEntries(
+      brands.map((brand) => [brand, ["daily-sales", "daily-reports"]]),
+    ),
+    {
+      capabilities: [
+        "rusty.plum.admin",
+        "dunn.plum.admin",
+        "mooyah.plum.admin",
+      ],
+    },
+  );
+  // Platform authority is independent of the old viewer role.
+  admin.access!.canManagePlatform = true;
+  for (const filter of ["all", ...brands] as const) {
+    const home = buildAnalyticsHomeModel(admin, filter);
+    assert.deepEqual(
+      home.reports.map((card) => card.entry.id),
+      ["daily-sales"],
+    );
+    assert.deepEqual(
+      home.adminTools.map((card) => card.entry.id),
+      ["daily-reports"],
+    );
+    assert.deepEqual(home.adminTools[0].brands, brands);
+    assert.equal(
+      home.adminTools[0].targetBrand,
+      filter === "all" ? "rusty_taco" : filter,
+    );
+  }
+  // Losing platform access must hide the module even with stale grants.
+  admin.access!.canManagePlatform = false;
+  for (const filter of ["all", ...brands] as const) {
+    const home = buildAnalyticsHomeModel(admin, filter);
+    assert.deepEqual(
+      home.reports.map((card) => card.entry.id),
+      ["daily-sales"],
+    );
+    assert.deepEqual(home.adminTools, []);
+    assert.equal(home.counts.all, 1);
+  }
 });
 
 test("legacy capabilities and strict brand availability still filter cards", () => {

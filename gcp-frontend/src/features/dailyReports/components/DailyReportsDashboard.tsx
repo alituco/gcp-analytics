@@ -1,5 +1,4 @@
 import { useRouter } from "next/router";
-import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Button, ButtonGroup } from "react-bootstrap";
 
 import Seo from "@/shared/layouts-components/seo/seo";
@@ -10,8 +9,8 @@ import {
   isAnalyticsBrand,
   type AnalyticsBrand,
 } from "@/src/lib/api/analyticsBrands";
-import { canManageMooyahComp } from "@/src/lib/auth/moduleAccess";
-import { useRequireAuth } from "@/src/lib/auth/useRequireAuth";
+import { dailyReportBrands } from "@/src/lib/auth/moduleAccess";
+import { useAuthenticatedUser } from "@/src/lib/auth/AuthenticatedUserContext";
 import MooyahCompSettings from "./MooyahCompSettings";
 
 export type DailyReportBrand = AnalyticsBrand;
@@ -31,34 +30,17 @@ export default function DailyReportsDashboard({
   initialBrand = "rusty_taco",
 }: DailyReportsDashboardProps) {
   const router = useRouter();
-  const { user, checking, capabilities } = useRequireAuth({
-    redirectIfNoBrand: false,
-  });
-  const availableBrands = useMemo<DailyReportBrand[]>(() => {
-    const brands: DailyReportBrand[] = [];
-    if (capabilities.includes("rusty.plum.admin")) brands.push("rusty_taco");
-    if (capabilities.includes("dunn.plum.admin")) brands.push("dunn_brothers");
-    if (canManageMooyahComp(user?.access, capabilities)) brands.push("mooyah");
-    return brands;
-  }, [capabilities, user?.access]);
-  const [brand, setBrand] = useState<DailyReportBrand>(
-    () => queryBrand(router.query.brand) ?? initialBrand,
-  );
-  const activeBrand = availableBrands.includes(brand)
-    ? brand
-    : availableBrands[0];
-
-  useEffect(() => {
-    if (checking || availableBrands.length === 0) return;
-    const requested = queryBrand(router.query.brand) ?? initialBrand;
-    setBrand(
-      availableBrands.includes(requested) ? requested : availableBrands[0],
-    );
-  }, [availableBrands, checking, initialBrand, router.query.brand]);
+  const user = useAuthenticatedUser();
+  const availableBrands = dailyReportBrands(user);
+  const requested = queryBrand(router.query.brand);
+  const activeBrand =
+    requested ??
+    (availableBrands.includes(initialBrand)
+      ? initialBrand
+      : availableBrands[0]);
 
   const selectBrand = (nextBrand: DailyReportBrand) => {
     if (!availableBrands.includes(nextBrand)) return;
-    setBrand(nextBrand);
     void router.replace(
       {
         pathname: "/app/analytics/daily-reports",
@@ -69,7 +51,7 @@ export default function DailyReportsDashboard({
     );
   };
 
-  if (checking) return null;
+  if (!availableBrands.length) return null;
 
   return (
     <>
@@ -94,7 +76,7 @@ export default function DailyReportsDashboard({
         </ButtonGroup>
       </div>
 
-      {!activeBrand ? (
+      {!availableBrands.includes(activeBrand) ? (
         <Alert variant="warning">
           You do not have access to daily reports.
         </Alert>

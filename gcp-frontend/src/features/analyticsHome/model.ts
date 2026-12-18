@@ -48,7 +48,6 @@ export type AnalyticsHomeModel = {
 const V2_REPORTS_WITH_LEGACY_ADMIN_METADATA = new Set([
   "ezcater-overview",
   "cogs-items",
-  "daily-reports",
 ]);
 
 function isAdminTool(

@@ -476,6 +476,47 @@ test("only corporate viewers with both Dunn Item Sales grants can build reports 
   }
 });
 
+test("Daily Reports require platform authority even with stale all-brand or brand grants", () => {
+  const moduleId = "daily-reports";
+  assert.equal(CORPORATE_MODULE_IDS.includes(moduleId), false);
+  assert.equal(FRANCHISEE_MODULE_IDS.includes(moduleId), false);
+  for (const brandKey of ["rusty_taco", "dunn_brothers", "mooyah"]) {
+    for (const action of ACCESS_MANIFEST[moduleId].actions) {
+      const request = { moduleId, brandKey, action };
+      assert.ok(
+        authorizeModuleOperation(context({ kind: "platform" }), request).ok,
+      );
+      assert.ok(
+        authorizeModuleOperation(context({ kind: "account" }), request).ok,
+      );
+      assert.equal(
+        authorizeModuleOperation(organizationContext("owner"), request).ok,
+        false,
+      );
+      for (const profileKind of ["corporate_viewer", "custom_staff"] as const) {
+        const source = snapshot({
+          platformAdmin: null,
+          staffProfiles: snapshot().staffProfiles.map((profile) => ({
+            ...profile,
+            profileKind,
+            brandMode: profileKind === "corporate_viewer" ? "all" : "selected",
+            brandKeys: [brandKey],
+            moduleGrants: [
+              { moduleId, action: "read" },
+              { moduleId, action: "export" },
+            ],
+          })),
+        });
+        for (const kind of ["staff", "account"] as const)
+          assert.equal(
+            authorizeModuleOperation(context({ kind }, source), request).ok,
+            false,
+          );
+      }
+    }
+  }
+});
+
 test("SiteZeus denies corporate and custom staff even with older explicit grants", () => {
   assert.equal(CORPORATE_MODULE_IDS.includes("site-zeus"), false);
   for (const profileKind of ["corporate_viewer", "custom_staff"] as const) {

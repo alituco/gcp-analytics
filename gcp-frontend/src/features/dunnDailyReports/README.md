@@ -1,5 +1,7 @@
 # Dunn Daily Reports
 
+Daily Reports is available under **Admin tools** to platform admins only. This restriction includes direct links, previews and PDF downloads. Scheduled delivery runs independently.
+
 - Route: `/app/analytics/dunn-daily-reports`
 - Frontend: `src/features/dunnDailyReports/`
 - APIs: `/api/dunn/plum/report-settings`,
