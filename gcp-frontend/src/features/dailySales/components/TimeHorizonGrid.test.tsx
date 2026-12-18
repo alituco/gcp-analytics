@@ -21,7 +21,7 @@ const coverage = {
 const render = (...data: TimeHorizonData[]) =>
   renderToStaticMarkup(<TimeHorizonGrid data={data} />);
 
-test("a partial comparison shows the cutoff, missing dates and unchanged full totals", () => {
+test("a partial comparison keeps the cutoff and totals without day counts", () => {
   const html = render(
     { ...row, coverage },
     {
@@ -39,17 +39,18 @@ test("a partial comparison shows the cutoff, missing dates and unchanged full to
   assert.match(html, /\$1\.07M/);
   assert.match(html, /46\.0K/);
   assert.match(html, /-16\.3%/);
-  assert.match(html, /Since Apr 6 · 255\/256 days · 1 missing/);
+  assert.match(html, />Since Apr 6</);
   assert.match(html, /-20\.8%/);
-  assert.match(html, /73\/74 days · 1 missing/);
-  assert.match(html, /Sales and traffic include all reported days/);
-  assert.match(html, /matched days at the same store, 52 weeks apart/);
+  assert.doesNotMatch(
+    html,
+    /\d+\/\d+|missing|excluded|QTD comparison coverage/,
+  );
+  assert.doesNotMatch(html, /Sales and traffic include|52 weeks apart/);
 });
 
-test("a mixed group reports store-days without implying a shared start date", () => {
+test("a mixed group omits counts and a shared start date", () => {
   const html = render({ ...row, coverage: { ...coverage, storeCount: 2 } });
-  assert.match(html, /91 excluded · 255\/256 store-days · 1 missing/);
-  assert.doesNotMatch(html, /Since/);
+  assert.doesNotMatch(html, /Since|\d+\/\d+|store-days|missing|excluded/);
 });
 
 test("missing comparisons, ineligible days and a zero baseline have distinct explanations", () => {
@@ -59,8 +60,7 @@ test("missing comparisons, ineligible days and a zero baseline have distinct exp
     coverage: { ...coverage, matchedDays: 0 },
   });
   assert.match(html, /N\/A/);
-  assert.match(html, /0\/256 days · 256 missing/);
-  assert.doesNotMatch(html, /\$0/);
+  assert.doesNotMatch(html, /\d+\/\d+|missing|\$0/);
   const ineligible = render({
     ...noVariance,
     coverage: {

@@ -6,6 +6,7 @@ import {
   directory,
   mooyahDayparts,
   mooyahRevenueCenters,
+  shift,
 } from "./sharedSales";
 import { fetchWeeklyVisuals } from "../weeklySales/api/weeklySalesApi";
 import type { SalesReport } from "./report";
@@ -70,6 +71,99 @@ test("partial history compares the same stores while preserving the current sale
   assert.equal(sales.previousValue, 10);
   assert.equal(sales.changePercent?.toFixed(1), "29.5");
   assert.equal(sales.comparisonLabel, "vs LY · 1 matched store");
+});
+
+function compReport(): SalesReport {
+  const stores = Array.from({ length: 13 }, (_, i) => ({
+    id: i + 1,
+    storeKey: String(i + 101),
+    name: `Store ${i + 1}`,
+    comp: i < 12,
+  }));
+  const prior = shift(date, -364);
+  const expected = stores.map(({ id }) => ({ storeId: id, date }));
+  const days = expected.map((day) => ({
+    ...report.days[0],
+    ...day,
+    netCents: day.storeId === 13 ? 500000 : 11000,
+  }));
+  return {
+    ...report,
+    stores,
+    expected,
+    days,
+    comparison: {
+      start: prior,
+      end: prior,
+      expected: expected.map((d) => ({ ...d, date: prior })),
+      days: days.map((d) => ({ ...d, date: prior, netCents: 10000 })),
+    },
+  };
+}
+
+function compCard(r: SalesReport, keys?: number[], range = "1D") {
+  return dailyWidgets(r, keys, range, "1W", "1W").kpis.find(
+    (kpi) => kpi.label === "Comp Sales",
+  );
+}
+
+test("COMP sales keeps the full total and compares only the 9/10 matched stores in the filter", () => {
+  const r = compReport();
+  r.comparison!.days = r.comparison!.days.filter((d) => d.storeId !== 10);
+  const card = compCard(
+    r,
+    [101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 113],
+  )!;
+  assert.equal(card.value, 1100);
+  assert.equal(card.previousValue, 900);
+  assert.equal(card.changePercent, 10);
+  assert.equal(card.hideComparison, false);
+  assert.equal(card.comparisonLabel, "vs LY · 9/10 matched");
+  assert.equal(compCard(r, [101, 102])?.comparisonLabel, "vs LY · 2/2 matched");
+  assert.equal(compCard(r, [113]), undefined);
+});
+
+test("COMP denominator includes stores with no current sales report", () => {
+  const r = compReport();
+  r.days = r.days.filter((d) => d.storeId <= 9 || d.storeId === 13);
+  const card = compCard(r)!;
+  assert.equal(card.value, 990);
+  assert.equal(card.previousValue, 900);
+  assert.equal(card.changePercent, 10);
+  assert.equal(card.comparisonLabel, "vs LY · 9/12 matched");
+});
+
+test("COMP distinguishes no match from a reported zero last year", () => {
+  const r = compReport();
+  const unmatched = compCard({ ...r, comparison: null })!;
+  assert.equal(unmatched.changePercent, null);
+  assert.equal(unmatched.hideComparison, true);
+  assert.equal(unmatched.supportingText, "0/12 matched");
+  r.comparison!.days[0].netCents = 0;
+  const zero = compCard(r, [101])!;
+  assert.equal(zero.comparisonLabel, "vs LY · 1/1 matched");
+  assert.equal(zero.changePercent, null);
+  assert.equal(zero.hideComparison, false);
+});
+
+test("a partial week excludes only the affected store from the COMP percentage", () => {
+  const r = compReport();
+  const prior = r.comparison!;
+  for (let i = 1; i < 7; i++) {
+    for (const id of [1, 2]) {
+      const day = { ...r.days[id - 1], date: shift(date, -i) };
+      r.expected.push(day);
+      r.days.push(day);
+      const lastYear = { ...day, date: shift(day.date, -364), netCents: 10000 };
+      prior.expected.push(lastYear);
+      if (id !== 2 || i !== 3) prior.days.push(lastYear);
+    }
+  }
+  const card = compCard(r, [101, 102], "1W")!;
+  assert.equal(card.value, 1540);
+  assert.equal(card.previousValue, 700);
+  assert.equal(card.changePercent, 10);
+  assert.equal(card.comparisonLabel, "vs LY · 1/2 matched");
 });
 
 test("dayparts use native hourly totals and label sales coverage gaps", () => {

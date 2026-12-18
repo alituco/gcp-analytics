@@ -43,29 +43,13 @@ function comparisonNote({ coverage, varianceToLY }: TimeHorizonData) {
   const notes: string[] = [];
   if (excludedDays && storeCount === 1 && comparisonStart) {
     notes.push(`Since ${shortDate.format(new Date(comparisonStart))}`);
-  } else if (excludedDays) {
-    notes.push(`${excludedDays} excluded`);
   }
-  if (matchedDays < eligibleDays || excludedDays) {
-    const unit = storeCount === 1 ? "day" : "store-day";
-    notes.push(
-      `${matchedDays}/${eligibleDays} ${unit}${eligibleDays === 1 ? "" : "s"}`,
-    );
-  }
-  if (matchedDays < eligibleDays)
-    notes.push(`${eligibleDays - matchedDays} missing`);
   if (matchedDays && varianceToLY === null)
     notes.push("Matched sales last year were $0");
   return notes.join(" · ");
 }
 
 export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
-  const hasPartialPeriod = data.some(
-    ({ coverage }) =>
-      coverage &&
-      (coverage.excludedDays > 0 ||
-        coverage.matchedDays < coverage.eligibleDays),
-  );
   return (
     <Card className="custom-card time-horizon-grid-card">
       <Card.Header>
@@ -152,12 +136,6 @@ export default function TimeHorizonGrid({ data }: TimeHorizonGridProps) {
             })}
           </tbody>
         </Table>
-        {hasPartialPeriod && (
-          <p className="text-muted fs-11 m-0 p-2">
-            Sales and traffic include all reported days. Variance uses only
-            matched days at the same store, 52 weeks apart.
-          </p>
-        )}
       </Card.Body>
     </Card>
   );
