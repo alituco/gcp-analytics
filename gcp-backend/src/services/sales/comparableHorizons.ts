@@ -1,6 +1,17 @@
 import type { DailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
-import { getAccessExecution, getAccessScope } from "../accessV2/runtime";
-import { isStoreDateAuthorized } from "../accessV2/scope";
+import { getAccessExecution } from "../accessV2/runtime";
+import {
+  calendarFor,
+  compareStore,
+  comparisonWindow,
+  EDGE_DAYS,
+  normalize,
+  storeAuthorization,
+  type Amount,
+  type ComparisonCalendar,
+  type PairedAmounts,
+  type StoreInput,
+} from "./dailyComparison";
 import type { SalesBrand } from "./dashboardSources";
 
 type Horizon = "PTD" | "QTD" | "YTD";
@@ -21,34 +32,6 @@ export type HorizonCoverage = {
   storeCount: number;
 };
 
-type ComparisonCalendar = {
-  comparableFrom?: string;
-  closedDates?: readonly string[];
-};
-
-// Keys are store numbers within a brand. Dates are business dates, inclusive.
-// Only enter verified exceptions. An absent report does not establish a closure.
-const calendars: Partial<
-  Record<SalesBrand, Record<string, ComparisonCalendar>>
-> = {
-  mooyah: {
-    // South Jordan opened for service April 7, 2025. Its first 52-week
-    // comparison starts April 6, 2026. Earlier test checks aren't a baseline.
-    // https://www.utahbusiness.com/press-releases/2025/04/15/mooyah-burgers-fries-and-shakes-south-jordan-community-new-location/
-    "359": { comparableFrom: "2026-04-06" },
-  },
-};
-
-const normalize = (key: string) => key.replace(/^0+(?=\d+$)/, "");
-
-type Amount = Pick<HorizonDay, "netCents" | "checks">;
-type StoreInput = {
-  storeKey: string;
-  current: Map<string, Amount>;
-  prior: Map<string, Amount>;
-  authorized: (date: string, previous: boolean) => boolean;
-};
-
 function empty(horizon: Horizon) {
   return {
     horizon,
@@ -66,29 +49,14 @@ function empty(horizon: Horizon) {
   };
 }
 
-function calendarDays(bounds: DailyFlashFiscalBounds) {
-  const cursor = new Date(bounds.ytd.startDate + "T00:00:00Z");
-  const prior = new Date(bounds.lyYtd.startDate + "T00:00:00Z");
-  const end = new Date(bounds.ytd.endDate + "T00:00:00Z");
-  const days = [];
-  while (cursor <= end) {
-    days.push({
-      date: cursor.toISOString().slice(0, 10),
-      lastYear: prior.toISOString().slice(0, 10),
-    });
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-    prior.setUTCDate(prior.getUTCDate() + 1);
-  }
-  return days;
-}
-
 // Keep the full totals and comparable amounts separate, even for one store.
 // Current and prior are distinct maps because a 53-week fiscal year overlaps LY.
 export function storeHorizons(
   bounds: DailyFlashFiscalBounds,
   store: StoreInput,
   calendar: ComparisonCalendar = {},
-  dates = calendarDays(bounds),
+  window = comparisonWindow(bounds.ytd.startDate, bounds.ytd.endDate),
+  pairs = compareStore(window, store, calendar),
 ) {
   const starts = {
     PTD: bounds.ptd.startDate,
@@ -96,35 +64,27 @@ export function storeHorizons(
     YTD: bounds.ytd.startDate,
   };
   const result = horizons.map(empty);
-  for (const { date, lastYear } of dates) {
-    if (!store.authorized(date, false)) continue;
+  const paired = new Map(pairs.map((p) => [p.date, p]));
+  for (let i = EDGE_DAYS; i < window.current.length - EDGE_DAYS; i++) {
+    const date = window.current[i];
+    if (date < bounds.ytd.startDate || !store.authorized(date, false)) continue;
     const today = store.current.get(date);
-    const eligible =
-      (!calendar.comparableFrom || date >= calendar.comparableFrom) &&
-      store.authorized(lastYear, true);
-    // A real observation always wins, even if a scheduled closure was recorded.
-    const net =
-      today?.netCents ?? (calendar.closedDates?.includes(date) ? 0 : undefined);
-    const previous = eligible
-      ? (store.prior.get(lastYear)?.netCents ??
-        (calendar.closedDates?.includes(lastYear) ? 0 : undefined))
-      : undefined;
+    const pair = paired.get(date);
     for (const part of result) {
       if (date < starts[part.horizon]) continue;
       part.netCents += today?.netCents ?? 0;
       part.checks += today?.checks ?? 0;
       const coverage = part.coverage;
       coverage.storeCount = 1;
-      if (!eligible) {
+      if (!pair) {
         coverage.excludedDays++;
         continue;
       }
       coverage.eligibleDays++;
       coverage.comparisonStart ??= date;
-      if (net === undefined || previous === undefined) continue;
       coverage.matchedDays++;
-      part.matchedNetCents += net;
-      part.priorNetCents += previous;
+      part.matchedNetCents += pair.netCents;
+      part.priorNetCents += pair.priorNetCents;
     }
   }
   return result;
@@ -139,7 +99,6 @@ export function buildSalesHorizons(
   storeNumbers?: number[],
 ) {
   const access = getAccessExecution();
-  const scope = getAccessScope(brand);
   // The legacy dashboards send numeric store numbers. Never combine two
   // different stores whose padded keys normalize to the same number.
   const ids = new Map<string, number>();
@@ -156,24 +115,11 @@ export function buildSalesHorizons(
     const known = stores.get(storeKey);
     if (known) return known;
     const id = ids.get(storeKey);
-    const scoped = scope && {
-      ...scope,
-      windows: scope.windows.filter((w) => w.storeId === id),
-    };
-    // Most report viewers have no date limit. Reuse the scope decision
-    // without parsing every date twice for unrestricted store windows.
-    const unrestricted =
-      !scoped ||
-      scoped.windows.some(
-        (w) => w.startDate === null && w.endDateExclusive === null,
-      );
     const store: StoreInput = {
       storeKey,
       current: new Map(),
       prior: new Map(),
-      authorized: (date) =>
-        unrestricted ||
-        (id !== undefined && isStoreDateAuthorized(scoped, id, date)),
+      authorized: storeAuthorization(brand, id),
     };
     stores.set(storeKey, store);
     return store;
@@ -191,13 +137,13 @@ export function buildSalesHorizons(
     }
   }
   const totals = horizons.map(empty);
-  const dates = calendarDays(bounds);
+  const window = comparisonWindow(bounds.ytd.startDate, bounds.ytd.endDate);
   for (const store of stores.values()) {
     const parts = storeHorizons(
       bounds,
       store,
-      calendars[brand]?.[store.storeKey],
-      dates,
+      calendarFor(brand, store.storeKey),
+      window,
     );
     parts.forEach((part, i) => {
       const sum = totals[i];
@@ -246,32 +192,51 @@ export function buildSalesHorizons(
 type StoreDate = { storeId: number; date: string };
 type ReportSide = { expected: StoreDate[]; days: (StoreDate & Amount)[] };
 
-// MOOYAH's dashboard filters stores in the browser. Send additive, scoped
-// amounts per store so any selection can use the same matched-day policy.
-export function mooyahStoreHorizons(
-  bounds: DailyFlashFiscalBounds,
+export type ComparisonEdge = StoreDate & {
+  previous: boolean;
+  observed: boolean;
+};
+
+// MOOYAH applies store filters in the browser. Send only additive amounts
+// from authorized date pairs, without exposing any out-of-range reports.
+export function mooyahComparisons(
   report: ReportSide & {
+    date: string;
+    start: string;
     stores: { id: number; storeKey: string }[];
     comparison: ReportSide | null;
+    comparisonEdges?: ComparisonEdge[];
   },
+  bounds?: DailyFlashFiscalBounds,
 ) {
-  function index(side: ReportSide | null) {
+  function index(side: ReportSide | null, previous: boolean) {
     const expected = new Map<number, Set<string>>();
     const actual = new Map<number, Map<string, Amount>>();
-    for (const row of side?.expected ?? []) {
+    function allow(row: StoreDate) {
       if (!expected.has(row.storeId)) expected.set(row.storeId, new Set());
       expected.get(row.storeId)!.add(row.date);
     }
-    for (const row of side?.days ?? []) {
+    function add(row: StoreDate & Amount) {
       if (!actual.has(row.storeId)) actual.set(row.storeId, new Map());
       actual.get(row.storeId)!.set(row.date, row);
     }
+    for (const row of side?.expected ?? []) allow(row);
+    for (const row of side?.days ?? []) add(row);
+    for (const row of report.comparisonEdges ?? []) {
+      if (row.previous !== previous) continue;
+      allow(row);
+      // Outside the requested interval only the presence of a report matters.
+      if (row.observed) add({ ...row, netCents: 0, checks: 0 });
+    }
     return { expected, actual };
   }
-  const current = index(report);
-  const prior = index(report.comparison);
-  const dates = calendarDays(bounds);
-  return report.stores.flatMap(({ id, storeKey }) => {
+  const current = index(report, false);
+  const prior = index(report.comparison, true);
+  const window = comparisonWindow(report.start, report.date);
+  const dailyComparisons: (PairedAmounts & { storeId: number })[] = [];
+  const firstKpiDate =
+    window.current[Math.max(EDGE_DAYS, window.current.length - EDGE_DAYS - 90)];
+  const horizonComparisons = report.stores.flatMap(({ id, storeKey }) => {
     if (!current.expected.has(id)) return [];
     const store: StoreInput = {
       storeKey,
@@ -280,13 +245,18 @@ export function mooyahStoreHorizons(
       authorized: (date, previous) =>
         (previous ? prior : current).expected.get(id)?.has(date) ?? false,
     };
-    return storeHorizons(
-      bounds,
-      store,
-      calendars.mooyah?.[normalize(storeKey)],
-      dates,
-    )
+    const calendar = calendarFor("mooyah", storeKey);
+    const pairs = compareStore(window, store, calendar);
+    for (const pair of pairs)
+      if (pair.date >= firstKpiDate)
+        dailyComparisons.push({ storeId: id, ...pair });
+    if (!bounds) return [];
+    return storeHorizons(bounds, store, calendar, window, pairs)
       .filter((part) => part.coverage.storeCount > 0)
       .map((part) => ({ storeId: id, ...part }));
   });
+  return {
+    dailyComparisons,
+    horizonComparisons: bounds ? horizonComparisons : undefined,
+  };
 }

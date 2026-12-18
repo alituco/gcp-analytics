@@ -25,6 +25,9 @@ export type SalesReport = {
   }[];
   expected: StoreDay[];
   days: (StoreDay & DailyAmounts)[];
+  /** Eligible 52-week pairs, including short closures, keyed by current date. */
+  dailyComparisons?: (StoreDay &
+    Amounts & { priorNetCents: number; priorChecks: number })[];
   hourly: (StoreDay & Amounts & { hour: number })[];
   comparison: {
     start: string;

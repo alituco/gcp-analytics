@@ -146,7 +146,7 @@ test("COMP distinguishes no match from a reported zero last year", () => {
   assert.equal(zero.hideComparison, false);
 });
 
-test("a partial week excludes only the affected store from the COMP percentage", () => {
+test("legacy responses require complete weeks per COMP store", () => {
   const r = compReport();
   const prior = r.comparison!;
   for (let i = 1; i < 7; i++) {
@@ -164,6 +164,91 @@ test("a partial week excludes only the affected store from the COMP percentage",
   assert.equal(card.previousValue, 700);
   assert.equal(card.changePercent, 10);
   assert.equal(card.comparisonLabel, "vs LY · 1/2 matched");
+});
+
+test("monthly KPIs include holiday pairs, retain unmatched sales and count each COMP store once", () => {
+  const r = compReport();
+  const holiday = "2026-11-26";
+  // Ten of twelve COMP stores report. Store 13 has no history and is non-COMP.
+  r.days = r.days.filter((d) => d.storeId <= 10 || d.storeId === 13);
+  r.dailyComparisons = r.days
+    .filter((d) => d.storeId <= 10)
+    .flatMap((d) => [
+      { ...d, priorNetCents: 10000, priorChecks: 2 },
+      {
+        storeId: d.storeId,
+        date: holiday,
+        netCents: 0,
+        checks: 0,
+        priorNetCents: d.storeId === 1 ? 10000 : 0,
+        priorChecks: d.storeId === 1 ? 2 : 0,
+      },
+    ]);
+  // Store 1 also has a sale opposite a long gap. It is in the headline only.
+  r.days.push({ ...r.days[0], date: "2026-11-25", netCents: 22000, checks: 4 });
+  const month = dailyWidgets(r, undefined, "1M", "1M", "1M");
+  const [sales, checks, average, comp] = month.kpis;
+  assert.equal(sales.value, 6320);
+  assert.equal(sales.previousValue, 1100);
+  assert.equal(sales.changePercent, 0);
+  assert.equal(sales.comparisonLabel, "vs LY · 10 matched stores");
+  assert.equal(checks.value, 26);
+  assert.equal(checks.previousValue, 22);
+  assert.equal(checks.changePercent?.toFixed(1), "-9.1");
+  assert.equal(average.value, 6320 / 26);
+  assert.equal(average.previousValue, 50);
+  assert.equal(average.changePercent, 10);
+  assert.equal(comp.value, 1320);
+  assert.equal(comp.comparisonLabel, "vs LY · 10/12 matched");
+  assert.equal(comp.changePercent, 0);
+  assert.equal(month.top[0].compSalesPercent, null);
+  assert.equal(month.top[1].sales, 330);
+  assert.equal(month.top[1].compSalesPercent, -45);
+  const selected = dailyWidgets(r, [101], "1W", "1D", "3M");
+  assert.equal(selected.kpis[3].comparisonLabel, "vs LY · 1/1 matched");
+  assert.equal(selected.kpis[3].changePercent, 10);
+  assert.equal(selected.top[0].compSalesPercent, -45);
+  assert.equal(selected.trend.length, 1);
+});
+
+test("a fully closed current day still has sales and traffic comparisons", () => {
+  const r = compReport();
+  r.days = [];
+  r.dailyComparisons = [
+    {
+      storeId: 1,
+      date,
+      netCents: 0,
+      checks: 0,
+      priorNetCents: 1500,
+      priorChecks: 1,
+    },
+  ];
+  const closed = dailyWidgets(r, [101], "1D", "1D", "1D");
+  assert.deepEqual(
+    closed.kpis.map((kpi) => kpi.value),
+    [0, 0, 0, 0],
+  );
+  assert.deepEqual(
+    closed.kpis.map((kpi) => kpi.changePercent),
+    [-100, -100, null, -100],
+  );
+  assert.equal(closed.top[0].compSalesPercent, -100);
+  assert.equal(compCard(r, [102]), undefined);
+});
+
+test("a server exclusion cannot fall back to raw prior sales and zero prior sales have no rate", () => {
+  const r = compReport();
+  r.dailyComparisons = [];
+  assert.equal(compCard(r)?.supportingText, "0/12 matched");
+  assert.equal(
+    dailyWidgets(r, [101], "1D", "1D", "1D").top[0].compSalesPercent,
+    null,
+  );
+  r.dailyComparisons = [{ ...r.days[0], priorNetCents: 0, priorChecks: 0 }];
+  const cards = dailyWidgets(r, [101], "1D", "1D", "1D").kpis;
+  assert.equal(cards[3].comparisonLabel, "vs LY · 1/1 matched");
+  assert.ok(cards.every((card) => card.changePercent === null));
 });
 
 test("dayparts use native hourly totals and label sales coverage gaps", () => {

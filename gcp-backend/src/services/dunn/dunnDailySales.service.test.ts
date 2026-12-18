@@ -7,7 +7,12 @@ import { pool } from "../../config/db";
 import { adapterExecution } from "../accessV2/adapterTestSupport";
 import { runWithAccessExecution } from "../accessV2/runtime";
 import { withSharedSales } from "../sales/dashboardSources";
-import { dunnDailySalesTestUtils, getDunnKpis } from "./dunnDailySales.service";
+import { dailyComparisonReader } from "../sales/dailyKpi";
+import {
+  dunnDailySalesTestUtils,
+  getDunnKpis,
+  getDunnLeaderboard,
+} from "./dunnDailySales.service";
 
 function queryText(query: string | QueryConfig): string {
   return (typeof query === "string" ? query : query.text)
@@ -226,5 +231,97 @@ test("Dunn hourly switch preserves weekday filtering and leaves daily totals alo
       dunnDailySalesTestUtils.periodAggSql(),
       /FROM public\.dunn_daily_store_sales d/,
     );
+  });
+});
+
+test("Dunn cards and store ranking use the same paired days while keeping all headline sales", async (t) => {
+  const day = (store: number, date: string, sales: number, checks: number) => ({
+    id: String(100 + store),
+    store_key: String(store).padStart(3, "0"),
+    comp: store !== 7,
+    day: date,
+    cents: String(sales * 100),
+    checks,
+  });
+  const facts = [
+    // First day has no prior history. The missing 26th counts as zero.
+    day(6, "2025-11-24", 20, 2),
+    day(6, "2025-11-25", 40, 4),
+    day(6, "2025-11-27", 30, 3),
+    day(6, "2024-11-26", 50, 5),
+    day(6, "2024-11-27", 20, 2),
+    day(6, "2024-11-28", 30, 3),
+    // Store 7 is not COMP. Store 8 is outside the checklist.
+    day(7, "2025-11-25", 60, 3),
+    day(7, "2024-11-26", 30, 3),
+    day(8, "2025-11-25", 30, 3),
+    day(8, "2024-11-26", 30, 3),
+  ];
+  const scopes: unknown[] = [];
+  t.mock.method(
+    pool,
+    "query",
+    async (query: string | QueryConfig, values?: unknown[]) => {
+      const sql = queryText(query);
+      assert.match(sql, /sales_history\.sales_daily/);
+      if (sql.includes("AS cents")) {
+        scopes.push(values?.[3]);
+        return { rows: facts };
+      }
+      assert.equal(values?.[1], "2025-11-24", "No second unpaired LY read");
+      if (sql.includes("AS store_id_num"))
+        return {
+          rows: [{ store_id: "6", store_id_num: 6, net_sales_cents: "9000" }],
+        };
+      const system = (values?.[3] as number[]).includes(8);
+      return {
+        rows: [
+          {
+            net_sales_cents: system ? "18000" : "15000",
+            check_count: system ? "15" : "12",
+            comp_net_sales_cents: system ? "12000" : "9000",
+            comp_check_count: system ? "12" : "9",
+          },
+        ],
+      };
+    },
+  );
+
+  await withSharedSales("dunn_brothers", "daily", async () => {
+    const cards = await getDunnKpis("2025-11-30", "1W", [6, 7], [6, 7, 8]);
+    assert.deepEqual(scopes, [["6", "7", "8"]]);
+    assert.deepEqual(
+      cards.map((k) => [k.value, k.previousValue, k.changePercent]),
+      [
+        [180, 160, 0],
+        [15, 16, -18.7],
+        [12, 10, 23.1],
+        [90, 100, -30],
+      ],
+    );
+    assert.equal(cards[0].comparisonLabel, "vs LY · 3 matched stores");
+    assert.equal(cards[3].comparisonLabel, "vs LY · 1 matched store");
+    const { topPerformers } = await getDunnLeaderboard(
+      "2025-11-30",
+      "1W",
+      [6, 7],
+    );
+    assert.equal(topPerformers[0].sales, 90);
+    assert.equal(topPerformers[0].compSalesPercent, cards[3].changePercent);
+  });
+});
+
+test("daily cards and leaderboard share comparison reads only in the same request", async (t) => {
+  const query = t.mock.method(pool, "query", async () => ({ rows: [] }));
+  await withSharedSales("dunn_brothers", "daily", async () => {
+    const read = dailyComparisonReader("dunn_brothers", [6]);
+    await Promise.all([
+      read("2025-11-01", "2025-11-30"),
+      read("2025-11-01", "2025-11-30"),
+    ]);
+    assert.equal(query.mock.callCount(), 1);
+    const next = dailyComparisonReader("dunn_brothers", [6]);
+    await next("2025-11-01", "2025-11-30");
+    assert.equal(query.mock.callCount(), 2);
   });
 });

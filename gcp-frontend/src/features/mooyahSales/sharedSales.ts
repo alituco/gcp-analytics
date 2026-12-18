@@ -409,6 +409,55 @@ function timeHorizons(report: Facts, keys?: number[]) {
   return horizons;
 }
 
+// The server classifies gaps using history outside the selected window.
+// Sum its pairs for percentages, but keep every reported sale in the headline.
+function dailyPeriod(report: Facts, stores: Facts["stores"], start: string) {
+  const ids = new Set(stores.map((s) => s.id));
+  const selected = (row: { storeId: number; date: string }) =>
+    ids.has(row.storeId) && row.date >= start && row.date <= report.date;
+  const rows = report.days.filter(selected);
+  const matched = new Set<number>();
+  let currentSales = 0,
+    currentTraffic = 0,
+    priorSales = 0,
+    priorTraffic = 0;
+  if (report.dailyComparisons) {
+    for (const pair of report.dailyComparisons) {
+      if (!selected(pair)) continue;
+      matched.add(pair.storeId);
+      currentSales += pair.netCents;
+      currentTraffic += pair.checks;
+      priorSales += pair.priorNetCents;
+      priorTraffic += pair.priorChecks;
+    }
+  } else {
+    // Older servers provided complete store periods only. An explicit empty
+    // pairs list is authoritative and must never fall back to raw history.
+    for (const store of stores) {
+      const period = span(report, start, report.date, [Number(store.storeKey)]);
+      if (!period.prior) continue;
+      matched.add(store.id);
+      currentSales += period.sales;
+      currentTraffic += period.traffic;
+      priorSales += period.prior.sales;
+      priorTraffic += period.prior.traffic;
+    }
+  }
+  return {
+    ...total(rows),
+    hasData: rows.length > 0 || matched.size > 0,
+    comparison: matched.size
+      ? {
+          currentSales,
+          currentTraffic,
+          priorSales,
+          priorTraffic,
+          count: matched.size,
+        }
+      : null,
+  };
+}
+
 export function dailyWidgets(
   r: Facts,
   keys: number[] | undefined,
@@ -418,50 +467,22 @@ export function dailyWidgets(
 ) {
   const asOf = r.date;
   const start = first(asOf, kpiRange);
-  const k = span(r, start, asOf, keys);
-  const reportingStores = new Set(k.rows.map((row) => row.storeId));
-  const matchedStores = k.prior
-    ? []
-    : r.stores
-        .filter((store) => reportingStores.has(store.id))
-        .flatMap((store) => {
-          const result = span(r, start, asOf, [Number(store.storeKey)]);
-          return result.prior
-            ? [{ comp: store.comp, current: result, prior: result.prior }]
-            : [];
-        });
-  // A complete period can use its totals directly. Otherwise use the same
-  // set of stores on both sides of each comparison, including the COMP subset.
-  function compare(period: typeof k, matches: typeof matchedStores) {
-    if (period.prior) {
-      return {
-        currentSales: period.sales,
-        currentTraffic: period.traffic,
-        priorSales: period.prior.sales,
-        priorTraffic: period.prior.traffic,
-        count: new Set(period.rows.map((row) => row.storeId)).size,
-      };
-    }
-    if (!matches.length) return null;
-    return {
-      currentSales: matches.reduce((sum, s) => sum + s.current.sales, 0),
-      currentTraffic: matches.reduce((sum, s) => sum + s.current.traffic, 0),
-      priorSales: matches.reduce((sum, s) => sum + s.prior.sales, 0),
-      priorTraffic: matches.reduce((sum, s) => sum + s.prior.traffic, 0),
-      count: matches.length,
-    };
-  }
-  const comparison = compare(k, matchedStores);
-  const comparisonLabel = matchedStores.length
-    ? `vs LY · ${matchedStores.length} matched ${matchedStores.length === 1 ? "store" : "stores"}`
-    : undefined;
+  const stores = r.stores.filter(
+    (store) => !keys || keys.includes(Number(store.storeKey)),
+  );
+  const k = dailyPeriod(r, stores, start);
+  const comparison = k.comparison;
+  const comparisonLabel =
+    comparison && comparison.count < stores.length
+      ? `vs LY · ${comparison.count} matched ${comparison.count === 1 ? "store" : "stores"}`
+      : undefined;
   const kpis: KPIMetric[] = [];
   const add = (
     label: string,
     value: number,
     previous: number | undefined,
     format: KPIMetric["format"],
-    comparableValue = value,
+    comparableValue: number | null = value,
     labelForComparison?: string,
     unavailableLabel = "Last year unavailable",
   ) =>
@@ -470,12 +491,13 @@ export function dailyWidgets(
       value,
       previousValue: previous ?? 0,
       format,
-      changePercent: change(comparableValue, previous),
+      changePercent:
+        comparableValue === null ? null : change(comparableValue, previous),
       comparisonLabel: labelForComparison,
       hideComparison: previous === undefined,
       supportingText: previous === undefined ? unavailableLabel : undefined,
     });
-  if (k.rows.length) {
+  if (k.hasData) {
     add(
       "Total System Sales",
       k.sales / 100,
@@ -497,23 +519,20 @@ export function dailyWidgets(
       k.traffic ? k.sales / 100 / k.traffic : 0,
       comparison?.priorTraffic
         ? comparison.priorSales / 100 / comparison.priorTraffic
-        : undefined,
+        : comparison
+          ? 0
+          : undefined,
       "currency",
       comparison?.currentTraffic
         ? comparison.currentSales / 100 / comparison.currentTraffic
-        : 0,
+        : null,
       comparisonLabel,
     );
-    const compKeys = r.stores
-      .filter((s) => s.comp && (!keys || keys.includes(Number(s.storeKey))))
-      .map((s) => Number(s.storeKey));
-    const c = span(r, start, asOf, compKeys);
-    if (c.rows.length) {
-      const paired = compare(
-        c,
-        matchedStores.filter((store) => store.comp),
-      );
-      const matched = `${paired?.count ?? 0}/${compKeys.length} matched`;
+    const compStores = stores.filter((s) => s.comp);
+    const c = dailyPeriod(r, compStores, start);
+    if (c.hasData) {
+      const paired = c.comparison;
+      const matched = `${paired?.count ?? 0}/${compStores.length} matched`;
       add(
         "Comp Sales",
         c.sales / 100,
@@ -529,7 +548,11 @@ export function dailyWidgets(
     string,
     { date: string; sales: number; traffic: number }
   >();
-  for (const row of span(r, first(asOf, trendRange), asOf, keys).rows) {
+  const trendStart = first(asOf, trendRange);
+  const ids = new Set(stores.map((s) => s.id));
+  for (const row of r.days) {
+    if (!ids.has(row.storeId) || row.date < trendStart || row.date > asOf)
+      continue;
     const day = byDate.get(row.date) ?? {
       date: row.date,
       sales: 0,
@@ -539,18 +562,20 @@ export function dailyWidgets(
     day.traffic += row.checks;
     byDate.set(row.date, day);
   }
-  const ranked: StorePerformance[] = r.stores
-    .filter((s) => !keys || keys.includes(Number(s.storeKey)))
+  const rankStart = first(asOf, rankRange);
+  const ranked: StorePerformance[] = stores
     .flatMap((s) => {
-      const v = span(r, first(asOf, rankRange), asOf, [Number(s.storeKey)]);
-      return v.rows.length
+      const v = dailyPeriod(r, [s], rankStart);
+      return v.hasData
         ? [
             {
               storeId: s.storeKey,
               storeName: s.name,
               location: "",
               sales: v.sales / 100,
-              compSalesPercent: change(v.sales, v.prior?.sales),
+              compSalesPercent: v.comparison
+                ? change(v.comparison.currentSales, v.comparison.priorSales)
+                : null,
               customerServiceRating: null,
               rankChange: 0,
             },

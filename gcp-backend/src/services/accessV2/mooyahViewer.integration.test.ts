@@ -219,7 +219,19 @@ test(
         SELECT brand_key,id,DATE '2025-12-09','plum_pos',2000,2150,150,3 FROM stores WHERE display_name='Other Plum';
     `);
     const daily = sales("daily") + "&lookback=371";
-    const { horizonComparisons } = await get(daily, "staff");
+    const response = await get(daily, "staff");
+    const { horizonComparisons, dailyComparisons } = response;
+    assert.equal("comparisonEdges" in response, false);
+    assert.deepEqual(dailyComparisons, [
+      {
+        storeId: plumId,
+        date: "2026-12-08",
+        netCents: 2200,
+        checks: 2,
+        priorNetCents: 2000,
+        priorChecks: 3,
+      },
+    ]);
     assert.equal(horizonComparisons.length, 6);
     assert.deepEqual(
       horizonComparisons.find(
@@ -235,14 +247,15 @@ test(
         priorNetCents: 2000,
         coverage: {
           matchedDays: 1,
-          eligibleDays: 2,
-          excludedDays: 0,
-          comparisonStart: "2026-12-07",
+          eligibleDays: 1,
+          excludedDays: 1,
+          comparisonStart: "2026-12-08",
           storeCount: 1,
         },
       },
     );
     const restricted = await get(daily, "franchisee");
+    assert.deepEqual(restricted.dailyComparisons, []);
     assert.deepEqual(
       restricted.horizonComparisons.map(
         (part: { storeId: number }) => part.storeId,

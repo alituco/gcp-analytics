@@ -1,3 +1,5 @@
+import { EDGE_DAYS } from "../services/sales/dailyComparison";
+import type { ComparisonEdge } from "../services/sales/comparableHorizons";
 import { getDaypartProfile } from "../services/dayparts/daypartProfiles";
 import { pool } from "../config/db";
 import { useSharedSales } from "../services/sales/dashboardSources";
@@ -28,6 +30,7 @@ type SalesDay = StoreDay & {
 type SalesHour = StoreDay & { hour: number; netCents: number; checks: number };
 export type MooyahHourlyPeriod = "DAY" | "WTD" | "4W";
 type SalesReport = {
+  comparisonEdges?: ComparisonEdge[];
   history: {
     start: string;
     end: string;
@@ -256,6 +259,24 @@ export async function readMooyahSales(
       ON d.id=r.store_id AND d.day=r.business_date
     WHERE d.day>=b.finish-89),'[]'::jsonb) AS revenue_centers`
       : "";
+  // Only dates just outside the two requested intervals can change the
+  // classification of an edge gap. Fetch presence, never amounts or other
+  // stores, and apply the same access and POS transition rules as the facts.
+  const edges =
+    view === "daily" && lookback
+      ? `
+    ,coalesce((SELECT jsonb_agg(jsonb_build_object(
+      'storeId',d.id,'date',d.day,'previous',d.previous,'observed',f.net_sales_cents IS NOT NULL))
+      FROM (
+        SELECT s.id,x.previous,dt.day
+        FROM selected s
+        CROSS JOIN (VALUES (false,0),(true,364)) AS x(previous,offset_days)
+        CROSS JOIN generate_series(1,${EDGE_DAYS}) AS n(delta)
+        CROSS JOIN LATERAL (VALUES (b.start-x.offset_days-n.delta),(b.finish-x.offset_days+n.delta)) AS dt(day)
+      ) d
+      LEFT JOIN ${dailySource} f ON f.store_id=d.id AND f.business_date=d.day
+      WHERE ${periodScope}), '[]'::jsonb) AS "comparisonEdges"`
+      : "";
   const dailyReport = `, candidates AS (
       SELECT false AS previous,id,day FROM authorized_days
       UNION ALL SELECT true,id,day - 364 FROM authorized_days WHERE day - 364 >= DATE '0001-01-01'
@@ -285,7 +306,7 @@ export async function readMooyahSales(
     )
     ${dayparts}
     SELECT b.finish::text AS date, b.start::text AS start, b.finish::text AS end,
-      ${stores} AS stores ${daypartResult} ${revenueCenters},
+      ${stores} AS stores ${daypartResult} ${revenueCenters} ${edges},
       coalesce(cur.expected, '[]'::jsonb) AS expected, coalesce(cur.days, '[]'::jsonb) AS days,
       '[]'::jsonb AS hourly,
       coalesce((SELECT jsonb_agg(jsonb_build_object(

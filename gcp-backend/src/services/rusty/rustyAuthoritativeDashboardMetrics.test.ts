@@ -4,7 +4,14 @@ import type { QueryConfig } from "pg";
 
 import { pool } from "../../config/db";
 import type { DbRustyAuthoritativeDailySalesTrafficRow } from "../../repositories/plumIngestion.repo";
-import { getRustyHourlySales, getRustyKpis } from "./rusty.service";
+import { adapterExecution } from "../accessV2/adapterTestSupport";
+import { runWithAccessExecution } from "../accessV2/runtime";
+import { withSharedSales } from "../sales/dashboardSources";
+import {
+  getRustyHourlySales,
+  getRustyKpis,
+  getRustyLeaderboard,
+} from "./rusty.service";
 import {
   aggregateRustyAuthoritativeRows,
   aggregateRustyAuthoritativeRowsByDate,
@@ -456,4 +463,143 @@ test("System KPIs include removed stores in both years while comp stays on the c
   const empty = await getRustyKpis("2026-09-01", "1D", [], []);
   assert.deepEqual(scopes, []);
   assert.ok(empty.every((kpi) => kpi.value === 0 && kpi.previousValue === 0));
+});
+
+test("Rusty keeps system totals, COMP traffic and corporate eligibility on the shared daily reader", async (t) => {
+  const day = (store: number, date: string, sales: number, checks: number) => ({
+    id: String(store),
+    store_key: String(store),
+    comp: store === 3856,
+    day: date,
+    cents: String(sales * 100),
+    checks,
+  });
+  const facts = [
+    // The corporate store is closed for a day. It still counts for COMP.
+    day(536, "2025-11-25", 50, 5),
+    day(536, "2025-11-27", 50, 5),
+    day(536, "2024-11-27", 50, 5),
+    // This store started recently. Its sales are in the headline only.
+    day(3848, "2025-11-26", 70, 4),
+    // Eligible for System, outside the current checklist.
+    day(3856, "2025-11-26", 50, 5),
+    day(3856, "2024-11-27", 25, 5),
+  ];
+  const scopes: unknown[] = [];
+  t.mock.method(
+    pool,
+    "query",
+    async (query: string | QueryConfig, values?: unknown[]) => {
+      const sql = typeof query === "string" ? query : query.text;
+      if (sql.includes("LEFT JOIN franchisees")) return { rows: facts };
+      assert.match(sql, /sales_history\.sales_daily/);
+      if (sql.includes("AS cents")) {
+        scopes.push(values?.[3]);
+        return { rows: facts };
+      }
+      assert.equal(values?.[1], "2025-11-26", "No second unpaired LY read");
+      return {
+        rows: facts
+          .filter((r) => r.day === "2025-11-26")
+          .map((r) => ({
+            store_key: r.store_key,
+            business_date: r.day,
+            net_sales: String(Number(r.cents) / 100),
+            trans_count: r.checks,
+            no_data: false,
+          })),
+      };
+    },
+  );
+  const cards = await withSharedSales("rusty_taco", "daily", () =>
+    getRustyKpis("2025-11-26", "1D", [536, 3848], [536, 3848, 3856]),
+  );
+  assert.deepEqual(scopes, [["536", "3848", "3856"]]);
+  assert.deepEqual(
+    cards.map((k) => [k.label, k.value, k.previousValue, k.changePercent]),
+    [
+      ["Total System Sales", 120, 75, -33.3],
+      ["Total Checks (Comp)", 0, 5, -100],
+      ["Average Check", 13.33, 7.5, 33.3],
+      ["Comp Sales", 0, 50, -100],
+    ],
+  );
+});
+
+test("Rusty Average Check stays unavailable when eligible checks are zero", async (t) => {
+  t.mock.method(pool, "query", async (query: string | QueryConfig) => {
+    const sql = typeof query === "string" ? query : query.text;
+    const store = { id: "3900", store_key: "3900", comp: true };
+    if (sql.includes("LEFT JOIN franchisees")) return { rows: [store] };
+    assert.match(sql, /sales_history\.sales_daily/);
+    if (sql.includes("AS cents"))
+      return {
+        rows: [
+          { ...store, day: "2025-11-26", cents: "0", checks: 0 },
+          { ...store, day: "2024-11-27", cents: "5000", checks: 5 },
+        ],
+      };
+    return { rows: [] };
+  });
+  const cards = await withSharedSales("rusty_taco", "daily", () =>
+    getRustyKpis("2025-11-26", "1D", [3900]),
+  );
+  assert.equal(cards[2].value, 0);
+  assert.equal(cards[2].previousValue, 10);
+  assert.equal(cards[2].changePercent, null);
+});
+
+test("Rusty monthly cards and ranking both exclude the edge of a long gap", async (t) => {
+  const store = { id: "11", store_key: "1", comp: true };
+  const access = adapterExecution("rusty_taco", [
+    { storeId: 11, startDate: "2024-10-20", endDateExclusive: null },
+  ]);
+  t.mock.method(pool, "query", async (query: string | QueryConfig) => {
+    const sql = typeof query === "string" ? query : query.text;
+    if (sql.includes("FROM public.stores s LEFT JOIN public.franchisees"))
+      return { rows: [store] };
+    assert.match(sql, /sales_history\.sales_daily/);
+    assert.match(sql, /access_window\.store_id = d\.store_id/);
+    if (sql.includes("AS cents"))
+      return {
+        rows: [
+          { ...store, day: "2025-11-01", cents: "2000", checks: 2 },
+          { ...store, day: "2025-11-02", cents: "1000", checks: 1 },
+          // The first LY day (Nov 2) is missing, along with all six preceding dates.
+          { ...store, day: "2024-11-03", cents: "800", checks: 1 },
+        ],
+      };
+    return {
+      rows: [
+        {
+          ...store,
+          business_date: "2025-11-01",
+          net_sales: "20",
+          trans_count: 2,
+          no_data: false,
+        },
+        {
+          ...store,
+          business_date: "2025-11-02",
+          net_sales: "10",
+          trans_count: 1,
+          no_data: false,
+        },
+      ],
+    };
+  });
+  await runWithAccessExecution(access, () =>
+    withSharedSales("rusty_taco", "daily", async () => {
+      const cards = await getRustyKpis("2025-11-30", "1M", [1]);
+      const { topPerformers } = await getRustyLeaderboard(
+        "2025-11-30",
+        "1M",
+        [1],
+      );
+      assert.equal(cards[3].changePercent, 25);
+      assert.equal(topPerformers[0].compSalesPercent, 25);
+      assert.equal(topPerformers[0].sales, 30);
+      assert.equal(topPerformers[0].customerServiceRating, null);
+    }),
+  );
 });

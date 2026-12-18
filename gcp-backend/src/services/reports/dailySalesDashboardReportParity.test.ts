@@ -1003,7 +1003,7 @@ for (const brand of ["dunn_brothers", "rusty_taco"] as const) {
             : { net_sales_cents: String(dollars * 100) }),
         });
         const rows =
-          values[1] === FISCAL.ytd.startDate
+          values[1] === "2025-12-30"
             ? [
                 day(CURRENT_WEEK[0], 125),
                 day(CURRENT_WEEK[1], 20),
@@ -1028,10 +1028,11 @@ for (const brand of ["dunn_brothers", "rusty_taco"] as const) {
     for (const row of horizons) {
       assert.equal(row.sales, 170);
       assert.equal(row.trafficCount, 9);
-      // The recorded $0 on day two counts. Days three and four are unpaired.
-      assert.equal(row.varianceToLY, 45);
-      assert.equal(row.coverage.matchedDays, 2);
-      if (row.horizon === "PTD") assert.equal(row.coverage.eligibleDays, 7);
+      // LY day three is a one-day gap. The current run from day four
+      // extends at least a week beyond the last observed report.
+      assert.equal(row.varianceToLY, 70);
+      assert.equal(row.coverage.matchedDays, 3);
+      if (row.horizon === "PTD") assert.equal(row.coverage.eligibleDays, 3);
     }
     for (const row of await read([])) {
       assert.equal(row.sales, 0);
@@ -1039,14 +1040,9 @@ for (const brand of ["dunn_brothers", "rusty_taco"] as const) {
       assert.equal(row.coverage.storeCount, 0);
     }
     const ids = brand === "rusty_taco" ? ["6"] : [6];
-    assert.deepEqual(
-      calls,
-      [FISCAL.ytd, FISCAL.lyYtd].map(({ startDate, endDate }) => [
-        brand,
-        startDate,
-        endDate,
-        ids,
-      ]),
-    );
+    assert.deepEqual(calls, [
+      [brand, "2025-12-30", "2026-08-22", ids],
+      [brand, "2024-12-31", "2025-08-23", ids],
+    ]);
   });
 }

@@ -11,6 +11,14 @@ import {
  * expects.
  */
 import { pool } from "../../config/db";
+import { sumDailyComparisons, withGapContext } from "../sales/dailyComparison";
+import {
+  comparisonsByStore,
+  dailyChange,
+  dailyComparisonReader,
+  dailyKpiCards,
+  dailyKpiPeriod,
+} from "../sales/dailyKpi";
 import { dunnDailySourceSql, dunnHourlySourceSql } from "./dunnSalesSources";
 import {
   buildSalesHorizons,
@@ -59,10 +67,6 @@ function num(v: string | number | null | undefined): number {
 function pctChange(cur: number, prev: number): number {
   if (prev === 0) return cur === 0 ? 0 : 100;
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
-}
-
-function reportComparablePctChange(cur: number, prev: number): number | null {
-  return prev === 0 ? null : pctChange(cur, prev);
 }
 
 function normalizedText(
@@ -522,6 +526,7 @@ export async function getDunnDashboard(
     leaderboardRange = "1M",
   } = opts;
 
+  const comparisons = dunnComparisons(storeIds, systemStoreIds);
   const [
     kpis,
     dailyTrend,
@@ -530,10 +535,10 @@ export async function getDunnDashboard(
     salesChannels,
     quartiles,
   ] = await Promise.all([
-    fetchKpis(asOf, kpiRange, storeIds, systemStoreIds),
+    fetchKpis(asOf, kpiRange, storeIds, systemStoreIds, comparisons),
     fetchDailyTrend(asOf, chartRange, systemStoreIds ?? storeIds),
     fetchTimeHorizons(asOf, systemStoreIds ?? storeIds),
-    fetchLeaderboard(asOf, leaderboardRange, storeIds),
+    fetchLeaderboard(asOf, leaderboardRange, storeIds, comparisons),
     fetchSalesChannels(asOf, storeIds),
     fetchQuartiles(asOf, storeIds),
   ]);
@@ -762,73 +767,66 @@ export async function getDunnHourlySales(input: {
 
 // ── internal: KPIs ──────────────────────────────────────────────────────────
 
+function dunnComparisons(storeIds?: number[], systemStoreIds = storeIds) {
+  // Dunn's original reader treats an empty store filter as all stores.
+  const scope =
+    storeIds?.length && systemStoreIds?.length
+      ? [...new Set([...storeIds, ...systemStoreIds])]
+      : undefined;
+  return dailyComparisonReader(BRAND_KEY, scope);
+}
+
 async function fetchKpis(
   asOf: string,
   range: string,
   storeIds?: number[],
   systemStoreIds?: number[],
+  comparisons = dunnComparisons(storeIds, systemStoreIds),
 ): Promise<KpiResponse[]> {
   const { startDate, endDate } = resolveRange(asOf, range);
-
-  // Last year equivalent — 52 weeks back so day-of-week aligns
-  const lyStart = shiftWeeks(startDate, -52);
-  const lyEnd = shiftWeeks(endDate, -52);
-
   const systemScope = systemStoreIds ?? storeIds;
-  const [cur, ly] = await Promise.all([
-    queryPeriodAgg(startDate, endDate, systemScope),
-    queryPeriodAgg(lyStart, lyEnd, systemScope),
+
+  async function totals(from: string, to: string) {
+    const [system, selected] = await Promise.all([
+      queryPeriodAgg(from, to, systemScope),
+      sameStoreScope(storeIds, systemScope)
+        ? null
+        : queryPeriodAgg(from, to, storeIds),
+    ]);
+    const detail = selected ?? system;
+    return {
+      system: {
+        netCents: num(system.net_sales_cents),
+        checks: num(system.check_count),
+      },
+      comp: {
+        netCents: num(detail.comp_net_sales_cents),
+        checks: num(detail.comp_check_count),
+      },
+    };
+  }
+
+  const pairs = comparisons(startDate, endDate);
+  const [current, basis] = await Promise.all([
+    totals(startDate, endDate),
+    pairs
+      ? pairs.then((rows) => ({
+          system: sumDailyComparisons(
+            rows,
+            systemScope?.length ? systemScope : undefined,
+          ),
+          comp: sumDailyComparisons(
+            rows.filter((row) => row.comp),
+            storeIds?.length ? storeIds : undefined,
+          ),
+        }))
+      : totals(shiftWeeks(startDate, -52), shiftWeeks(endDate, -52)),
   ]);
-  const [selectedCur, selectedLy] = sameStoreScope(storeIds, systemScope)
-    ? [cur, ly]
-    : await Promise.all([
-        queryPeriodAgg(startDate, endDate, storeIds),
-        queryPeriodAgg(lyStart, lyEnd, storeIds),
-      ]);
 
-  const netSales = c2d(num(cur.net_sales_cents));
-  const lyNetSales = c2d(num(ly.net_sales_cents));
-  const compNetSales = c2d(num(selectedCur.comp_net_sales_cents));
-  const lyCompNetSales = c2d(num(selectedLy.comp_net_sales_cents));
-  const traffic = num(cur.check_count);
-  const lyTraffic = num(ly.check_count);
-  const checkCount = num(cur.check_count);
-  const lyCheckCount = num(ly.check_count);
-  const avgCheck = checkCount > 0 ? netSales / checkCount : 0;
-  const lyAvgCheck = lyCheckCount > 0 ? lyNetSales / lyCheckCount : 0;
-
-  const compSalesPct = reportComparablePctChange(compNetSales, lyCompNetSales);
-
-  return [
-    {
-      label: "Total System Sales",
-      value: netSales,
-      previousValue: lyNetSales,
-      changePercent: reportComparablePctChange(netSales, lyNetSales),
-      format: "currency",
-    },
-    {
-      label: "Total Checks",
-      value: traffic,
-      previousValue: lyTraffic,
-      changePercent: reportComparablePctChange(traffic, lyTraffic),
-      format: "number",
-    },
-    {
-      label: "Average Check",
-      value: Math.round(avgCheck * 100) / 100,
-      previousValue: Math.round(lyAvgCheck * 100) / 100,
-      changePercent: reportComparablePctChange(avgCheck, lyAvgCheck),
-      format: "currency",
-    },
-    {
-      label: "Comp Sales",
-      value: Math.round(compNetSales * 100) / 100,
-      previousValue: Math.round(lyCompNetSales * 100) / 100,
-      changePercent: compSalesPct,
-      format: "currency",
-    },
-  ];
+  return dailyKpiCards({
+    system: dailyKpiPeriod(current.system, basis.system),
+    sales: dailyKpiPeriod(current.comp, basis.comp),
+  });
 }
 
 // ── internal: daily trend ───────────────────────────────────────────────────
@@ -888,8 +886,8 @@ async function fetchTimeHorizons(
   // Keep store-days intact until the current and prior dates have been paired.
   // The two fiscal YTD windows also contain the QTD and PTD rows.
   const [currentRows, priorRows] = await Promise.all([
-    queryHorizonDays(fiscalBounds.ytd, storeIds),
-    queryHorizonDays(fiscalBounds.lyYtd, storeIds),
+    queryHorizonDays(withGapContext(fiscalBounds.ytd), storeIds),
+    queryHorizonDays(withGapContext(fiscalBounds.lyYtd), storeIds),
   ]);
   return buildSalesHorizons(
     BRAND_KEY,
@@ -913,6 +911,7 @@ async function fetchLeaderboard(
   asOf: string,
   range: string,
   storeIds?: number[],
+  comparisons = dunnComparisons(storeIds),
 ): Promise<{
   top: StorePerformanceResponse[];
   bottom: StorePerformanceResponse[];
@@ -922,9 +921,11 @@ async function fetchLeaderboard(
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
 
-  const [curRows, lyRows] = await Promise.all([
+  const pairs = comparisons(startDate, endDate);
+  const [curRows, lyRows, matched] = await Promise.all([
     queryStorePeriodAgg(startDate, endDate, storeIds),
-    queryStorePeriodAgg(lyStart, lyEnd, storeIds),
+    pairs ? [] : queryStorePeriodAgg(lyStart, lyEnd, storeIds),
+    pairs?.then(comparisonsByStore),
   ]);
 
   const lyMap = new Map<number, number>();
@@ -939,14 +940,18 @@ async function fetchLeaderboard(
       storeId,
       storeName: normalizedText(r.store_name, storeId),
       netSalesCur: num(r.net_sales_cents),
-      netSalesLy: lyMap.get(storeNum) ?? 0,
+      netSalesLy:
+        matched?.get(storeId)?.priorNetCents ?? lyMap.get(storeNum) ?? 0,
     };
   });
 
   const ranked = allStores
     .map((s) => ({
       ...s,
-      compPct: reportComparablePctChange(s.netSalesCur, s.netSalesLy),
+      compPct: dailyChange(
+        matched?.get(s.storeId)?.netCents ?? s.netSalesCur,
+        s.netSalesLy,
+      ),
     }))
     .sort((a, b) => {
       if (a.compPct === null && b.compPct === null) {
