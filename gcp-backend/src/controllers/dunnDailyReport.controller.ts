@@ -1,6 +1,5 @@
 import { auditUser } from "../services/auth/impersonation";
 import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
-import { canReadAccessModule } from "../services/accessV2/readBoundary";
 import type { Request, Response } from "express";
 import { generateDailyFlashPdf } from "../services/reports/dailyFlash.template";
 import {
@@ -106,7 +105,7 @@ async function resolveDunnAdminScope(
   const authz = await requireRequestAuthContext(req, res);
   if (!authz) return null;
   const capability = requireCapability(authz, "dunn.plum.admin");
-  if (!capability.ok && !canReadAccessModule("daily-reports", DUNN_BRAND_KEY)) {
+  if (!capability.ok) {
     res.status(capability.status).json({
       error: capability.error,
       detail: capability.detail,

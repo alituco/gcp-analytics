@@ -7,6 +7,8 @@ import {
   membershipScope,
   membershipsFor,
   personPresentation,
+  staffDraft,
+  staffReports,
 } from "./presentation";
 import type { Overview, OverviewMembership, StaffProfile, User } from "./model";
 
@@ -117,6 +119,8 @@ test("withdrawn corporate modules are excluded from summaries and editable grant
     ...profile().grants,
     { moduleId: "site-zeus", action: "read" },
     { moduleId: "site-zeus", action: "export" },
+    { moduleId: "daily-reports", action: "read" },
+    { moduleId: "daily-reports", action: "export" },
     { moduleId: "daily-sales", action: "settings.update" },
     { moduleId: "unknown", action: "read" },
     { moduleId: "__proto__", action: "read" },
@@ -127,6 +131,16 @@ test("withdrawn corporate modules are excluded from summaries and editable grant
     staffProfiles: [profile({ grants })],
     modules: {
       ...overview().modules,
+      "daily-reports": {
+        corporateEligible: false,
+        franchiseeEligible: false,
+        readiness: {
+          rusty_taco: "ready",
+          dunn_brothers: "ready",
+          mooyah: "ready",
+        },
+        actions: ["read", "export", "send", "run", "settings.update"],
+      },
       "site-zeus": {
         corporateEligible: false,
         franchiseeEligible: false,
@@ -149,7 +163,122 @@ test("withdrawn corporate modules are excluded from summaries and editable grant
     personPresentation(user("1"), data).summary,
     /3 assigned reports/,
   );
-  assert.equal(grants.length, 10, "Do not mutate the server's stored grants");
+  assert.equal(grants.length, 12, "Do not mutate the server's stored grants");
+});
+
+const sales = ["daily-sales", "weekly-sales", "hourly-sales"];
+const salesModule = {
+  corporateEligible: true,
+  corporateEligibleByBrand: { mooyah: "selected" as const },
+  franchiseeEligible: true,
+  readiness: { mooyah: "ready", rusty_taco: "ready", dunn_brothers: "ready" },
+  actions: ["read", "export"],
+};
+const staffModules: Overview["modules"] = {
+  ...Object.fromEntries(sales.map((id) => [id, salesModule])),
+  "reciprofity-recipes": {
+    ...overview().modules["daily-sales"],
+    readiness: { dunn_brothers: "ready" },
+  },
+  "daily-reports": { ...salesModule, corporateEligible: false },
+};
+
+test("a new MOOYAH-only staff invitation offers ready selected-brand sales with no implicit grants", () => {
+  const draft = staffDraft(staffModules);
+  assert.equal(staffReports(draft, staffModules).options.length, 4);
+  const modules = {
+    ...staffModules,
+    unavailable: { ...salesModule, readiness: { mooyah: "development" } },
+    blocked: { ...salesModule, corporateEligibleByBrand: { mooyah: false } },
+  };
+  const result = staffReports({ ...draft, brandKeys: ["mooyah"] }, modules);
+  assert.deepEqual(
+    result.options.map((item) => item.value),
+    sales,
+  );
+  assert.deepEqual(result.selected, []);
+  assert.equal(result.warning, true);
+  assert.match(result.notice, /Daily Sales, Weekly Sales, and Hourly Sales/);
+  assert.match(result.notice, /No MOOYAH reports are selected/);
+});
+
+test("switching brands keeps valid prior grants removable and describes their scope", () => {
+  const grants = [
+    { moduleId: "daily-sales", action: "read" },
+    { moduleId: "weekly-sales", action: "export" },
+    { moduleId: "reciprofity-recipes", action: "read" },
+  ];
+  const staff = profile({ brands: ["mooyah"], grants });
+  const draft = staffDraft(staffModules, staff);
+  const result = staffReports(draft, staffModules);
+  assert.equal(result.warning, false);
+  assert.deepEqual(
+    result.selected,
+    grants.map((g) => g.moduleId),
+  );
+  assert.deepEqual(
+    result.options.map((item) => item.label),
+    [
+      "Daily Sales",
+      "Weekly Sales (export only)",
+      "Hourly Sales",
+      "Recipe Viewer (unavailable for MOOYAH)",
+    ],
+  );
+  const data = overview({
+    memberships: [],
+    staffProfiles: [staff],
+    modules: staffModules,
+  });
+  assert.match(
+    personPresentation(user("1"), data).summary,
+    /1 assigned report for Mooyah/,
+  );
+  const mixed = { ...staff, brands: ["dunn_brothers", "mooyah"] };
+  const info = personPresentation(user("1"), {
+    ...data,
+    staffProfiles: [mixed],
+  });
+  assert.deepEqual(info.brandKeys, mixed.brands);
+  assert.match(
+    info.summary,
+    /2 assigned reports.*MOOYAH includes Daily Sales\./,
+  );
+  assert.deepEqual(draft.moduleGrants, grants);
+});
+
+test("all brands, Custom Staff and export-only grants do not show MOOYAH reporting access", () => {
+  for (const staff of [
+    profile({ brand_mode: "all", brands: [] }),
+    profile({ profile_kind: "custom_staff", brands: ["mooyah"] }),
+    profile({
+      brands: ["mooyah"],
+      grants: [{ moduleId: "daily-sales", action: "export" }],
+    }),
+  ]) {
+    const data = overview({
+      memberships: [],
+      staffProfiles: [staff],
+      modules: staffModules,
+    });
+    const result = personPresentation(user("1"), data);
+    const choices = staffReports(staffDraft(staffModules, staff), staffModules);
+    if (staff.brand_mode === "all") {
+      assert.deepEqual(result.brandKeys, ["dunn_brothers", "rusty_taco"]);
+      assert.match(result.summary, /except MOOYAH/);
+      assert.equal(choices.options.length, 4);
+    } else {
+      assert.deepEqual(result.brandKeys, []);
+      assert.match(result.summary, /No MOOYAH reports/);
+      assert.equal(choices.warning, true);
+    }
+    assert.ok(
+      personPresentation(
+        user("1", { platform_admin: true }),
+        data,
+      ).brandKeys.includes("mooyah"),
+    );
+  }
 });
 
 test("mixed staff, DBAC and franchisee roles remain separate and count read reports once", () => {

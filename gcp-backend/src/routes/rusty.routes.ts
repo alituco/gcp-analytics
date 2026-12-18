@@ -80,6 +80,7 @@ import {
   putFranchiseeInvoiceAdminStoreConfig,
 } from "../controllers/franchiseeInvoiceAdmin.controller";
 import { requireAuth } from "../middleware/requireAuth";
+import { requireDailyReportAdmin } from "../middleware/requireDailyReportAdmin";
 import { getSiteZeus } from "../controllers/siteZeus.controller";
 
 export const rustyRoutes = Router();
@@ -87,6 +88,7 @@ rustyRoutes.get("/rusty/site-zeus", requireAuth, getSiteZeus);
 rustyRoutes.get(
   "/rusty/plum/report-options",
   requireAuth,
+  requireDailyReportAdmin,
   getRustyReportOptions,
 );
 
@@ -204,10 +206,30 @@ rustyRoutes.post(
 );
 
 // Rusty Plum dashboard settings
-rustyRoutes.get("/rusty/plum/settings", requireAuth, getPlumSettings);
-rustyRoutes.put("/rusty/plum/settings", requireAuth, putPlumSettings);
-rustyRoutes.put("/rusty/plum/store-comp", requireAuth, putPlumStoreComp);
-rustyRoutes.get("/rusty/plum/runs", requireAuth, getPlumRuns);
+rustyRoutes.get(
+  "/rusty/plum/settings",
+  requireAuth,
+  requireDailyReportAdmin,
+  getPlumSettings,
+);
+rustyRoutes.put(
+  "/rusty/plum/settings",
+  requireAuth,
+  requireDailyReportAdmin,
+  putPlumSettings,
+);
+rustyRoutes.put(
+  "/rusty/plum/store-comp",
+  requireAuth,
+  requireDailyReportAdmin,
+  putPlumStoreComp,
+);
+rustyRoutes.get(
+  "/rusty/plum/runs",
+  requireAuth,
+  requireDailyReportAdmin,
+  getPlumRuns,
+);
 rustyRoutes.get(
   "/rusty/plum/ingestion-settings",
   requireAuth,
@@ -258,6 +280,7 @@ rustyRoutes.post(
 rustyRoutes.post(
   "/rusty/plum/daily-sales-report",
   requireAuth,
+  requireDailyReportAdmin,
   runPlumDailySalesReport,
 );
 rustyRoutes.post(
@@ -270,19 +293,27 @@ rustyRoutes.post("/rusty/plum/labor-trends", requireAuth, getPlumLaborTrends);
 rustyRoutes.post(
   "/rusty/plum/daily-flash-report",
   requireAuth,
+  requireDailyReportAdmin,
   runPlumDailyFlashReport,
 );
 rustyRoutes.post(
   "/rusty/plum/daily-flash-pdf",
   requireAuth,
+  requireDailyReportAdmin,
   runPlumDailyFlashPdf,
 );
 rustyRoutes.post(
   "/rusty/plum/daily-traffic-pdf",
   requireAuth,
+  requireDailyReportAdmin,
   runPlumDailyTrafficPdf,
 );
-rustyRoutes.post("/rusty/plum/manual-send", requireAuth, sendPlumManualReport);
+rustyRoutes.post(
+  "/rusty/plum/manual-send",
+  requireAuth,
+  requireDailyReportAdmin,
+  sendPlumManualReport,
+);
 
 // Franchisee invoice admin
 rustyRoutes.get(

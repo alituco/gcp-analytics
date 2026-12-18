@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getAnalyticsModuleAccess } from "./moduleAccess";
+import { dailyReportBrands, getAnalyticsModuleAccess } from "./moduleAccess";
 import { plumIngestionBrands } from "@/src/features/plumIngestionSettings/api/types";
+import { buildAnalyticsHomeModel } from "@/src/features/analyticsHome/model";
 import { ANALYTICS_REGISTRY } from "@/src/config/analyticsRegistry";
 import { filterMenuItemsForAccess } from "@/shared/layouts-components/sidebar/navAccess";
 
@@ -44,6 +45,126 @@ test("Plum settings and the brand switcher follow ingestion capabilities even be
   };
   assert.deepEqual(plumIngestionBrands(viewer.capabilities), []);
   assert.equal(getAnalyticsModuleAccess(feature, viewer).allowed, false);
+});
+
+test("MOOYAH corporate viewers discover only the sales reports granted to their active account", () => {
+  const sales = ["daily-sales", "weekly-sales", "hourly-sales"] as const;
+  for (const selectedContext of ["account", "staff"]) {
+    for (const grants of [[], ["weekly-sales"], [...sales]]) {
+      const viewer = {
+        role: "viewer",
+        capabilities: ["analytics.read"],
+        accessibleBrands: ["mooyah"],
+        selectedBrand: "mooyah",
+        releaseChannel: "production" as const,
+        access: {
+          version: 2 as const,
+          selectedContext,
+          contexts: [],
+          canManagePlatform: false,
+          canManageTeam: false,
+          effectiveModulesByBrand: { mooyah: grants },
+        },
+      };
+      const home = buildAnalyticsHomeModel(viewer);
+      assert.deepEqual(
+        home.reports.map((card) => card.entry.id),
+        grants,
+      );
+      assert.deepEqual(home.brands, grants.length ? ["mooyah"] : []);
+      assert.deepEqual(home.adminTools, []);
+      assert.deepEqual(home.development, []);
+      for (const id of [
+        ...sales,
+        "reciprofity-recipes",
+        "daily-reports",
+      ] as const) {
+        assert.equal(
+          getAnalyticsModuleAccess(id, viewer).allowed,
+          grants.includes(id),
+        );
+      }
+      assert.deepEqual(
+        filterMenuItemsForAccess(
+          sales.map((moduleId) => ({ moduleId })),
+          viewer,
+        ).map(({ moduleId }) => moduleId),
+        grants,
+      );
+    }
+  }
+});
+
+test("Daily Reports requires platform authority even with legacy admin capabilities or stale grants", () => {
+  const id = "daily-reports";
+  const brands = ["rusty_taco", "dunn_brothers", "mooyah"] as const;
+  const context = {
+    role: "admin",
+    capabilities: ["rusty.plum.admin", "dunn.plum.admin", "mooyah.plum.admin"],
+    accessibleBrands: brands,
+  };
+  const platform = {
+    version: 2 as const,
+    selectedContext: "account",
+    contexts: [],
+    canManagePlatform: true,
+    canManageTeam: true,
+    effectiveModulesByBrand: Object.fromEntries(
+      brands.map((brand) => [brand, [id]]),
+    ),
+  };
+  const nav = [{ moduleId: id } as const];
+  assert.deepEqual(dailyReportBrands(null), []);
+  for (const access of [
+    undefined,
+    { ...platform, canManagePlatform: false },
+    { ...platform, selectedContext: "staff" },
+    { ...platform, selectedContext: "organization:3" },
+    { ...platform, selectedContext: null },
+  ]) {
+    for (const role of ["admin", "viewer"]) {
+      const denied = { ...context, role, access };
+      assert.deepEqual(dailyReportBrands(denied), []);
+      assert.deepEqual(filterMenuItemsForAccess(nav, denied), []);
+      assert.equal(getAnalyticsModuleAccess(id, denied).allowed, false);
+      for (const brandOverride of brands)
+        assert.equal(
+          getAnalyticsModuleAccess(id, { ...denied, brandOverride }).allowed,
+          false,
+        );
+    }
+  }
+  for (const selectedContext of ["account", "platform"]) {
+    const admin = {
+      ...context,
+      role: "viewer",
+      access: { ...platform, selectedContext },
+    };
+    assert.deepEqual(
+      getAnalyticsModuleAccess(id, admin).availableBrands,
+      brands,
+    );
+    assert.equal(filterMenuItemsForAccess(nav, admin).length, 1);
+    const rustyOnly = { ...admin, capabilities: ["rusty.plum.admin"] };
+    assert.deepEqual(dailyReportBrands(rustyOnly), ["rusty_taco"]);
+    assert.equal(
+      getAnalyticsModuleAccess(id, {
+        ...rustyOnly,
+        brandOverride: "dunn_brothers",
+      }).allowed,
+      false,
+    );
+    assert.deepEqual(
+      dailyReportBrands({
+        ...admin,
+        access: {
+          ...admin.access,
+          effectiveModulesByBrand: { dunn_brothers: [id] },
+        },
+      }),
+      ["dunn_brothers", "mooyah"],
+    );
+  }
 });
 
 test("legacy SiteZeus navigation is restricted to administrators", () => {

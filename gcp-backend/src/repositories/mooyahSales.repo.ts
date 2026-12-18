@@ -2,6 +2,7 @@ import { getDaypartProfile } from "../services/dayparts/daypartProfiles";
 import { pool } from "../config/db";
 import { useSharedSales } from "../services/sales/dashboardSources";
 import type { Pool } from "pg";
+import { authorizeModuleOperation } from "../services/accessV2/policy";
 import { getAccessExecution } from "../services/accessV2/runtime";
 import {
   postgresAccessPredicate,
@@ -140,16 +141,21 @@ export async function readMooyahSales(
 
   // The report roster remains independent of the source of its facts.
   const context = execution.context;
-  const platform =
-    context?.kind === "platform" ||
-    (context?.kind === "account" &&
-      context.contexts.some((grant) => grant.kind === "platform"));
+  // A mixed account can have a staff grant for one dashboard and only
+  // franchisee access for another. Check the current dashboard independently.
+  const grants = context?.kind === "account" ? context.contexts : [context];
+  const brandWide = grants.some(
+    (grant) =>
+      grant?.kind === "platform" ||
+      (grant?.kind === "staff" &&
+        authorizeModuleOperation(grant, operation).ok),
+  );
   // Daily ingestion audits retain the restaurant number even when Plum supplied
   // no cash report. A directory entry alone does not establish a Plum location.
   const roster =
-    platform && view === "daily"
+    brandWide && view === "daily"
       ? `(SELECT s.id AS store_id FROM public.stores s WHERE s.brand_key = 'mooyah')`
-      : platform
+      : brandWide
         ? `(
       SELECT store_id FROM public.mooyah_sales_reporting_stores
       UNION SELECT store_id FROM public.plum_daily_store_sales WHERE brand_key='mooyah' AND source='plum_pos'

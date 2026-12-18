@@ -1,5 +1,7 @@
 # Rusty Plum Daily Sales
 
+Daily Reports is available under **Admin tools** to platform admins only. This restriction includes direct links, previews and PDF downloads. Scheduled delivery runs independently.
+
 - Canonical route: `/app/analytics/daily-reports?brand=rusty_taco`
 - Compatibility route: `/app/analytics/rusty-plum-daily-sales-report`
 - Frontend: `src/features/rustyPlumDailySales/`

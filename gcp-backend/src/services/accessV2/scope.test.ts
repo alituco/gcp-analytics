@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ACCESS_MANIFEST, type AccessManifest } from "./manifest";
 import { resolveAccessContext } from "./policy";
 import {
   coversStoreDateRange,
@@ -270,27 +269,63 @@ test("dynamic organization and corporate scope includes future stores while expl
   );
 });
 
-test("MOOYAH sales readiness preserves staff access until corporate reporting is explicitly enabled", () => {
-  const manifest: AccessManifest = {
-    ...ACCESS_MANIFEST,
-    "daily-sales": {
-      ...ACCESS_MANIFEST["daily-sales"],
-      corporateEligibleByBrand: { mooyah: true },
-    },
-  };
-  const allBrands = staff(
-    snapshot({
-      staffProfiles: snapshot().staffProfiles.map((profile) => ({
-        ...profile,
-        brandMode: "all",
-      })),
-    }),
+test("MOOYAH corporate sales require both explicit brand selection and the individual report grant", () => {
+  const profile = snapshot().staffProfiles[0]!;
+  const selected = { ...profile, brandKeys: ["mooyah"] };
+  const corporate = (p: typeof profile) =>
+    staff(snapshot({ staffProfiles: [p] }));
+  const stores = [
+    currentStore(8, B, "mooyah"),
+    currentStore(9, A, "rusty_taco"),
+  ];
+  for (const moduleId of ["daily-sales", "weekly-sales", "hourly-sales"]) {
+    const request = { ...daily, moduleId, brandKey: "mooyah" };
+    const limited = {
+      ...selected,
+      moduleGrants: [{ moduleId, action: "read" }],
+    };
+    const allowed = corporate(limited);
+    assert.deepEqual(
+      scope(stores, allowed, request).windows.map((w) => w.storeId),
+      [8],
+    );
+    assert.equal(
+      resolveStoreScope(allowed, { ...request, action: "export" }, stores).ok,
+      false,
+    );
+    assert.equal(
+      resolveStoreScope(allowed, { ...request, brandKey: "rusty_taco" }, stores)
+        .ok,
+      false,
+    );
+    for (const denied of [
+      staff(),
+      corporate({ ...selected, brandMode: "all" }),
+      corporate({ ...selected, profileKind: "custom_staff" }),
+      corporate({
+        ...selected,
+        moduleGrants: selected.moduleGrants.filter(
+          (g) => g.moduleId !== moduleId,
+        ),
+      }),
+    ])
+      assert.equal(resolveStoreScope(denied, request, stores).ok, false);
+  }
+  const combined = corporate({
+    ...selected,
+    brandKeys: ["rusty_taco", "mooyah"],
+  });
+  assert.ok(resolveStoreScope(combined, daily, stores).ok);
+  assert.ok(
+    resolveStoreScope(combined, { ...daily, brandKey: "mooyah" }, stores).ok,
   );
-  const request = { ...daily, brandKey: "mooyah" };
-  const stores = [currentStore(8, B, "mooyah")];
-  assert.equal(resolveStoreScope(allBrands, request, stores).ok, false);
-  assert.ok(resolveStoreScope(allBrands, request, stores, manifest).ok);
-  assert.equal(resolveStoreScope(staff(), request, stores, manifest).ok, false);
+  assert.ok(
+    resolveStoreScope(
+      corporate({ ...profile, brandMode: "all" }),
+      daily,
+      stores,
+    ).ok,
+  );
 });
 
 test("requested date ranges intersect ownership before aggregation, including partial months and earlier-year data", () => {

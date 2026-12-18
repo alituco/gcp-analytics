@@ -64,16 +64,25 @@ export const LOCAL_PREVIEW_ACCESS_CONTEXT: ModuleAccessContext = {
   releaseChannel: "development",
 };
 
-export function canManageMooyahComp(
-  access: AccessView | undefined,
-  capabilities: readonly string[],
-): boolean {
-  return (
-    access?.version === 2 &&
-    access.canManagePlatform &&
-    (access.selectedContext === "account" ||
-      access.selectedContext === "platform") &&
-    capabilities.includes("mooyah.plum.admin")
+// Only the active platform authority may use Daily Reports. Legacy roles
+// and stored corporate grants can outlive their reporting permissions.
+export function dailyReportBrands(
+  context: Pick<ModuleAccessContext, "access" | "capabilities"> | null,
+): AnalyticsBrand[] {
+  if (!context) return [];
+  const access = context.access;
+  if (
+    access?.version !== 2 ||
+    !access.canManagePlatform ||
+    (access.selectedContext !== "account" &&
+      access.selectedContext !== "platform")
+  )
+    return [];
+  // MOOYAH has a store checklist instead of store-scoped PDF reports.
+  return plumIngestionBrands(context.capabilities).filter(
+    (brand) =>
+      brand === "mooyah" ||
+      access.effectiveModulesByBrand[brand]?.includes("daily-reports"),
   );
 }
 
@@ -141,6 +150,7 @@ export function getModuleAvailableBrands(
   entry: AnalyticsEntry,
   context: ModuleAccessContext,
 ): AnalyticsBrand[] {
+  if (entry.id === "daily-reports") return dailyReportBrands(context);
   const releaseChannel = context.releaseChannel ?? resolveReleaseChannel();
   const hasPreviewCapability =
     context.capabilities.includes("features.preview");
@@ -157,12 +167,7 @@ export function getModuleAvailableBrands(
         (brand) =>
           brand !== "mooyah" ||
           context.access?.version === 2 ||
-          ![
-            "daily-sales",
-            "weekly-sales",
-            "hourly-sales",
-            "daily-reports",
-          ].includes(entry.id),
+          !["daily-sales", "weekly-sales", "hourly-sales"].includes(entry.id),
       )
       .filter((brand) => {
         const required = entry.requiredCapabilityByBrand?.[brand];
@@ -234,30 +239,22 @@ export function getAnalyticsModuleAccess(
         reason: allowed ? "allowed" : "capability_missing",
       };
     }
-    const availableBrands = Object.entries(
-      context.access.effectiveModulesByBrand,
-    )
-      .filter(
-        ([brand, modules]) =>
-          isAnalyticsBrand(brand) &&
-          modules.includes(entry.id) &&
-          !(
-            brand === "mooyah" &&
-            ["reciprofity-recipes", "daily-reports"].includes(entry.id)
-          ),
-      )
-      .map(([brand]) => brand as AnalyticsBrand);
+    const availableBrands =
+      entry.id === "daily-reports"
+        ? dailyReportBrands(context)
+        : Object.entries(context.access.effectiveModulesByBrand)
+            .filter(
+              ([brand, modules]) =>
+                isAnalyticsBrand(brand) &&
+                modules.includes(entry.id) &&
+                !(brand === "mooyah" && entry.id === "reciprofity-recipes"),
+            )
+            .map(([brand]) => brand as AnalyticsBrand);
     if (
       entry.id === "reciprofity-recipes" &&
       context.access.canManagePlatform &&
       context.capabilities.includes("mooyah.recipes.manage") &&
       context.accessibleBrands.includes("mooyah")
-    ) {
-      availableBrands.push("mooyah");
-    }
-    if (
-      entry.id === "daily-reports" &&
-      canManageMooyahComp(context.access, context.capabilities)
     ) {
       availableBrands.push("mooyah");
     }

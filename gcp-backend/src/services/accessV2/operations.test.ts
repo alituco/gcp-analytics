@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import test from "node:test";
 import express from "express";
+import { requireDailyReportAdmin } from "../../middleware/requireDailyReportAdmin";
 import ts from "typescript";
 import {
   classifyAccessOperation,
@@ -201,6 +202,26 @@ test("store options require a ready granted store module, not catalog or DBAC al
   const profiles = classify("GET", "/store-site-profiles");
   assert(profiles?.kind === "module");
   assert.equal(profiles.brandQuery, "brand");
+});
+
+test("legacy report requests without a platform context fail closed", async () => {
+  const app = express();
+  app.get("/reports/daily-flash", requireDailyReportAdmin, (_req, res) =>
+    res.sendStatus(200),
+  );
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const response = await fetch(
+      `http://127.0.0.1:${address.port}/reports/daily-flash`,
+    );
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+  } finally {
+    server.close();
+  }
 });
 
 test("CSV, receipt, PDF aliases and read-like POSTs retain their exact module/action", () => {

@@ -23,6 +23,7 @@ import {
   listDunnDailySalesTrafficExportStores,
 } from "../controllers/dunn.controller";
 import { requireAuth } from "../middleware/requireAuth";
+import { requireDailyReportAdmin } from "../middleware/requireDailyReportAdmin";
 import {
   archiveDunnLtoCampaignController,
   createDunnLtoCampaign,
@@ -284,24 +285,33 @@ dunnRoutes.post(
 dunnRoutes.get(
   "/dunn/plum/report-settings",
   requireAuth,
+  requireDailyReportAdmin,
   getDunnReportSettings,
 );
 dunnRoutes.put(
   "/dunn/plum/report-settings",
   requireAuth,
+  requireDailyReportAdmin,
   putDunnReportSettings,
 );
 dunnRoutes.put(
   "/dunn/plum/report-store-options",
   requireAuth,
+  requireDailyReportAdmin,
   putDunnReportStoreOptions,
 );
 dunnRoutes.get(
   "/dunn/plum/report-readiness",
   requireAuth,
+  requireDailyReportAdmin,
   getDunnReportReadiness,
 );
-dunnRoutes.get("/dunn/plum/report-options", requireAuth, getDunnReportOptions);
+dunnRoutes.get(
+  "/dunn/plum/report-options",
+  requireAuth,
+  requireDailyReportAdmin,
+  getDunnReportOptions,
+);
 dunnRoutes.post(
   "/dunn/plum/daily-labor-report",
   requireAuth,
@@ -312,22 +322,36 @@ dunnRoutes.post("/dunn/plum/labor-trends", requireAuth, getDunnPlumLaborTrends);
 dunnRoutes.post(
   "/dunn/plum/daily-sales-pdf",
   requireAuth,
+  requireDailyReportAdmin,
   downloadDunnSalesReport,
 );
 dunnRoutes.post(
   "/dunn/plum/daily-traffic-pdf",
   requireAuth,
+  requireDailyReportAdmin,
   downloadDunnTrafficReport,
 );
 dunnRoutes.post(
   "/dunn/plum/wtd-summary-pdf",
   requireAuth,
+  requireDailyReportAdmin,
   downloadDunnWtdReport,
 );
 dunnRoutes.post(
   "/dunn/plum/daily-comparison-pdf",
   requireAuth,
+  requireDailyReportAdmin,
   downloadDunnDailyComparisonReport,
 );
-dunnRoutes.post("/dunn/plum/manual-send", requireAuth, sendDunnReportManually);
-dunnRoutes.get("/dunn/plum/report-runs", requireAuth, getDunnReportRuns);
+dunnRoutes.post(
+  "/dunn/plum/manual-send",
+  requireAuth,
+  requireDailyReportAdmin,
+  sendDunnReportManually,
+);
+dunnRoutes.get(
+  "/dunn/plum/report-runs",
+  requireAuth,
+  requireDailyReportAdmin,
+  getDunnReportRuns,
+);

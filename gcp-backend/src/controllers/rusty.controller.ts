@@ -8,7 +8,6 @@ import {
 import { validHourlyWeekday } from "../utils/hourlyWeekday";
 import { auditUser } from "../services/auth/impersonation";
 import { createAccessDeliveryGuard } from "../services/accessV2/delivery";
-import { canReadAccessModule } from "../services/accessV2/readBoundary";
 import { getAccessExecution } from "../services/accessV2/runtime";
 /**
  * Rusty Taco controller — Express request handlers.
@@ -629,13 +628,7 @@ async function resolvePlumAdminScope(
     mooyah: "mooyah.plum.admin",
   } as const;
   const cap = requireCapability(scoped.authz, capabilities[brandKey]);
-  if (
-    !cap.ok &&
-    !(
-      brandKey === RUSTY_BRAND_KEY &&
-      canReadAccessModule("daily-reports", RUSTY_BRAND_KEY)
-    )
-  ) {
+  if (!cap.ok) {
     res.status(cap.status).json({
       error: cap.error,
       detail: cap.detail,

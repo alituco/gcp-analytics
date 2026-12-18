@@ -251,6 +251,14 @@ describe(
         cookie: `${env.COOKIE_NAME}=${token}`,
       };
     }
+    async function platformAdmin(opaque = false) {
+      const who = await account(opaque);
+      await db.query(
+        "INSERT INTO platform_admin_assignments(user_id,is_active) VALUES($1,true)",
+        [who.userId],
+      );
+      return who;
+    }
     async function pending(cookie: string, csv = false) {
       generated = deferred();
       release = deferred();
@@ -261,7 +269,7 @@ describe(
           method: csv ? "POST" : "GET",
           headers: {
             Cookie: cookie,
-            "X-Access-Context": "staff",
+            "X-Access-Context": csv ? "staff" : "platform",
             Origin: fixtureOrigin,
             "Content-Type": "application/json",
           },
@@ -314,7 +322,7 @@ describe(
       );
     }
     test("unchanged opaque-session authority delivers the completed PDF privately", async () => {
-      const who = await account(true);
+      const who = await platformAdmin(true);
       const { response } = await pending(who.cookie);
       release.resolve();
       const result = await response;
@@ -369,17 +377,17 @@ describe(
       );
       await denied(response);
     });
-    test("revoking a module while PDF generation waits discards its bytes", async () => {
-      const who = await account();
+    test("revoking platform access discards an in-flight PDF even with stale staff grants", async () => {
+      const who = await platformAdmin();
       const { response } = await pending(who.cookie);
       await db.query(
-        "DELETE FROM staff_module_grants WHERE profile_id=$1 AND module_id='daily-reports'",
-        [who.profileId],
+        "UPDATE platform_admin_assignments SET is_active=false WHERE user_id=$1",
+        [who.userId],
       );
       await denied(response);
     });
     test("global account disable while generation waits discards its bytes", async () => {
-      const who = await account();
+      const who = await platformAdmin();
       const { response } = await pending(who.cookie);
       await db.query("UPDATE users SET is_active=false WHERE id=$1", [
         who.userId,
@@ -387,7 +395,7 @@ describe(
       await denied(response);
     });
     test("a committed ownership transfer invalidates the original snapshot before delivery", async () => {
-      const who = await account();
+      const who = await platformAdmin();
       const { response } = await pending(who.cookie);
       const client = await db.connect();
       try {
@@ -414,7 +422,7 @@ describe(
       await denied(response);
     });
     test("opaque-session logout while generation waits discards its bytes", async () => {
-      const who = await account(true);
+      const who = await platformAdmin(true);
       const { response } = await pending(who.cookie);
       await db.query(
         "UPDATE auth_sessions SET revoked_at=clock_timestamp() WHERE id=$1",
@@ -423,7 +431,7 @@ describe(
       await denied(response);
     });
     test("expired opaque sessions cannot receive completed artifacts", async () => {
-      const who = await account(true);
+      const who = await platformAdmin(true);
       const { response } = await pending(who.cookie);
       await db.query(
         "UPDATE auth_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
@@ -432,7 +440,7 @@ describe(
       await denied(response);
     });
     test("a legacy credential cutoff also closes a staged-v2 in-flight export", async () => {
-      const who = await account();
+      const who = await platformAdmin();
       const { response } = await pending(who.cookie);
       await db.query(
         "UPDATE users SET legacy_auth_valid_after=clock_timestamp() WHERE id=$1",
@@ -441,17 +449,13 @@ describe(
       await denied(response);
     });
     test("a new otherwise-authorized context cannot repurpose an in-flight artifact", async () => {
-      const who = await account();
-      await db.query(
-        "INSERT INTO platform_admin_assignments(user_id) VALUES($1)",
-        [who.userId],
-      );
+      const who = await platformAdmin();
       const { response } = await pending(who.cookie);
-      activeRequest.headers["x-access-context"] = "platform";
+      activeRequest.headers["x-access-context"] = "account";
       await denied(response);
     });
     test("readiness removed during generation prevents delivery", async () => {
-      const who = await account();
+      const who = await platformAdmin();
       const { response } = await pending(who.cookie);
       const prior = ACCESS_MANIFEST["daily-reports"].readiness.rusty_taco;
       try {
@@ -466,7 +470,7 @@ describe(
       }
     });
     test("missing authorization metadata returns a generic503 without artifact headers", async () => {
-      const who = await account();
+      const who = await platformAdmin();
       const { response } = await pending(who.cookie);
       await db.query(
         "ALTER TABLE staff_access_profiles RENAME TO unavailable_profiles_fixture",
@@ -478,6 +482,15 @@ describe(
           "ALTER TABLE unavailable_profiles_fixture RENAME TO staff_access_profiles",
         );
       }
+    });
+    test("revoking a staff module during CSV generation discards the export", async () => {
+      const who = await account();
+      const { response } = await pending(who.cookie, true);
+      await db.query(
+        "DELETE FROM staff_module_grants WHERE profile_id=$1 AND module_id='item-sales'",
+        [who.profileId],
+      );
+      await denied(response);
     });
     for (const change of ["version=2", "archived_at=now()"]) {
       test(`saved-group ${change} during CSV generation discards the stale export`, async () => {

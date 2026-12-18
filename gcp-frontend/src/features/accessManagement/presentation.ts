@@ -24,6 +24,98 @@ export function corporateGrants(
   });
 }
 
+export type StaffDraft = {
+  profileKind: "corporate_viewer" | "custom_staff";
+  brandMode: "all" | "selected";
+  brandKeys: string[];
+  moduleGrants: StaffProfile["grants"];
+  isActive: boolean;
+};
+export const staffDraft = (
+  modules: Overview["modules"],
+  profile?: StaffProfile,
+): StaffDraft => ({
+  profileKind: profile?.profile_kind ?? "corporate_viewer",
+  brandMode: profile?.brand_mode ?? "selected",
+  brandKeys: profile?.brands ?? [],
+  moduleGrants: corporateGrants(profile?.grants ?? [], modules),
+  isActive: profile?.is_active ?? true,
+});
+
+function staffReportScope(draft: StaffDraft, modules: Overview["modules"]) {
+  const reads = new Set(
+    draft.moduleGrants
+      .filter((g) => g.action === "read")
+      .map((g) => g.moduleId),
+  );
+  const mooyah =
+    draft.brandMode === "selected" && draft.brandKeys.includes("mooyah");
+  const available =
+    mooyah && draft.profileKind === "corporate_viewer"
+      ? Object.keys(modules).filter((id) => {
+          const definition = modules[id];
+          return (
+            definition.corporateEligible &&
+            definition.corporateEligibleByBrand?.mooyah === "selected" &&
+            definition.readiness.mooyah === "ready" &&
+            definition.actions.includes("read")
+          );
+        })
+      : [];
+  const mooyahReads = available.filter((id) => reads.has(id));
+  return {
+    reads,
+    mooyah,
+    available,
+    mooyahReads,
+    mooyahOnly: mooyah && draft.brandKeys.length === 1,
+    warning: mooyah && !mooyahReads.length,
+  };
+}
+
+// Grants are shared across the profile. Keep prior choices visible for
+// removal even when they no longer apply to the selected brand.
+export function staffReports(draft: StaffDraft, modules: Overview["modules"]) {
+  const { reads, mooyah, available, mooyahOnly, warning } = staffReportScope(
+    draft,
+    modules,
+  );
+  const selected = [
+    ...new Set(
+      corporateGrants(draft.moduleGrants, modules).map((g) => g.moduleId),
+    ),
+  ];
+  const options = Object.entries(modules)
+    .filter(
+      ([id, definition]) =>
+        definition.corporateEligible &&
+        (!mooyahOnly || available.includes(id) || selected.includes(id)),
+    )
+    .map(([id, definition]) => {
+      let label = moduleName(id);
+      if (mooyah && !available.includes(id))
+        label += " (unavailable for MOOYAH)";
+      else if (selected.includes(id) && !reads.has(id))
+        label += " (export only)";
+      else if (!Object.values(definition.readiness).includes("ready"))
+        label += " (not available yet)";
+      return { value: id, label };
+    });
+  let notice = "";
+  if (mooyah) {
+    if (draft.profileKind !== "corporate_viewer")
+      notice =
+        "Select Corporate Viewer under Advanced profile settings to give access to MOOYAH sales.";
+    else if (!available.length) notice = "No MOOYAH reports are available.";
+    else {
+      const names = new Intl.ListFormat("en").format(available.map(moduleName));
+      notice = `MOOYAH supports ${names}. Each report includes all reporting stores, including franchisees. Other report selections do not apply to MOOYAH.`;
+      if (warning) notice += " No MOOYAH reports are selected for viewing.";
+    }
+  }
+  return { selected, options, notice, warning };
+}
+
 export type PeopleFilter =
   | "all"
   | "staff"
@@ -53,6 +145,9 @@ export function personPresentation(user: User, overview: Overview) {
   const profile = overview.staffProfiles.find(
     (p) => String(p.user_id) === String(user.id),
   );
+  const reporting = profile?.is_active
+    ? staffReportScope(staffDraft(overview.modules, profile), overview.modules)
+    : null;
   const memberships = membershipsFor(overview, user.id);
   const effective = memberships.filter(memberIsEffective);
   const isStaff = Boolean(user.platform_admin || profile || user.dbac_access);
@@ -83,10 +178,10 @@ export function personPresentation(user: User, overview: Overview) {
       descriptions.push(
         "Can manage all people, franchisees, reports, and settings.",
       );
-    if (profile?.is_active) {
+    if (profile?.is_active && reporting) {
       const brands =
         profile.brand_mode === "all"
-          ? "all current and future brands"
+          ? "all current and future brands except MOOYAH"
           : profile.brands
               .map(
                 (key) =>
@@ -94,16 +189,21 @@ export function personPresentation(user: User, overview: Overview) {
                     ?.display_name ?? key,
               )
               .join(", ") || "no brands";
-      const reports = [
-        ...new Set(
-          corporateGrants(profile.grants, overview.modules)
-            .filter((g) => g.action === "read")
-            .map((g) => g.moduleId),
-        ),
-      ];
-      descriptions.push(
-        `Can view ${reports.length} assigned ${reports.length === 1 ? "report" : "reports"} for ${brands}, where available.`,
-      );
+      const count = reporting.mooyahOnly
+        ? reporting.mooyahReads.length
+        : reporting.reads.size;
+      if (!reporting.mooyahOnly || count)
+        descriptions.push(
+          `Can view ${count} assigned ${count === 1 ? "report" : "reports"} for ${brands}, where available.`,
+        );
+      if (reporting.warning)
+        descriptions.push(
+          "No MOOYAH reports are available through this profile.",
+        );
+      else if (!reporting.mooyahOnly && reporting.mooyahReads.length)
+        descriptions.push(
+          `MOOYAH includes ${reporting.mooyahReads.map(moduleName).join(", ")}.`,
+        );
     }
     if (effective.length)
       descriptions.push(
@@ -120,13 +220,17 @@ export function personPresentation(user: User, overview: Overview) {
   }
   const brandKeys = new Set<string>();
   if (user.is_active && user.authorization_version === 2) {
-    if (
-      user.platform_admin ||
-      (profile?.is_active && profile.brand_mode === "all")
-    )
+    if (user.platform_admin)
       overview.brands.forEach((b) => brandKeys.add(b.brand_key));
-    else if (profile?.is_active)
-      profile.brands.forEach((key) => brandKeys.add(key));
+    else if (profile?.is_active && reporting) {
+      const keys =
+        profile.brand_mode === "all"
+          ? overview.brands.map((b) => b.brand_key)
+          : profile.brands;
+      for (const key of keys)
+        if (key !== "mooyah" || reporting.mooyahReads.length)
+          brandKeys.add(key);
+    }
     for (const member of effective)
       for (const store of overview.stores) {
         const owned =

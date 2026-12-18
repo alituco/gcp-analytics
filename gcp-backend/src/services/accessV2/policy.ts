@@ -241,6 +241,7 @@ export function authorizeModuleOperation(
     operation.moduleId,
     manifest,
     operation.brandKey,
+    context.kind === "staff" ? context.profile : undefined,
   );
   if (!definition) return deny("unknown_module");
   if (!(definition.actions as readonly string[]).includes(operation.action))

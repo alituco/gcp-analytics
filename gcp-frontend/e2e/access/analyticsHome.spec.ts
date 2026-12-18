@@ -185,6 +185,16 @@ test("platform home separates reports and administration in the scoped design", 
       .getByRole("region", { name: "Admin tools", exact: true })
       .getByRole("link", { name: /ezCater Connection/ }),
   ).toBeVisible();
+  await expect(
+    home
+      .getByRole("region", { name: "Admin tools", exact: true })
+      .getByRole("link", { name: /Daily Reports/ }),
+  ).toBeVisible();
+  await expect(
+    home
+      .getByRole("region", { name: "Reports", exact: true })
+      .getByRole("link", { name: /Daily Reports/ }),
+  ).toHaveCount(0);
   const plum = home
     .getByRole("region", { name: "Admin tools", exact: true })
     .getByRole("link", { name: /Plum Ingestion Settings/ });
