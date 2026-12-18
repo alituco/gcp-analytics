@@ -48,6 +48,7 @@ export interface TimeHorizonResponse {
   sales: number;
   trafficCount: number;
   varianceToLY: number | null;
+  coverage: import("../services/sales/comparableHorizons").HorizonCoverage;
   varianceToIndustry: number;
 }
 

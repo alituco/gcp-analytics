@@ -5,6 +5,7 @@ import {
 } from "../accessV2/sqlScope";
 import { getAccessExecution } from "../accessV2/runtime";
 import { useSharedSales } from "../sales/dashboardSources";
+import { buildSalesHorizons } from "../sales/comparableHorizons";
 import {
   momosCoversRequestedStores,
   momosReadableStoreNumbers,
@@ -29,6 +30,7 @@ import {
   aggregateRustyAuthoritativeRowsByDate,
   aggregateRustyAuthoritativeRowsByStore,
   buildRustyDaypartCoverage,
+  rustyHorizonDays,
   type RustyDashboardDailyRow,
   type RustyDaypartCoverage,
   type RustyHourlyCoverageRow,
@@ -2875,82 +2877,19 @@ async function fetchTimeHorizons(
   systemStoreIds?: number[],
 ): Promise<TimeHorizonResponse[]> {
   const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
-  const horizons = [
-    {
-      label: "PTD" as const,
-      startDate: fiscalBounds.ptd.startDate,
-      endDate: fiscalBounds.ptd.endDate,
-      lyStartDate: fiscalBounds.lyPtd.startDate,
-      lyEndDate: fiscalBounds.lyPtd.endDate,
-    },
-    {
-      label: "QTD" as const,
-      startDate: fiscalBounds.qtd.startDate,
-      endDate: fiscalBounds.qtd.endDate,
-      lyStartDate: fiscalBounds.lyQtd.startDate,
-      lyEndDate: fiscalBounds.lyQtd.endDate,
-    },
-    {
-      label: "YTD" as const,
-      startDate: fiscalBounds.ytd.startDate,
-      endDate: fiscalBounds.ytd.endDate,
-      lyStartDate: fiscalBounds.lyYtd.startDate,
-      lyEndDate: fiscalBounds.lyYtd.endDate,
-    },
-  ];
-
-  // The three fiscal horizons are nested. Fetch current and LY envelopes once
-  // each, then aggregate the requested windows in memory (two fixed queries,
-  // rather than one query per horizon and comparison period).
-  const currentStart = horizons.reduce(
-    (earliest, horizon) =>
-      horizon.startDate < earliest ? horizon.startDate : earliest,
-    horizons[0].startDate,
-  );
-  const currentEnd = horizons.reduce(
-    (latest, horizon) => (horizon.endDate > latest ? horizon.endDate : latest),
-    horizons[0].endDate,
-  );
-  const lyStart = horizons.reduce(
-    (earliest, horizon) =>
-      horizon.lyStartDate < earliest ? horizon.lyStartDate : earliest,
-    horizons[0].lyStartDate,
-  );
-  const lyEnd = horizons.reduce(
-    (latest, horizon) =>
-      horizon.lyEndDate > latest ? horizon.lyEndDate : latest,
-    horizons[0].lyEndDate,
-  );
-
-  const [currentRows, lastYearRows] = await Promise.all([
-    fetchAuthoritativeDailyRows(
-      currentStart,
-      currentEnd,
-      systemStoreIds ?? storeIds,
-    ),
-    fetchAuthoritativeDailyRows(lyStart, lyEnd, systemStoreIds ?? storeIds),
+  const scope = systemStoreIds ?? storeIds;
+  const { ytd, lyYtd } = fiscalBounds;
+  const [currentRows, priorRows] = await Promise.all([
+    fetchAuthoritativeDailyRows(ytd.startDate, ytd.endDate, scope),
+    fetchAuthoritativeDailyRows(lyYtd.startDate, lyYtd.endDate, scope),
   ]);
-
-  return horizons.map((horizon) => {
-    const current = aggregateRustyAuthoritativeRows(currentRows, {
-      startDate: horizon.startDate,
-      endDate: horizon.endDate,
-    });
-    const lastYear = aggregateRustyAuthoritativeRows(lastYearRows, {
-      startDate: horizon.lyStartDate,
-      endDate: horizon.lyEndDate,
-    });
-    const sales = c2d(current.netSalesCents);
-    const lySales = c2d(lastYear.netSalesCents);
-
-    return {
-      horizon: horizon.label,
-      sales,
-      trafficCount: current.checkCount,
-      varianceToLY: reportComparablePctChange(sales, lySales),
-      varianceToIndustry: 0, // no industry data
-    };
-  });
+  return buildSalesHorizons(
+    BRAND_KEY,
+    fiscalBounds,
+    rustyHorizonDays(currentRows),
+    rustyHorizonDays(priorRows),
+    scope,
+  );
 }
 
 // ── internal: leaderboard ───────────────────────────────────────────────────

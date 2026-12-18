@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { mooyahStoreHorizons } from "../services/sales/comparableHorizons";
 import {
   readMooyahSales,
   SalesScopeError,
@@ -144,6 +145,9 @@ export function getMooyahSales(view: MooyahSalesView) {
         includeRevenueCenters === "1",
       );
       if (!lookback) return response.json(report);
+      let horizonComparisons:
+        | ReturnType<typeof mooyahStoreHorizons>
+        | undefined;
       let fiscal: Partial<Record<"PTD" | "QTD" | "YTD", string>> = {};
       try {
         const bounds = await getDailyFlashFiscalBounds("mooyah", report.date);
@@ -152,6 +156,9 @@ export function getMooyahSales(view: MooyahSalesView) {
           QTD: bounds.qtd.startDate,
           YTD: bounds.ytd.startDate,
         };
+        if (view === "daily" && report.start <= bounds.ytd.startDate) {
+          horizonComparisons = mooyahStoreHorizons(bounds, report);
+        }
       } catch (error) {
         if (
           !(
@@ -164,6 +171,7 @@ export function getMooyahSales(view: MooyahSalesView) {
       return response.json({
         ...report,
         fiscal,
+        horizonComparisons,
         ...(view === "daily"
           ? { daypartProfile: getDaypartProfile("mooyah") }
           : {}),

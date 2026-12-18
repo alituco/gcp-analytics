@@ -11,6 +11,7 @@ import {
   aggregateRustyAuthoritativeRowsByStore,
   buildRustyDaypartCoverage,
   getValidRustyStoreIds,
+  rustyHorizonDays,
 } from "./rustyAuthoritativeDashboardMetrics";
 
 function dailyRow(
@@ -63,6 +64,10 @@ test("authoritative dashboard aggregates use resolved sales and traffic", () => 
     }),
   ];
 
+  assert.deepEqual(rustyHorizonDays(rows), [
+    { storeKey: "3848", date: "2026-08-30", netCents: 10001, checks: 12 },
+    { storeKey: "3959", date: "2026-08-30", netCents: 8025, checks: 8 },
+  ]);
   assert.deepEqual(aggregateRustyAuthoritativeRows(rows), {
     netSalesCents: 18026,
     checkCount: 20,

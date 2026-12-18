@@ -217,3 +217,70 @@ test("MOOYAH Weekly Sales gets trend and scoped Channel Mix from one weekly requ
     },
   ]);
 });
+
+test("time horizon store filters combine matched cents and retain all reported totals", () => {
+  const facts = {
+    ...report,
+    days: [report.days[0], { ...report.days[0], storeId: 67, netCents: 295 }],
+    fiscal: { YTD: "2026-01-05" },
+    horizonComparisons: [
+      {
+        storeId: 41,
+        horizon: "YTD" as const,
+        netCents: 1295,
+        checks: 2,
+        matchedNetCents: 1000,
+        priorNetCents: 500,
+        coverage: {
+          eligibleDays: 3,
+          matchedDays: 2,
+          excludedDays: 4,
+          comparisonStart: "2026-01-09",
+          storeCount: 1,
+        },
+      },
+      {
+        storeId: 67,
+        horizon: "YTD" as const,
+        netCents: 295,
+        checks: 2,
+        matchedNetCents: 200,
+        priorNetCents: 1000,
+        coverage: {
+          eligibleDays: 7,
+          matchedDays: 2,
+          excludedDays: 0,
+          comparisonStart: "2026-01-05",
+          storeCount: 1,
+        },
+      },
+    ],
+  };
+  const selected = (keys?: number[]) =>
+    dailyWidgets(facts, keys, "1D", "1D", "1D").horizons;
+  assert.deepEqual(selected(), [
+    {
+      horizon: "YTD",
+      sales: 15.9,
+      trafficCount: 4,
+      varianceToLY: -20,
+      coverage: {
+        eligibleDays: 10,
+        matchedDays: 4,
+        excludedDays: 4,
+        comparisonStart: null,
+        storeCount: 2,
+      },
+    },
+  ]);
+  assert.deepEqual(selected([101]), [
+    {
+      horizon: "YTD",
+      sales: 12.95,
+      trafficCount: 2,
+      varianceToLY: 100,
+      coverage: facts.horizonComparisons[0].coverage,
+    },
+  ]);
+  assert.deepEqual(selected([999]), []);
+});

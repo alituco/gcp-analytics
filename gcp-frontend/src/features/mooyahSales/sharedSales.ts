@@ -27,6 +27,15 @@ type Facts = SalesReport & {
     netCents: number;
     checks: number;
   }[];
+  horizonComparisons?: {
+    horizon: TimeHorizonData["horizon"];
+    storeId: number;
+    netCents: number;
+    checks: number;
+    matchedNetCents: number;
+    priorNetCents: number;
+    coverage: NonNullable<TimeHorizonData["coverage"]>;
+  }[];
   fiscal?: Partial<Record<"PTD" | "QTD" | "YTD", string>>;
 };
 type Row = Facts["days"][number];
@@ -335,6 +344,71 @@ export function mooyahWeeklyChannelMix(
   };
 }
 
+// Store selection is local to the MOOYAH dashboard. Combine cents, never
+// store percentages, and keep the displayed period totals independent.
+function timeHorizons(report: Facts, keys?: number[]) {
+  const horizons: TimeHorizonData[] = [];
+  const ids = new Set(
+    report.stores
+      .filter((store) => !keys || keys.includes(Number(store.storeKey)))
+      .map((store) => store.id),
+  );
+  for (const horizon of ["PTD", "QTD", "YTD"] as const) {
+    const start = report.fiscal?.[horizon];
+    if (!start) continue;
+    if (!report.horizonComparisons) {
+      // Older responses have no per-store calendar or coverage information.
+      const v = span(report, start, report.date, keys);
+      if (v.rows.length)
+        horizons.push({
+          horizon,
+          sales: v.sales / 100,
+          trafficCount: v.traffic,
+          varianceToLY: change(v.sales, v.prior?.sales),
+        });
+      continue;
+    }
+    const parts = report.horizonComparisons.filter(
+      (part) => part.horizon === horizon && ids.has(part.storeId),
+    );
+    if (
+      !parts.length ||
+      (!parts.some((part) => part.coverage.matchedDays > 0) &&
+        !report.days.some((day) => day.date >= start && ids.has(day.storeId)))
+    )
+      continue;
+    let sales = 0,
+      trafficCount = 0,
+      matched = 0,
+      prior = 0;
+    const coverage: NonNullable<TimeHorizonData["coverage"]> = {
+      matchedDays: 0,
+      eligibleDays: 0,
+      excludedDays: 0,
+      storeCount: parts.length,
+      comparisonStart:
+        parts.length === 1 ? parts[0].coverage.comparisonStart : null,
+    };
+    for (const part of parts) {
+      sales += part.netCents;
+      trafficCount += part.checks;
+      matched += part.matchedNetCents;
+      prior += part.priorNetCents;
+      coverage.matchedDays += part.coverage.matchedDays;
+      coverage.eligibleDays += part.coverage.eligibleDays;
+      coverage.excludedDays += part.coverage.excludedDays;
+    }
+    horizons.push({
+      horizon,
+      sales: sales / 100,
+      trafficCount,
+      varianceToLY: change(matched, prior),
+      coverage,
+    });
+  }
+  return horizons;
+}
+
 export function dailyWidgets(
   r: Facts,
   keys: number[] | undefined,
@@ -478,23 +552,10 @@ export function dailyWidgets(
         : [];
     })
     .sort((a, b) => b.sales - a.sales);
-  const horizons: TimeHorizonData[] = [];
-  for (const horizon of ["PTD", "QTD", "YTD"] as const) {
-    const start = r.fiscal?.[horizon];
-    if (!start) continue;
-    const v = span(r, start, asOf, keys);
-    if (v.rows.length)
-      horizons.push({
-        horizon,
-        sales: v.sales / 100,
-        trafficCount: v.traffic,
-        varianceToLY: change(v.sales, v.prior?.sales),
-      });
-  }
   return {
     kpis,
     trend: [...byDate.values()],
-    horizons,
+    horizons: timeHorizons(r, keys),
     top: ranked.slice(0, 5),
     bottom: ranked.slice(-5).reverse(),
   };

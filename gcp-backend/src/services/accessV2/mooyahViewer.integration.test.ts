@@ -208,6 +208,55 @@ test(
       );
       await get(`${path}&storeId=${plumId}`, "franchisee", 403);
     }
+    // The daily page requests enough history for a 53-week fiscal year.
+    // Keep the comparison amounts inside the same store and date permissions.
+    await db.query(`
+      ALTER TABLE mooyah_plum_franchisees ADD COLUMN groups jsonb;
+      CREATE TABLE mooyah_plum_revenue_centers(store_id bigint, business_date date, centers jsonb);
+      CREATE TABLE fiscal_periods(brand_key text, fiscal_year int, period_number int, quarter_number int, start_date date, end_date date);
+      INSERT INTO fiscal_periods VALUES ('mooyah',2026,1,1,'2026-12-07','2027-01-03');
+      INSERT INTO sales_history.sales_daily
+        SELECT brand_key,id,DATE '2025-12-09','plum_pos',2000,2150,150,3 FROM stores WHERE display_name='Other Plum';
+    `);
+    const daily = sales("daily") + "&lookback=371";
+    const { horizonComparisons } = await get(daily, "staff");
+    assert.equal(horizonComparisons.length, 6);
+    assert.deepEqual(
+      horizonComparisons.find(
+        (part: { storeId: number; horizon: string }) =>
+          part.storeId === plumId && part.horizon === "QTD",
+      ),
+      {
+        storeId: plumId,
+        horizon: "QTD",
+        netCents: 2200,
+        checks: 2,
+        matchedNetCents: 2200,
+        priorNetCents: 2000,
+        coverage: {
+          matchedDays: 1,
+          eligibleDays: 2,
+          excludedDays: 0,
+          comparisonStart: "2026-12-07",
+          storeCount: 1,
+        },
+      },
+    );
+    const restricted = await get(daily, "franchisee");
+    assert.deepEqual(
+      restricted.horizonComparisons.map(
+        (part: { storeId: number }) => part.storeId,
+      ),
+      [storeId, storeId, storeId],
+    );
+    const selectedStore = await get(daily + "&storeId=" + plumId, "staff");
+    assert.deepEqual(
+      selectedStore.horizonComparisons.map(
+        (part: { storeId: number }) => part.storeId,
+      ),
+      [plumId, plumId, plumId],
+    );
+
     // Reuse the same cookies. Revoking one module leaves other sales intact.
     await db.query(
       "DELETE FROM staff_module_grants WHERE module_id='hourly-sales'",

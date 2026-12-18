@@ -275,6 +275,29 @@ for (const [grain, title] of [
                 })),
               },
       };
+      if (grain === "daily") {
+        return route.fulfill({
+          json: {
+            ...report,
+            fiscal: { YTD: "2026-01-05" },
+            horizonComparisons: stores.map(({ id }) => ({
+              horizon: "YTD",
+              storeId: id,
+              netCents: id === 21 ? 3215 : 0,
+              checks: id === 21 ? 3 : 0,
+              matchedNetCents: id === 21 ? 2000 : 0,
+              priorNetCents: id === 21 ? 2500 : 0,
+              coverage: {
+                storeCount: 1,
+                eligibleDays: 3,
+                matchedDays: id === 21 ? 2 : 0,
+                excludedDays: 1,
+                comparisonStart: "2026-04-06",
+              },
+            })),
+          },
+        });
+      }
       return route.fulfill({
         json:
           grain === "hourly"
@@ -297,6 +320,19 @@ for (const [grain, title] of [
         .getByRole("option", { name: /Preview South/ })
         .first()
         .waitFor({ state: "attached" });
+      const table = page.locator(".time-horizon-grid-table");
+      await expect(table).toContainText("2/6 store-days");
+      await page
+        .locator(".daily-sales-header__store-select")
+        .selectOption("901");
+      await expect(table).toContainText("Since Apr 6 · 2/3 days · 1 missing");
+      await expect(table).toContainText("-20.0%");
+      await expect(
+        table.getByRole("cell", { name: "$32", exact: true }),
+      ).toBeVisible();
+      expect(
+        requests.some((url) => url.searchParams.get("lookback") === "371"),
+      ).toBe(true);
     }
     if (grain === "weekly")
       await expect(
