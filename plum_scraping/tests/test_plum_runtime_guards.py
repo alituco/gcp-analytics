@@ -452,6 +452,37 @@ class ToastStoreIsolationTests(unittest.TestCase):
             self.assertEqual([(c.kwargs["driver"], c.kwargs["token"]) for c in fetch.call_args_list],
                              [(d, "D"), (e, "E"), (e, "E2"), (d, "D"), (e, "E2")])
 
+    def test_report_redirect_reauthenticates_only_that_store_on_next_request(self) -> None:
+        d, e = mock.MagicMock(), mock.MagicMock()
+        for driver in (d, e):
+            driver.current_url = toast_metrics.TOAST_HOME_URL
+            driver.execute_script.return_value = 1
+        ok = {"httpStatus": 200}
+        redirect = toast_metrics.ToastAuthenticationRequired("login redirect")
+        with (
+            mock.patch.object(toast_metrics, "build_driver", side_effect=[d, e]) as build,
+            mock.patch.object(toast_metrics, "ensure_logged_in") as login,
+            mock.patch.object(toast_metrics, "capture_bearer_token", side_effect=["D", "E", "E2"]),
+            mock.patch.object(
+                toast_metrics, "request_sales_summary_report",
+                side_effect=[ok, ok, redirect, ok, ok],
+            ) as fetch,
+        ):
+            self.assertEqual(self.post("3959")[0], 200)
+            self.assertEqual(self.post("3973")[0], 200)
+            status, error = self.post("3973")
+            self.assertEqual(status, 503)
+            self.assertEqual(error["error"], "toast_authentication_required")
+            self.assertEqual(error["toastBrowser"]["state"], "auth_required")
+            self.assertTrue(error["toastBrowser"]["browserStarted"])
+            self.assertEqual(self.post("3959")[0], 200)
+            self.assertEqual(self.post("3973")[0], 200)
+            self.assertEqual(build.call_count, 2)
+            e.quit.assert_not_called()
+            self.assertEqual([c.args[0] for c in login.call_args_list], [d, e, e])
+            self.assertEqual([c.kwargs["token"] for c in fetch.call_args_list],
+                             ["D", "E", "E", "D", "E2"])
+
     def test_unsupported_store_never_reaches_queue_or_credentials(self) -> None:
         with mock.patch.object(host_service._request_queue, "acquire") as acquire:
             for bad in ("../3959", "03973", "3973 ", "3974", 3973, "0", "", None):

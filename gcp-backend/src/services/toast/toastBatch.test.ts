@@ -256,3 +256,18 @@ test("a dry run shares its remaining budget across stores", async (t) => {
   assert.equal(result.rowsFinalized, 1);
   assert.equal(result.failedRows[0].reason, date + ":toast_timeout");
 });
+
+test("incomplete Dulles 2 hours cannot replace previously saved sales", async () => {
+  for (const field of ["netSales", "orderCount"] as const) {
+    intercept = (p) => {
+      if (p.storeKey === "3973")
+        p.results[0].responseBody.trendsByHour[0][field] += 1;
+    };
+    const result = await ingest(d, e);
+    assert.equal(result.rowsFailed, 1);
+    assert.equal(result.failedRows[0].storeKey, "3973");
+    assert.equal(result.rowsFinalized, 1);
+    assert.ok(saved.every((id) => id === d.store_id));
+    assert.ok(hours.every((id) => id === d.store_id));
+  }
+});

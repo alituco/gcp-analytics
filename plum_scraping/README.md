@@ -433,3 +433,20 @@ Notes:
 - By default, dates with an already-`succeeded` run are skipped.
 - Use `--force` to re-run dates.
 - Use `--dry-run` to preview actions.
+
+### Dulles account verification during rollout
+
+The production deploy can provision the second account from temporary
+`TOAST_3973_EMAIL` and `TOAST_3973_PASSWORD` Actions secrets. Supply both
+only for provisioning. The installer reads them on stdin, refuses a
+conflicting account, and persists the pair in the root-only service
+environment. Subsequent deployments preserve this pair without requiring
+Actions secrets. Remove the temporary secrets after host provisioning.
+
+On that deployment the backend runs `node dist/scripts/verify_toast_accounts.js`
+against the latest common completed trading day in PostgreSQL. Prepare
+the inactive store and history first. The check requests both locations
+separately, checks scope, day totals and every hour, and writes no sales or
+emails. An optional YYYY-MM-DD argument selects a specific completed day.
+A failure in this final step leaves the deployment in place. Keep the new
+store out of the scheduled list until the check succeeds.

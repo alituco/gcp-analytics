@@ -290,6 +290,23 @@ function sumField(value: unknown, names: string[]): number | null {
   return found ? total : null;
 }
 
+function hourlyMatchesDay({
+  hourly,
+  netSales,
+  transCount,
+}: Pick<ParsedToastMetrics, "hourly" | "netSales" | "transCount">): boolean {
+  const cents = hourly.reduce(
+    (sum, row) => sum + Math.round(Number(row.netSales) * 100),
+    0,
+  );
+  const orders = hourly.reduce((sum, row) => sum + (row.transCount ?? 0), 0);
+  return (
+    netSales !== null &&
+    cents === Math.round(Number(netSales) * 100) &&
+    orders === transCount
+  );
+}
+
 function parseSalesSummaryReport(
   result: ToastMetricsHostResult,
 ): ParsedToastMetrics {
@@ -373,20 +390,12 @@ function parseSalesSummaryReport(
   // Toast can explicitly return a null sale for an hour with orders.
   // Preserve that null only when all sales and orders reconcile to the day.
   if (hourly.some((row) => row.netSales === null)) {
-    const cents = hourly.reduce(
-      (sum, row) =>
-        sum +
-        (row.netSales === null ? 0 : Math.round(Number(row.netSales) * 100)),
-      0,
-    );
-    const orders = hourly.reduce((sum, row) => sum + (row.transCount ?? 0), 0);
     if (
       !completeForDailySales ||
       hourRows.some(
         (row) => row.netSales !== null && nullableMoney(row.netSales) === null,
       ) ||
-      cents !== Math.round(Number(netSales) * 100) ||
-      orders !== transCount
+      !hourlyMatchesDay({ hourly, netSales, transCount })
     )
       throw new Error("Toast hourly totals are incomplete");
   }
@@ -499,6 +508,28 @@ function parseToastMetrics(
   };
 }
 
+// Used by the scheduled import and by the non-writing account check.
+export function parseStoreReport(
+  route: DbToastStoreRoute,
+  response: ToastMetricsHostResult,
+): ParsedToastMetrics {
+  const metrics = parseToastMetrics(response, route.timezone!);
+  if (
+    metrics.completeForDailySales &&
+    !metrics.noData &&
+    !metrics.hourly.length
+  )
+    throw new Error("Toast returned sales without hourly detail");
+  // Full-day and hourly totals agree for Dulles 2, including its one
+  // explicitly blank sales hour. Reject truncated series before any upsert.
+  if (
+    route.store_key === "3973" &&
+    (!metrics.completeForDailySales || !hourlyMatchesDay(metrics))
+  )
+    throw new Error("Dulles 2 hourly totals are incomplete");
+  return metrics;
+}
+
 export const toastIngestionTestUtils = {
   parseToastMetrics,
 };
@@ -514,14 +545,16 @@ function routeIdentity(route: DbToastStoreRoute): string {
   ].join("|");
 }
 
-function effectiveReportLocationToken(route: DbToastStoreRoute): string | null {
+export function effectiveReportLocationToken(
+  route: DbToastStoreRoute,
+): string | null {
   const configured = String(route.report_location_token ?? "").trim();
   if (configured) return configured;
   if (route.store_key !== "3959") return null;
   return String(process.env.TOAST_REPORT_LOCATION_TOKEN ?? "").trim() || null;
 }
 
-function matchesToastSelection(
+export function matchesToastSelection(
   route: DbToastStoreRoute,
   response: ToastMetricsHostResult,
 ) {
@@ -704,16 +737,7 @@ export async function ingestToastStoreDates(input: {
       let parsed: ParsedToastMetrics | null = null;
       let parseError: string | null = null;
       try {
-        const metrics = parseToastMetrics(response, route.timezone!);
-        // A partial sales response must not erase a previously imported
-        // hourly series. Keep the failed capture for diagnosis.
-        if (
-          metrics.completeForDailySales &&
-          !metrics.noData &&
-          !metrics.hourly.length
-        )
-          throw new Error("Toast returned sales without hourly detail");
-        parsed = metrics;
+        parsed = parseStoreReport(route, response);
       } catch (error) {
         parseError = error instanceof Error ? error.message : String(error);
       }

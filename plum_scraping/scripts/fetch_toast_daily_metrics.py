@@ -982,6 +982,11 @@ class ToastBrowserWorker:
                     ToastSecurityVerificationRequired,
                     ToastAuthenticationRequired,
                 ) as exc:
+                    # A redirect can interrupt report loading before an HTTP
+                    # 401/403. Keep this browser open for verification and
+                    # refresh only this store's session on its next request.
+                    self._token = None
+                    self._user_agent = None
                     self._set_state("auth_required", error=exc.code)
                     raise
                 except WebDriverException:

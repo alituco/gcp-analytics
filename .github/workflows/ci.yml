@@ -133,6 +133,8 @@ jobs:
         run: npm run test:dbac-sales
       - name: Plum sales ingestion and brand access tests
         run: node --import tsx --test src/controllers/plumIngestionAccess.test.ts src/services/plum/mooyahPlumIngestion.service.test.ts src/services/plum/mooyahHourlySales.test.ts src/scripts/backfill_mooyah_daily_sales.test.ts src/services/dunn/dunnPlumIngestionExecutor.service.test.ts src/migrations/0083_mooyah_plum_sales.test.ts
+      - name: Rusty Taco Toast multi-store routing and reconciliation
+        run: node --import tsx --test src/services/toast/*.test.ts src/services/rusty/plumIngestionExecutor.service.test.ts
       - name: Plum hourly collection and recovery tests
         env:
           PLUM_HOURLY_TEST_DATABASE_URL: postgresql://ezcater_test:isolated-ci-test@127.0.0.1:5432/ezcater_test_idle?sslmode=disable
