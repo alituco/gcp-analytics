@@ -82,7 +82,7 @@ function CustomerServiceRating({
   reviewPeriodStart,
   reviewPeriodEnd,
 }: CustomerServiceRatingProps) {
-  if (rating === null) return <span className="text-muted">Unavailable</span>;
+  if (rating === null) return <span className="text-muted">No reviews</span>;
   const hasReviews = (reviewCount ?? 0) > 0;
   const period =
     reviewPeriodStart && reviewPeriodEnd
