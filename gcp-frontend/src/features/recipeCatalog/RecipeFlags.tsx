@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Seo from "@/shared/layouts-components/seo/seo";
+import { ApiError } from "@/src/lib/api/client";
 import shared from "../reciprofityRecipes/components/ReciprofityRecipeViewer.module.css";
 import { recipeCatalogTarget } from "./brandViewerState";
+import { useCatalogDrawers } from "./CatalogDrawers";
 import {
   batchYieldHistoryNote,
   businessDate,
@@ -17,11 +19,12 @@ import {
   flagsInScope,
   getRecipeFlags,
   portionGroupScope,
-  type RecipeFlagsResponse,
   type FlagAnswer,
 } from "./recipeFlagsApi";
 import {
   findReviewQuestion,
+  flagQueueView,
+  type FlagQueueLoad,
   groupFlagSubjects,
   questionRows,
   questionsBySubject,
@@ -156,37 +159,57 @@ export function RecipeFlags({
     effectiveDate && /^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)
       ? effectiveDate
       : businessDate();
-  const [result, setResult] = useState<RecipeFlagsResponse | null>(null);
-  const [error, setError] = useState("");
+  const { priceVersion, pricesSaved } = useCatalogDrawers();
+  const [latest, setLatest] = useState<FlagQueueLoad | null>(null);
+  const [draft, setDraft] = useState<FlagQueueLoad | null>(null);
+  const [submitted, setSubmitted] = useState<string[]>([]);
   const [reload, setReload] = useState(0);
+  const request = `${date}:${priceVersion}:${reload}`;
+  const { current, pending, error, changed, locked, panelKey } = useMemo(
+    () => flagQueueView(latest, draft, date, request, submitted),
+    [latest, draft, date, request, submitted],
+  );
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<QuestionCategory | "all">("all");
   const [limit, setLimit] = useState(perPage);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    const controller = new AbortController();
-    setResult(null);
-    setError("");
     setLimit(perPage);
+    setDraft(null);
+    setSubmitted([]);
+    setNotice("");
+  }, [date]);
+  useEffect(() => {
+    const controller = new AbortController();
     getRecipeFlags(date, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setResult(data);
+        if (controller.signal.aborted) return;
+        if (data.asOf !== date)
+          throw new Error("The flags date has changed. Try again.");
+        setSubmitted([]);
+        setLatest({ key: request, data });
+        if (!data.canReview) setDraft(null);
       })
       .catch((e: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            e instanceof Error ? e.message : "Couldn’t load recipe flags.",
-          );
+        if (controller.signal.aborted) return;
+        const denied =
+          e instanceof ApiError && [400, 401, 403].includes(e.status);
+        setSubmitted([]);
+        if (denied) setDraft(null);
+        setLatest((previous) => ({
+          key: request,
+          data: !denied && previous?.data?.asOf === date ? previous.data : null,
+          error: e instanceof Error ? e.message : "Couldn’t load recipe flags.",
+        }));
       });
     return () => controller.abort();
-  }, [date, reload]);
+  }, [date, request]);
 
   const refresh = () => {
-    setResult(null);
+    setDraft(null);
     setReload((n) => n + 1);
   };
-  const current = result?.asOf === date ? result : null;
   const scoped = useMemo(
     () =>
       flagsInScope(
@@ -280,6 +303,11 @@ export function RecipeFlags({
     flagId ?? (!subjectId ? filtered[0]?.flagId : undefined),
     subjectId,
   );
+  const selected = useRef(question);
+  useEffect(() => {
+    selected.current = question;
+    setDraft(null);
+  }, [question, answerId]);
   const portion =
     question?.type === "shared" ? question.members[0] : question?.flag;
   const referenceDate = activeAnswer
@@ -342,19 +370,24 @@ export function RecipeFlags({
         scroll: false,
       });
   };
-  const saved = (name: string, scope: string) => {
+  const saved = (name: string, scope: string, ids: string[]) => {
+    pricesSaved();
+    // A slow save must not navigate away from a different question.
+    if (selected.current !== question) return;
+    setDraft(null);
+    setSubmitted(ids);
     const scopeLabel = scope ? ` for ${scope}` : "";
     const dateLabelSuffix = referenceDate
       ? "."
       : ` · Effective ${dateLabel(date)}`;
     setNotice(`${name} saved${scopeLabel}${dateLabelSuffix}`);
-    refresh();
     // Once a component's question is answered, return to the remaining work.
     const next = componentId
       ? { ...linkContext, view: "flags", effectiveDate: date }
       : listQuery;
     void router.replace(recipeCatalogTarget(next), undefined, {
       shallow: true,
+      scroll: false,
     });
   };
 
@@ -414,19 +447,38 @@ export function RecipeFlags({
             {notice}
           </p>
         )}
-        {error ? (
+        {error && (
           <div className={styles.empty} role="alert">
             <p>{error}</p>
+            {current && (
+              <p>Showing the previous queue. Refresh before saving.</p>
+            )}
             <button
               type="button"
-              onClick={refresh}
+              onClick={() => setReload((n) => n + 1)}
               className={shared.secondaryButton}
             >
               Try again
             </button>
           </div>
-        ) : !current || single ? (
-          <RecipeSkeleton variant="flags" label="Loading recipe flags" />
+        )}
+        {pending && current && <p role="status">Refreshing flags…</p>}
+        {changed && !pending && !error && (
+          <p role="status">
+            Flags changed. Copy your unsaved entry before reloading.{" "}
+            <button
+              type="button"
+              className={shared.secondaryButton}
+              onClick={() => setDraft(null)}
+            >
+              Discard draft and show latest flags
+            </button>
+          </p>
+        )}
+        {!current || single ? (
+          !error && (
+            <RecipeSkeleton variant="flags" label="Loading recipe flags" />
+          )
         ) : (
           <div className={styles.workbench} data-show-detail={detail}>
             <section className={styles.list} aria-label="Recipe flags">
@@ -531,7 +583,19 @@ export function RecipeFlags({
             </section>
 
             <FlagLinkContext.Provider value={linkContext}>
-              <div className={styles.questionPanel}>
+              <fieldset
+                key={panelKey}
+                className={styles.questionPanel}
+                disabled={locked}
+                onChangeCapture={() => {
+                  if (!locked && current.canReview) setDraft(latest);
+                }}
+                onSubmitCapture={(event) => {
+                  if (!locked) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
+              >
                 <Link
                   className={styles.queueBack}
                   href={recipeCatalogTarget(listQuery)}
@@ -622,7 +686,7 @@ export function RecipeFlags({
                     yieldLink={yieldLink}
                     prompt={prompt}
                     date={date}
-                    canReview={current.canReview}
+                    canReview={current.canReview && (!locked || !!draft)}
                     onRefresh={refresh}
                     onSaved={() =>
                       saved(
@@ -630,6 +694,7 @@ export function RecipeFlags({
                         question.flag.portionGroup
                           ? portionGroupScope(question.flag.portionGroup)
                           : question.flag.recipeName,
+                        [question.flag.id],
                       )
                     }
                   />
@@ -639,10 +704,10 @@ export function RecipeFlags({
                       key={question.id + date + question.group.expectedRevision}
                       question={question}
                       date={date}
-                      canReview={current.canReview}
+                      canReview={current.canReview && (!locked || !!draft)}
                       yieldLink={yieldLink}
                       onRefresh={refresh}
-                      onSaved={(scope) => saved("Portion", scope)}
+                      onSaved={(scope, ids) => saved("Portion", scope, ids)}
                     />
                   </div>
                 ) : (
@@ -653,7 +718,7 @@ export function RecipeFlags({
                     query={listQuery}
                   />
                 )}
-              </div>
+              </fieldset>
             </FlagLinkContext.Provider>
           </div>
         )}

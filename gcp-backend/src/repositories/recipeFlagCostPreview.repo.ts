@@ -3,10 +3,9 @@ import {
   type loadRecipePriceContext,
   loadViewerContext,
 } from "./recipeCatalogCostHistory.repo";
-import { listRecipeFlags } from "./recipeFlags.repo";
+import { readRecipeFlagQueue } from "./recipePriceSnapshots.repo";
 import { RecipeVersionError } from "../services/recipeCatalog/recipeVersions";
 import type { RecipeFlag } from "../services/recipeCatalog/costing/recipeFlags";
-import { recipeServingGroups } from "../services/recipeCatalog/costing/recipeServingGroups";
 import {
   costGraphAt,
   costHistoryThroughDate,
@@ -243,15 +242,16 @@ export function contextAfterFlagAnswer(
 }
 
 export async function previewFlagCosts(input: FlagCostInput) {
-  const flags = await listRecipeFlags("mooyah", input.effectiveDate);
+  const { flags, servingGroups } = await readRecipeFlagQueue(
+    "mooyah",
+    input.effectiveDate,
+  );
   const primary = flags.find((f) => f.id === input.flagId);
   if (!primary) stale();
   let selected = [primary];
   let perWorkbookUnit = false;
   if (input.groupId) {
-    const group = recipeServingGroups(flags, input.effectiveDate).find(
-      (g) => g.id === input.groupId,
-    );
+    const group = servingGroups.find((g) => g.id === input.groupId);
     if (
       !group ||
       group.expectedRevision !== input.expectedRevision ||

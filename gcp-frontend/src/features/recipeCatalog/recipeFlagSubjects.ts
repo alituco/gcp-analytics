@@ -10,6 +10,7 @@ import type {
   FlagUnit,
   FlagWorkbookLine,
   RecipeFlag,
+  RecipeFlagsResponse,
   ServingGroup,
 } from "./recipeFlagsApi";
 import {
@@ -21,6 +22,43 @@ import {
 export type ReviewQuestion =
   | { type: "individual"; id: string; flag: RecipeFlag }
   | { type: "shared"; id: string; group: ServingGroup; members: RecipeFlag[] };
+
+export type FlagQueueLoad = {
+  key: string;
+  data: RecipeFlagsResponse | null;
+  error?: string;
+};
+
+// A committed save can resolve other questions or leave a partial group open.
+// Only omit submitted rows while waiting for the server's actual queue.
+export function flagQueueView(
+  latest: FlagQueueLoad | null,
+  draft: FlagQueueLoad | null,
+  date: string,
+  request: string,
+  submitted: string[],
+) {
+  const pending = latest?.key !== request;
+  const error = pending ? undefined : latest.error;
+  const data = latest?.data?.asOf === date ? latest.data : null;
+  const held = data?.canReview && draft?.data?.asOf === date ? draft : null;
+  const changed = !!held && held !== latest;
+  const current = held?.data ?? data;
+  return {
+    current:
+      current && pending && submitted.length
+        ? {
+            ...current,
+            flags: current.flags.filter((f) => !submitted.includes(f.id)),
+          }
+        : current,
+    pending,
+    error,
+    changed,
+    locked: pending || !!error || changed,
+    panelKey: (held ?? latest)?.key,
+  };
+}
 
 export type FlagSubject = {
   id: string;

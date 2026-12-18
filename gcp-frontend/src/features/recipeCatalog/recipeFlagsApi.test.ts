@@ -5,6 +5,7 @@ import {
   groupFlagSubjects,
   findReviewQuestion,
   flagMeasurementSavedMessage,
+  flagQueueView,
   questionMatches,
   questionRows,
   questionsBySubject,
@@ -24,6 +25,7 @@ import {
   measuredDefinition,
   type RecipeFlag,
   type FlagAnswer,
+  type RecipeFlagsResponse,
 } from "./recipeFlagsApi";
 
 const portion: RecipeFlag = {
@@ -109,6 +111,108 @@ const yieldFlag: RecipeFlag = {
   relatedRecipes: [{ id: "burger", name: "A1 Cheeseburger" }],
   allowedUnits: ["lb", "oz", "fl oz"],
 };
+
+const queue: RecipeFlagsResponse = {
+  brandKey: "mooyah",
+  asOf: "2026-10-01",
+  canReview: true,
+  flags: [portion, yieldFlag],
+  servingGroups: [],
+};
+
+test("a save temporarily removes only committed members and keeps unsaved portions visible", () => {
+  const sibling = { ...portion, id: "second", recipeId: "combo" };
+  const data = {
+    ...queue,
+    flags: [portion, sibling, yieldFlag],
+    servingGroups: [
+      {
+        id: "shared",
+        expectedRevision: "r1",
+        memberIds: [portion.id, sibling.id],
+        needsYieldFor: [],
+      },
+    ],
+  };
+  const pending = flagQueueView({ key: "a", data }, null, data.asOf, "b", [
+    portion.id,
+  ]);
+  assert.equal(pending.pending, true);
+  assert.equal(pending.locked, true);
+  assert.deepEqual(pending.current?.flags, [sibling, yieldFlag]);
+  assert.deepEqual(
+    questionRows(
+      groupFlagSubjects(pending.current!.flags, data.servingGroups),
+    ).map((row) => row.flagId),
+    [sibling.id, yieldFlag.id],
+  );
+  assert.equal(data.flags.length, 3);
+});
+
+test("server response always wins, including a still unresolved flag or a failed reload", () => {
+  const view = (error?: string) =>
+    flagQueueView({ key: "b", data: queue, error }, null, queue.asOf, "b", [
+      portion.id,
+    ]);
+  assert.equal(view().current, queue);
+  assert.equal(view().locked, false);
+  assert.equal(view("Offline").current, queue);
+  assert.equal(view("Offline").locked, true);
+  const restored = flagQueueView(
+    { key: "b", data: queue, error: "Offline" },
+    null,
+    queue.asOf,
+    "c",
+    [],
+  );
+  assert.equal(restored.current, queue);
+  assert.equal(restored.error, undefined);
+  assert.equal(restored.locked, true);
+});
+
+test("iTrade revisions keep a visible draft frozen until the reviewer chooses the latest queue", () => {
+  const draft = { key: "a", data: queue };
+  const updated = { key: "b", data: { ...queue, flags: [yieldFlag] } };
+  const pending = flagQueueView(draft, draft, queue.asOf, "b", []);
+  const held = flagQueueView(updated, draft, queue.asOf, "b", []);
+  for (const state of [pending, held]) {
+    assert.equal(state.current, draft.data);
+    assert.equal(state.panelKey, "a");
+    assert.equal(state.locked, true);
+  }
+  assert.equal(held.changed, true);
+  const released = flagQueueView(updated, null, queue.asOf, "b", []);
+  assert.equal(released.current, updated.data);
+  assert.equal(released.locked, false);
+  assert.equal(released.panelKey, "b");
+});
+
+test("a draft never survives a different date, a revoked role, or denied access", () => {
+  const draft = { key: "a", data: queue };
+  const viewer = { ...queue, canReview: false };
+  assert.equal(
+    flagQueueView(draft, draft, "2026-10-02", "b", []).current,
+    null,
+  );
+  const downgraded = flagQueueView(
+    { key: "b", data: viewer },
+    draft,
+    queue.asOf,
+    "b",
+    [],
+  );
+  assert.equal(downgraded.current, viewer);
+  assert.equal(downgraded.changed, false);
+  const denied = flagQueueView(
+    { key: "b", data: null, error: "Forbidden" },
+    draft,
+    queue.asOf,
+    "b",
+    [],
+  );
+  assert.equal(denied.current, null);
+  assert.equal(denied.locked, true);
+});
 test("a flagged line links only to its portion and its own shared prep yield", () => {
   const sauceYield = { ...yieldFlag, id: "sauce-yield", recipeId: "sauce" };
   const flags = [sauceYield, portion, yieldFlag];

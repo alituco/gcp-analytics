@@ -116,6 +116,28 @@ test("writes during the initial revision read queue a single follow-up", async (
   stop();
 });
 
+test("an import after an unavailable initial revision revalidates once on recovery", async (t) => {
+  const tab = browser(t);
+  for (const first of [null, new Error("temporarily offline")]) {
+    const previous = { current: null };
+    const refresh = t.mock.fn();
+    let calls = 0;
+    const stop = watchPricingRevision(previous, refresh, async () => {
+      if (++calls > 1) return "after-import";
+      if (first instanceof Error) throw first;
+      return first;
+    });
+    await tick();
+    assert.equal(refresh.mock.callCount(), 0);
+    notifyPricingChange();
+    await tick();
+    tab.focus();
+    await tick();
+    assert.equal(refresh.mock.callCount(), 1);
+    stop();
+  }
+});
+
 test("starting an edit cancels a pending focus check and a late result cannot replace the resumed view", async (t) => {
   const tab = browser(t);
   const previous = { current: "v1" };

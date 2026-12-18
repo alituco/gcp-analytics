@@ -1,10 +1,10 @@
 import type { Request, Response } from "express";
 import { isRecipePlatformAdmin } from "../repositories/recipeCatalogAccess.repo";
-import { recipeServingGroups } from "../services/recipeCatalog/costing/recipeServingGroups";
+import { listFlagAnswers } from "../repositories/recipeFlags.repo";
 import {
-  listFlagAnswers,
-  listRecipeFlags,
-} from "../repositories/recipeFlags.repo";
+  readRecipeFlagQueue,
+  sharePriceRead,
+} from "../repositories/recipePriceSnapshots.repo";
 import { requireRequestAuthContext } from "../services/auth/authorization.service";
 import { centralToday } from "../services/dunn/itemSales/validation";
 import {
@@ -30,29 +30,32 @@ export async function getRecipeFlags(req: Request, res: Response) {
         detail: "Unsupported recipe flag filter.",
       });
     }
+    const today = centralToday();
     const asOf =
       req.query?.effectiveDate === undefined
-        ? centralToday()
+        ? today
         : parseRecipeDate(req.query.effectiveDate);
     const canReview = await isRecipePlatformAdmin(auth.user.id);
-    const today = centralToday();
     if (!canReview && asOf > today) {
       return res.status(400).json({
         error: "bad_request",
         detail: "Choose an effective date through today.",
       });
     }
-    const [flags, answers] = await Promise.all([
-      listRecipeFlags(brand, asOf),
-      listFlagAnswers(brand, canReview ? null : today),
-    ]);
+    const { flags, servingGroups } = await sharePriceRead(
+      res,
+      brand,
+      ["flags", asOf],
+      () => readRecipeFlagQueue(brand, asOf),
+    );
+    const answers = await listFlagAnswers(brand, canReview ? null : today);
     return res.json({
       brandKey: brand,
       asOf,
       canReview,
       flags,
       answers,
-      servingGroups: recipeServingGroups(flags, asOf),
+      servingGroups,
     });
   } catch (e) {
     if (e instanceof RecipeVersionError)
