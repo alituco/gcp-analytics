@@ -20,6 +20,9 @@ export type ComparisonCalendar = {
 };
 export type StoreInput = {
   storeKey: string;
+  // An authorized sale outside the loaded dates can establish that a
+  // leading $0 is a real trading day. Never infer opening from check counts.
+  firstPositiveDate?: string;
   current: Map<string, Amount>;
   prior: Map<string, Amount>;
   authorized: (date: string, previous: boolean) => boolean;
@@ -100,9 +103,8 @@ export function comparisonWindow(
   return { current, prior, through };
 }
 
-// Resolve gaps *before* clipping to a card's range. Six dates on either
-// side suffice: without a preceding observation in that span, the missing
-// date is either before the first report or in a run of at least seven.
+// Six dates on either side suffice for classifying gaps. The start of
+// trading is a separate condition and can be much earlier than this window.
 // Access boundaries break continuity; no missing permission becomes a zero.
 function amounts(
   dates: string[],
@@ -144,6 +146,20 @@ export function compareStore(
   store: StoreInput,
   calendar: ComparisonCalendar,
 ) {
+  // LY is always the earlier half of each pair. Applying the cutoff there
+  // protects both sides without resetting trading history each fiscal year.
+  let firstSale = store.firstPositiveDate;
+  if (!firstSale) {
+    for (const [date, value] of store.prior) {
+      if (
+        value.netCents > 0 &&
+        (!firstSale || date < firstSale) &&
+        store.authorized(date, true)
+      )
+        firstSale = date;
+    }
+  }
+  if (!firstSale) return [];
   const current = amounts(
     window.current,
     window.through,
@@ -158,6 +174,7 @@ export function compareStore(
     const ty = current[i],
       ly = prior[i];
     if (
+      window.prior[i] < firstSale ||
       !ty ||
       !ly ||
       (calendar.comparableFrom && date < calendar.comparableFrom)
@@ -193,14 +210,14 @@ export function storeAuthorization(brand: SalesBrand, id: number | undefined) {
 
 // Dunn and Rusty filter stores on the server. MOOYAH uses the same
 // compareStore calculation on its already scoped, reviewed Plum/PAR rows.
-export async function readDailyComparisons(
+export async function readDailyStores(
   brand: Exclude<SalesBrand, "mooyah">,
   startDate: string,
   endDate: string,
   storeNumbers?: number[],
-): Promise<DailyComparison[]> {
-  if (storeNumbers?.length === 0) return [];
-  const window = comparisonWindow(startDate, endDate);
+) {
+  const stores = new Map<number, StoreInput & { comp: boolean }>();
+  if (storeNumbers?.length === 0) return stores;
   const range = withGapContext({ startDate, endDate });
   const { rows } = await queryWithAccessScope<{
     id: string;
@@ -225,8 +242,8 @@ export async function readDailyComparisons(
     `,
     [brand, range.startDate, range.endDate, storeNumbers?.map(String) ?? null],
   );
-  const stores = new Map<number, StoreInput & { comp: boolean }>();
   const ids = new Map<string, number>();
+  const earliest = new Map<number, { day: string; cents: string }>();
   for (const row of rows) {
     const id = Number(row.id);
     let store = stores.get(id);
@@ -251,7 +268,46 @@ export async function readDailyComparisons(
       netCents: Number(row.cents),
       checks: Number(row.checks),
     });
+    const first = earliest.get(id);
+    if (!first || row.day < first.day) earliest.set(id, row);
   }
+
+  // Only a nonpositive first observation in the LY window is ambiguous.
+  // Check just those stores in one batch. A positive first row already
+  // establishes trading for all subsequent dates in the window.
+  const priorEnd = shift(endDate, -OFFSET);
+  const ambiguous = [...earliest]
+    .filter(([, row]) => row.day <= priorEnd && Number(row.cents) <= 0)
+    .map(([id]) => id);
+  if (ambiguous.length) {
+    const earlier = await queryWithAccessScope<{
+      store_id: string;
+      day: string;
+    }>(
+      pool,
+      brand,
+      `SELECT d.store_id, min(d.business_date)::text AS day
+       FROM sales_history.sales_daily d
+       WHERE d.brand_key=$1 AND d.store_id=ANY($2::bigint[])
+         AND d.business_date < $3::date AND d.net_sales_cents > 0
+         AND ${postgresAccessPredicate({ store: "d.store_id", date: "d.business_date" })}
+       GROUP BY d.store_id`,
+      [brand, ambiguous, shift(range.startDate, -OFFSET)],
+    );
+    for (const row of earlier.rows)
+      stores.get(Number(row.store_id))!.firstPositiveDate = row.day;
+  }
+  return stores;
+}
+
+export async function readDailyComparisons(
+  brand: Exclude<SalesBrand, "mooyah">,
+  startDate: string,
+  endDate: string,
+  storeNumbers?: number[],
+): Promise<DailyComparison[]> {
+  const stores = await readDailyStores(brand, startDate, endDate, storeNumbers);
+  const window = comparisonWindow(startDate, endDate);
   const result: DailyComparison[] = [];
   for (const [storeId, store] of stores) {
     for (const pair of compareStore(

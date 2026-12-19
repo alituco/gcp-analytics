@@ -13,7 +13,10 @@ import {
   dailyKpiCards,
   dailyKpiPeriod,
 } from "../sales/dailyKpi";
-import { buildSalesHorizons } from "../sales/comparableHorizons";
+import {
+  buildSalesHorizons,
+  readSharedSalesHorizons,
+} from "../sales/comparableHorizons";
 import {
   momosCoversRequestedStores,
   momosReadableStoreNumbers,
@@ -2831,6 +2834,8 @@ async function fetchTimeHorizons(
 ): Promise<TimeHorizonResponse[]> {
   const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
   const scope = systemStoreIds ?? storeIds;
+  if (useSharedSales(BRAND_KEY, "daily"))
+    return readSharedSalesHorizons(BRAND_KEY, fiscalBounds, scope);
   const ytd = withGapContext(fiscalBounds.ytd);
   const lyYtd = withGapContext(fiscalBounds.lyYtd);
   const [currentRows, priorRows] = await Promise.all([

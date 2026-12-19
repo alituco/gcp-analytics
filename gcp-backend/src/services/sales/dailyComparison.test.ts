@@ -31,24 +31,40 @@ const run = (input: StoreInput, first = 0, last = 10, through = 20) =>
     {},
   );
 
-test("the first report starts history, even if zero; days before it are excluded on either side", () => {
-  const s = store([1, 3, 4, 5], [2, 4, 5]);
-  s.prior.set(date(2, true), { netCents: 0, checks: 0 });
-  const result = run(s, 0, 5);
+test("only positive sales start history, even with earlier checks, refunds and gaps", () => {
+  const s = store(all, [0, 2, 3, 5, 6, 8, 9]);
+  s.prior.set(date(0, true), { netCents: 0, checks: 0 });
+  s.prior.set(date(2, true), { netCents: -300, checks: 1 });
+  s.prior.set(date(3, true), { netCents: 0, checks: 3 });
+  s.prior.set(date(6, true), { netCents: 0, checks: 0 });
+  s.prior.set(date(8, true), { netCents: -100, checks: 1 });
+  const result = run(s, 0, 9);
   assert.deepEqual(
     result.map((p) => p.date),
-    [2, 3, 4, 5].map((n) => date(n)),
+    [5, 6, 7, 8, 9].map((n) => date(n)),
   );
-  assert.deepEqual(result[0], {
-    date: date(2),
-    netCents: 0,
-    checks: 0,
-    priorNetCents: 0,
-    priorChecks: 0,
-  });
-  assert.equal(result[1].netCents, 1350);
-  assert.equal(result[1].priorChecks, 0);
+  assert.deepEqual(
+    result.map((p) => p.priorNetCents),
+    [1350, 0, 0, -100, 1350],
+  );
+  assert.deepEqual(run(s, 0, 4), []);
   assert.deepEqual(run(store(all, [])), []);
+});
+
+test("a prior zero needs an authorized sale, which can predate the six-day context", () => {
+  const s = store(all, []);
+  s.prior.set(date(0, true), { netCents: 0, checks: 3 });
+  assert.deepEqual(run(s, 0, 0), []);
+  s.prior.set(date(-40, true), value);
+  s.authorized = (d) => d !== date(-40, true);
+  assert.deepEqual(run(s, 0, 0), []);
+  s.authorized = () => true;
+  assert.equal(run(s, 0, 0)[0].priorChecks, 3);
+  s.prior.delete(date(-40, true));
+  s.firstPositiveDate = date(-40, true);
+  assert.equal(run(s, 0, 0)[0].priorNetCents, 0);
+  s.current.set(date(0), { netCents: 0, checks: 0 });
+  assert.equal(run(s, 0, 0)[0].netCents, 0);
 });
 
 for (const previous of [false, true]) {
@@ -117,6 +133,26 @@ test("no filling across dates outside ownership", () => {
     [date(0), date(5)],
   );
 });
+test("MOOYAH compares a zero day only for the store already selling before the lookback", () => {
+  const current = [1, 2].map((storeId) => ({ storeId, date: date(0) }));
+  const prior = [1, 2].map((storeId) => ({ storeId, date: date(0, true) }));
+  const { dailyComparisons } = mooyahComparisons({
+    start: date(0),
+    date: date(0),
+    stores: [1, 2].map((id) => ({ id, storeKey: String(id) })),
+    expected: current,
+    days: current.map((row) => ({ ...row, ...value })),
+    comparison: {
+      expected: prior,
+      days: prior.map((row) => ({ ...row, netCents: 0, checks: 3 })),
+    },
+    comparisonStarts: [{ storeId: 2, date: date(-90, true) }],
+  });
+  assert.deepEqual(dailyComparisons, [
+    { ...current[1], ...value, priorNetCents: 0, priorChecks: 3 },
+  ]);
+});
+
 test("MOOYAH uses both scoped edges for a one-day lookback and does not expose those amounts", () => {
   const storeId = 42;
   const current = { storeId, date: date(1) };

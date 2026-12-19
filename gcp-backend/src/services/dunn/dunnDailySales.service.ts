@@ -20,8 +20,10 @@ import {
   dailyKpiPeriod,
 } from "../sales/dailyKpi";
 import { dunnDailySourceSql, dunnHourlySourceSql } from "./dunnSalesSources";
+import { useSharedSales } from "../sales/dashboardSources";
 import {
   buildSalesHorizons,
+  readSharedSalesHorizons,
   type HorizonDay,
 } from "../sales/comparableHorizons";
 import { getDailyFlashFiscalBounds } from "../../repositories/fiscalPeriods.repo";
@@ -883,6 +885,8 @@ async function fetchTimeHorizons(
   storeIds?: number[],
 ): Promise<TimeHorizonResponse[]> {
   const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
+  if (useSharedSales(BRAND_KEY, "daily"))
+    return readSharedSalesHorizons(BRAND_KEY, fiscalBounds, storeIds);
   // Keep store-days intact until the current and prior dates have been paired.
   // The two fiscal YTD windows also contain the QTD and PTD rows.
   const [currentRows, priorRows] = await Promise.all([

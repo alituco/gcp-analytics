@@ -222,6 +222,7 @@ test(
     const response = await get(daily, "staff");
     const { horizonComparisons, dailyComparisons } = response;
     assert.equal("comparisonEdges" in response, false);
+    assert.equal("comparisonStarts" in response, false);
     assert.deepEqual(dailyComparisons, [
       {
         storeId: plumId,

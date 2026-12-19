@@ -424,6 +424,22 @@ test(
                 assert.ok(shared.stores.some((s) => s.id === 24));
                 assert.ok(!shared.stores.some((s) => s.id === 25));
                 assert.ok(shared.days.every((d) => d.storeId === 21));
+                if (view === "daily") {
+                  const lookback = await readMooyahSales(
+                    view,
+                    "2026-12-09",
+                    null,
+                    db,
+                    "DAY",
+                    null,
+                    1,
+                  );
+                  // The reviewed PAR sale predates both the requested day
+                  // and its LY partner. Unreviewed PAR history never qualifies.
+                  assert.deepEqual(lookback.comparisonStarts, [
+                    { storeId: 21, date: "2025-12-09" },
+                  ]);
+                }
                 assert.equal(
                   shared.date,
                   view === "hourly" ? "2026-12-10" : "2026-12-09",
@@ -482,6 +498,7 @@ test(
                     2334,
                   );
                   if (view === "daily") {
+                    assert.deepEqual(shared.comparisonStarts, []);
                     assert.deepEqual(
                       shared.dayparts
                         ?.map((d) => d.netCents)

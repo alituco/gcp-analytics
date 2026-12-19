@@ -172,6 +172,7 @@ export function getMooyahSales(view: MooyahSalesView) {
         ...report,
         // Omit internal context dates from the public JSON.
         comparisonEdges: undefined,
+        comparisonStarts: undefined,
         fiscal,
         ...comparisons,
         ...(view === "daily"

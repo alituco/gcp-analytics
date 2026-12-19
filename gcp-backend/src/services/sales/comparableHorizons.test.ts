@@ -127,7 +127,10 @@ test("short internal gaps count as zero and actual sales win on a scheduled clos
 test("a reported zero can be paired but no rate is invented with a zero LY baseline", () => {
   const fiscal = bounds("2026-11-26", "2026-11-26");
   const now = [{ storeKey: "006", date: "2026-11-26", ...amount(2000) }];
-  const ly = [{ storeKey: "6", date: "2025-11-27", ...amount(0) }];
+  const ly = [
+    { storeKey: "6", date: "2025-11-26", ...amount(100) },
+    { storeKey: "6", date: "2025-11-27", ...amount(0) },
+  ];
   const [zero] = buildSalesHorizons("dunn_brothers", fiscal, now, ly, [6]);
   assert.equal(zero.coverage.matchedDays, 1);
   assert.equal(zero.varianceToLY, null);

@@ -6,6 +6,7 @@ import {
   comparisonWindow,
   EDGE_DAYS,
   normalize,
+  readDailyStores,
   storeAuthorization,
   type Amount,
   type ComparisonCalendar,
@@ -90,14 +91,8 @@ export function storeHorizons(
   return result;
 }
 
-// Rusty and Dunn already select their reporting stores on the server.
-export function buildSalesHorizons(
-  brand: SalesBrand,
-  bounds: DailyFlashFiscalBounds,
-  current: HorizonDay[],
-  prior: HorizonDay[],
-  storeNumbers?: number[],
-) {
+// Include selected stores even if neither year has reported sales.
+function horizonRoster(brand: SalesBrand, storeNumbers?: number[]) {
   const access = getAccessExecution();
   // The legacy dashboards send numeric store numbers. Never combine two
   // different stores whose padded keys normalize to the same number.
@@ -125,6 +120,17 @@ export function buildSalesHorizons(
     return store;
   }
   for (const number of storeNumbers ?? []) add(String(number));
+  return { stores, add };
+}
+
+export function buildSalesHorizons(
+  brand: SalesBrand,
+  bounds: DailyFlashFiscalBounds,
+  current: HorizonDay[],
+  prior: HorizonDay[],
+  storeNumbers?: number[],
+) {
+  const { stores, add } = horizonRoster(brand, storeNumbers);
   for (const [side, rows] of [
     ["current", current],
     ["prior", prior],
@@ -136,9 +142,38 @@ export function buildSalesHorizons(
       store?.[side].set(row.date, row);
     }
   }
+  return aggregateHorizons(brand, bounds, stores.values());
+}
+
+// Use exactly the same sources, scoped opening history and gap context as
+// the rolling cards. A single read covers both years, even if they overlap.
+export async function readSharedSalesHorizons(
+  brand: Exclude<SalesBrand, "mooyah">,
+  bounds: DailyFlashFiscalBounds,
+  storeNumbers?: number[],
+) {
+  const { stores } = horizonRoster(brand, storeNumbers);
+  const loaded = await readDailyStores(
+    brand,
+    bounds.ytd.startDate,
+    bounds.ytd.endDate,
+    storeNumbers,
+  );
+  for (const store of loaded.values()) {
+    if (!storeNumbers || stores.has(store.storeKey))
+      stores.set(store.storeKey, store);
+  }
+  return aggregateHorizons(brand, bounds, stores.values());
+}
+
+function aggregateHorizons(
+  brand: SalesBrand,
+  bounds: DailyFlashFiscalBounds,
+  stores: Iterable<StoreInput>,
+) {
   const totals = horizons.map(empty);
   const window = comparisonWindow(bounds.ytd.startDate, bounds.ytd.endDate);
-  for (const store of stores.values()) {
+  for (const store of stores) {
     const parts = storeHorizons(
       bounds,
       store,
@@ -206,6 +241,7 @@ export function mooyahComparisons(
     stores: { id: number; storeKey: string }[];
     comparison: ReportSide | null;
     comparisonEdges?: ComparisonEdge[];
+    comparisonStarts?: StoreDate[];
   },
   bounds?: DailyFlashFiscalBounds,
 ) {
@@ -232,6 +268,9 @@ export function mooyahComparisons(
   }
   const current = index(report, false);
   const prior = index(report.comparison, true);
+  const starts = new Map(
+    report.comparisonStarts?.map((r) => [r.storeId, r.date]),
+  );
   const window = comparisonWindow(report.start, report.date);
   const dailyComparisons: (PairedAmounts & { storeId: number })[] = [];
   const firstKpiDate =
@@ -240,6 +279,7 @@ export function mooyahComparisons(
     if (!current.expected.has(id)) return [];
     const store: StoreInput = {
       storeKey,
+      firstPositiveDate: starts.get(id),
       current: current.actual.get(id) ?? new Map(),
       prior: prior.actual.get(id) ?? new Map(),
       authorized: (date, previous) =>

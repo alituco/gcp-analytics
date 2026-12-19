@@ -31,6 +31,7 @@ type SalesHour = StoreDay & { hour: number; netCents: number; checks: number };
 export type MooyahHourlyPeriod = "DAY" | "WTD" | "4W";
 type SalesReport = {
   comparisonEdges?: ComparisonEdge[];
+  comparisonStarts?: StoreDay[];
   history: {
     start: string;
     end: string;
@@ -259,12 +260,20 @@ export async function readMooyahSales(
       ON d.id=r.store_id AND d.day=r.business_date
     WHERE d.day>=b.finish-89),'[]'::jsonb) AS revenue_centers`
       : "";
-  // Only dates just outside the two requested intervals can change the
-  // classification of an edge gap. Fetch presence, never amounts or other
-  // stores, and apply the same access and POS transition rules as the facts.
-  const edges =
+  // A store can start selling long before the requested range. Only the
+  // first positive date through LY and presence at each edge are needed.
+  // Both use the same access and POS transition rules as the daily totals.
+  const comparisonContext =
     view === "daily" && lookback
       ? `
+    ,coalesce((SELECT jsonb_agg(jsonb_build_object(
+      'storeId',start.store_id,'date',start.first_sale))
+      FROM (
+        SELECT f.store_id, min(f.business_date) AS first_sale
+        FROM ${dailySource} f JOIN selected s ON s.id=f.store_id
+        WHERE f.net_sales_cents>0 AND f.business_date<=b.finish-364 AND ${factScope}
+        GROUP BY f.store_id
+      ) start), '[]'::jsonb) AS "comparisonStarts"
     ,coalesce((SELECT jsonb_agg(jsonb_build_object(
       'storeId',d.id,'date',d.day,'previous',d.previous,'observed',f.net_sales_cents IS NOT NULL))
       FROM (
@@ -306,7 +315,7 @@ export async function readMooyahSales(
     )
     ${dayparts}
     SELECT b.finish::text AS date, b.start::text AS start, b.finish::text AS end,
-      ${stores} AS stores ${daypartResult} ${revenueCenters} ${edges},
+      ${stores} AS stores ${daypartResult} ${revenueCenters} ${comparisonContext},
       coalesce(cur.expected, '[]'::jsonb) AS expected, coalesce(cur.days, '[]'::jsonb) AS days,
       '[]'::jsonb AS hourly,
       coalesce((SELECT jsonb_agg(jsonb_build_object(
