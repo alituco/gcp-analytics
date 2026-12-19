@@ -4,7 +4,7 @@ import { adapterExecution } from "../accessV2/adapterTestSupport";
 import { runWithAccessExecution } from "../accessV2/runtime";
 import {
   buildSalesHorizons,
-  mooyahStoreHorizons,
+  mooyahComparisons,
   storeHorizons,
 } from "./comparableHorizons";
 
@@ -28,7 +28,7 @@ function bounds(start: string, end: string, quarter = start, period = start) {
 }
 const amount = (netCents: number) => ({ netCents, checks: 1 });
 
-test("South Jordan excludes pre-opening tests only from comparison, and flags both missing Thanksgivings as one gap", () => {
+test("South Jordan excludes pre-opening tests only from comparison, and includes both missed Thanksgivings at zero", () => {
   const fiscal = bounds("2026-01-05", "2026-12-17", "2026-10-05", "2026-12-07");
   function side(from: string, missing: string, netCents: number) {
     const expected = dates(from, 347).map((date) => ({ storeId: 151, date }));
@@ -42,19 +42,36 @@ test("South Jordan excludes pre-opening tests only from comparison, and flags bo
         })),
     };
   }
-  const [ptd, qtd, ytd] = mooyahStoreHorizons(fiscal, {
-    ...side("2026-01-05", "2026-11-26", 200),
-    comparison: side("2025-01-06", "2025-11-27", 100),
-    stores: [
-      { id: 151, storeKey: "0359" },
-      { id: 42, storeKey: "42" },
-    ],
-  });
+  const { horizonComparisons, dailyComparisons } = mooyahComparisons(
+    {
+      start: fiscal.ytd.startDate,
+      date: fiscal.ytd.endDate,
+      ...side("2026-01-05", "2026-11-26", 200),
+      comparison: side("2025-01-06", "2025-11-27", 100),
+      stores: [
+        { id: 151, storeKey: "0359" },
+        { id: 42, storeKey: "42" },
+      ],
+    },
+    fiscal,
+  );
+  const [ptd, qtd, ytd] = horizonComparisons!;
+  assert.deepEqual(
+    dailyComparisons.find((d) => d.date === "2026-11-26"),
+    {
+      storeId: 151,
+      date: "2026-11-26",
+      netCents: 0,
+      checks: 0,
+      priorNetCents: 0,
+      priorChecks: 0,
+    },
+  );
   assert.equal(ptd.coverage.matchedDays, 11);
-  assert.equal(qtd.coverage.matchedDays, 73);
+  assert.equal(qtd.coverage.matchedDays, 74);
   assert.equal(qtd.coverage.eligibleDays, 74);
   assert.deepEqual(ytd.coverage, {
-    matchedDays: 255,
+    matchedDays: 256,
     eligibleDays: 256,
     excludedDays: 91,
     comparisonStart: "2026-04-06",
@@ -66,7 +83,7 @@ test("South Jordan excludes pre-opening tests only from comparison, and flags bo
   assert.equal(ytd.priorNetCents, 255 * 100);
 });
 
-test("only a confirmed closure replaces an absent observation, actual sales win on a scheduled closure", () => {
+test("short internal gaps count as zero and actual sales win on a scheduled closure", () => {
   const fiscal = bounds("2026-11-25", "2026-11-28");
   const store = {
     storeKey: "1",
@@ -82,8 +99,8 @@ test("only a confirmed closure replaces an absent observation, actual sales win 
   };
   const [missing] = storeHorizons(fiscal, store);
   assert.equal(missing.netCents, 520);
-  assert.equal(missing.coverage.matchedDays, 1);
-  assert.equal(missing.matchedNetCents, 200);
+  assert.equal(missing.coverage.matchedDays, 2);
+  assert.equal(missing.matchedNetCents, 520);
   assert.equal(missing.priorNetCents, 100);
   const [known] = storeHorizons(fiscal, store, {
     closedDates: [
@@ -102,7 +119,7 @@ test("only a confirmed closure replaces an absent observation, actual sales win 
     { ...store, authorized: (d) => d !== "2025-11-27" },
     { closedDates: ["2025-11-27"] },
   );
-  assert.equal(limited.coverage.excludedDays, 1);
+  assert.equal(limited.coverage.excludedDays, 3);
   assert.equal(limited.coverage.matchedDays, 1);
   assert.equal(limited.matchedNetCents, 200);
 });
@@ -110,7 +127,10 @@ test("only a confirmed closure replaces an absent observation, actual sales win 
 test("a reported zero can be paired but no rate is invented with a zero LY baseline", () => {
   const fiscal = bounds("2026-11-26", "2026-11-26");
   const now = [{ storeKey: "006", date: "2026-11-26", ...amount(2000) }];
-  const ly = [{ storeKey: "6", date: "2025-11-27", ...amount(0) }];
+  const ly = [
+    { storeKey: "6", date: "2025-11-26", ...amount(100) },
+    { storeKey: "6", date: "2025-11-27", ...amount(0) },
+  ];
   const [zero] = buildSalesHorizons("dunn_brothers", fiscal, now, ly, [6]);
   assert.equal(zero.coverage.matchedDays, 1);
   assert.equal(zero.varianceToLY, null);

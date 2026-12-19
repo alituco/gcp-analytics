@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { mooyahStoreHorizons } from "../services/sales/comparableHorizons";
+import { mooyahComparisons } from "../services/sales/comparableHorizons";
 import {
   readMooyahSales,
   SalesScopeError,
@@ -145,9 +145,7 @@ export function getMooyahSales(view: MooyahSalesView) {
         includeRevenueCenters === "1",
       );
       if (!lookback) return response.json(report);
-      let horizonComparisons:
-        | ReturnType<typeof mooyahStoreHorizons>
-        | undefined;
+      let fiscalBounds;
       let fiscal: Partial<Record<"PTD" | "QTD" | "YTD", string>> = {};
       try {
         const bounds = await getDailyFlashFiscalBounds("mooyah", report.date);
@@ -157,7 +155,7 @@ export function getMooyahSales(view: MooyahSalesView) {
           YTD: bounds.ytd.startDate,
         };
         if (view === "daily" && report.start <= bounds.ytd.startDate) {
-          horizonComparisons = mooyahStoreHorizons(bounds, report);
+          fiscalBounds = bounds;
         }
       } catch (error) {
         if (
@@ -168,10 +166,15 @@ export function getMooyahSales(view: MooyahSalesView) {
         )
           throw error;
       }
+      const comparisons =
+        view === "daily" ? mooyahComparisons(report, fiscalBounds) : {};
       return response.json({
         ...report,
+        // Omit internal context dates from the public JSON.
+        comparisonEdges: undefined,
+        comparisonStarts: undefined,
         fiscal,
-        horizonComparisons,
+        ...comparisons,
         ...(view === "daily"
           ? { daypartProfile: getDaypartProfile("mooyah") }
           : {}),

@@ -5,7 +5,18 @@ import {
 } from "../accessV2/sqlScope";
 import { getAccessExecution } from "../accessV2/runtime";
 import { useSharedSales } from "../sales/dashboardSources";
-import { buildSalesHorizons } from "../sales/comparableHorizons";
+import { sumDailyComparisons, withGapContext } from "../sales/dailyComparison";
+import {
+  comparisonsByStore,
+  dailyChange,
+  dailyComparisonReader,
+  dailyKpiCards,
+  dailyKpiPeriod,
+} from "../sales/dailyKpi";
+import {
+  buildSalesHorizons,
+  readSharedSalesHorizons,
+} from "../sales/comparableHorizons";
 import {
   momosCoversRequestedStores,
   momosReadableStoreNumbers,
@@ -81,10 +92,6 @@ function num(v: string | number | null | undefined): number {
 function pctChange(cur: number, prev: number): number {
   if (prev === 0) return cur === 0 ? 0 : 100;
   return Math.round(((cur - prev) / Math.abs(prev)) * 1000) / 10;
-}
-
-function reportComparablePctChange(cur: number, prev: number): number | null {
-  return prev === 0 ? null : pctChange(cur, prev);
 }
 
 function normalizedText(
@@ -407,6 +414,10 @@ export async function getRustyDashboard(
     resolveCompScopedStoreIds(storeIds, { includeCorporate: false }),
   ]);
 
+  const comparisons = dailyComparisonReader(
+    BRAND_KEY,
+    unionStoreScopes(storeIds, systemStoreIds ?? storeIds),
+  );
   // Run all independent queries in parallel
   const [
     kpis,
@@ -423,10 +434,17 @@ export async function getRustyDashboard(
       compStoreIds,
       systemStoreIds,
       showMomosRating,
+      comparisons,
     ),
     fetchDailyTrend(asOf, chartRange, systemStoreIds ?? storeIds),
     fetchTimeHorizons(asOf, storeIds, systemStoreIds),
-    fetchLeaderboard(asOf, leaderboardRange, storeIds, compOnlyStoreIds),
+    fetchLeaderboard(
+      asOf,
+      leaderboardRange,
+      storeIds,
+      compOnlyStoreIds,
+      comparisons,
+    ),
     fetchSalesChannels(asOf, storeIds),
     fetchQuartiles(asOf, storeIds),
   ]);
@@ -2672,6 +2690,10 @@ async function fetchKpis(
   resolvedCompStoreIds?: number[],
   systemStoreIds?: number[],
   showMomosRating = false,
+  comparisons = dailyComparisonReader(
+    BRAND_KEY,
+    unionStoreScopes(storeIds, systemStoreIds ?? storeIds),
+  ),
 ): Promise<KpiResponse[]> {
   const momosUnavailable =
     showMomosRating && !momosCoversRequestedStores(storeIds);
@@ -2686,88 +2708,45 @@ async function fetchKpis(
 
   const systemScope = systemStoreIds ?? storeIds;
   const fetchScope = unionStoreScopes(storeIds, systemScope);
-  const [currentRows, lastYearRows, momosRatings] = await Promise.all([
+  const pairs = comparisons(startDate, endDate);
+  const [currentRows, lastYearRows, matched, momosRatings] = await Promise.all([
     fetchAuthoritativeDailyRows(startDate, endDate, fetchScope),
-    fetchAuthoritativeDailyRows(lyStart, lyEnd, fetchScope),
+    pairs ? [] : fetchAuthoritativeDailyRows(lyStart, lyEnd, fetchScope),
+    pairs,
     showMomosRating ? getMomosRatingsMap() : Promise.resolve(null),
   ]);
 
-  const currentTotals = aggregateRustyAuthoritativeRows(currentRows, {
-    storeIds,
-  });
-  const selectedLyTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
-    storeIds,
-  });
-  const systemCurrentTotals = aggregateRustyAuthoritativeRows(currentRows, {
-    storeIds: systemScope,
-  });
-  const systemLyTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
-    storeIds: systemScope,
-  });
-  // Match the daily report's stable comp population across both periods. A
-  // missing current row contributes zero instead of dropping that store's LY
-  // value from the comparison baseline.
-  const compCurrentTotals = aggregateRustyAuthoritativeRows(currentRows, {
-    storeIds: compStoreIds,
-  });
-  const compLyTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
-    storeIds: compStoreIds,
-  });
-  // Keep the established traffic comparison population: unlike comp sales,
-  // prior-year comp traffic includes every configured comp store in scope,
-  // even when that store has no usable current-period row.
-  const compLyTrafficTotals = aggregateRustyAuthoritativeRows(lastYearRows, {
-    storeIds: compStoreIds,
-  });
+  function period(scope?: number[]) {
+    function totals(rows: RustyDashboardDailyRow[]) {
+      const { netSalesCents, checkCount } = aggregateRustyAuthoritativeRows(
+        rows,
+        { storeIds: scope },
+      );
+      return { netCents: netSalesCents, checks: checkCount };
+    }
+    return dailyKpiPeriod(
+      totals(currentRows),
+      matched ? sumDailyComparisons(matched, scope) : totals(lastYearRows),
+    );
+  }
 
-  const netSales = c2d(currentTotals.netSalesCents);
-  const systemNetSales = c2d(systemCurrentTotals.netSalesCents);
-  const lyNetSales = c2d(systemLyTotals.netSalesCents);
-  const selectedLyNetSales = c2d(selectedLyTotals.netSalesCents);
-  const checkCount = currentTotals.checkCount;
-  const traffic = showMomosRating ? checkCount : compCurrentTotals.checkCount;
-  const lyTraffic = showMomosRating
-    ? selectedLyTotals.checkCount
-    : compLyTrafficTotals.checkCount;
-  const averageCurrentTotals = showMomosRating
-    ? currentTotals
-    : systemCurrentTotals;
-  const averageLyTotals = showMomosRating ? selectedLyTotals : systemLyTotals;
-  const avgCheck =
-    averageCurrentTotals.checkCount > 0
-      ? c2d(averageCurrentTotals.netSalesCents) /
-        averageCurrentTotals.checkCount
-      : 0;
-  const lyAvgCheck =
-    averageLyTotals.checkCount > 0
-      ? c2d(averageLyTotals.netSalesCents) / averageLyTotals.checkCount
-      : 0;
+  // System and checklist stores can differ. In the scoped Momos view both
+  // traffic and sales use the full selection, including non-COMP stores.
+  const system = period(systemScope);
+  const detail = period(showMomosRating ? storeIds : compStoreIds);
+  const cards: KpiResponse[] = dailyKpiCards({
+    system,
+    sales: detail,
+    traffic: detail,
+    averageCheck: showMomosRating ? detail : system,
+    trafficLabel: showMomosRating ? "Total Checks" : "Total Checks (Comp)",
+    salesLabel: showMomosRating ? "Selected Sales" : "Comp Sales",
+  });
+  if (momosUnavailable) {
+    cards[0].supportingText =
+      "Momos ratings are unavailable for date-limited ownership.";
+  }
 
-  const compNetSales = c2d(compCurrentTotals.netSalesCents);
-  const compLyNetSales = c2d(compLyTotals.netSalesCents);
-  const displayedCompSales = showMomosRating ? netSales : compNetSales;
-  const displayedCompLySales = showMomosRating
-    ? selectedLyNetSales
-    : compLyNetSales;
-  const compSalesPct = reportComparablePctChange(
-    displayedCompSales,
-    displayedCompLySales,
-  );
-  const systemSalesKpi: KpiResponse = {
-    label: "Total System Sales",
-    value: systemNetSales,
-    previousValue: lyNetSales,
-    changePercent: reportComparablePctChange(systemNetSales, lyNetSales),
-    format: "currency",
-    ...(momosUnavailable
-      ? {
-          supportingText:
-            "Momos ratings are unavailable for date-limited ownership.",
-        }
-      : {}),
-  };
-
-  let primaryKpi = systemSalesKpi;
   if (showMomosRating && momosRatings) {
     const scopedIds = momosReadableStoreNumbers(storeIds) ?? [
       ...momosRatings.keys(),
@@ -2799,7 +2778,7 @@ async function fetchKpis(
         ? `${firstRating.periodStart}–${firstRating.periodEnd}`
         : "Last 30 days";
 
-    primaryKpi = {
+    cards[0] = {
       label: "Average Momos Rating",
       value: round2(weightedRating),
       previousValue: 0,
@@ -2813,30 +2792,7 @@ async function fetchKpis(
     };
   }
 
-  return [
-    primaryKpi,
-    {
-      label: showMomosRating ? "Total Checks" : "Total Checks (Comp)",
-      value: traffic,
-      previousValue: lyTraffic,
-      changePercent: reportComparablePctChange(traffic, lyTraffic),
-      format: "number",
-    },
-    {
-      label: "Average Check",
-      value: Math.round(avgCheck * 100) / 100,
-      previousValue: Math.round(lyAvgCheck * 100) / 100,
-      changePercent: reportComparablePctChange(avgCheck, lyAvgCheck),
-      format: "currency",
-    },
-    {
-      label: showMomosRating ? "Selected Sales" : "Comp Sales",
-      value: Math.round(displayedCompSales * 100) / 100,
-      previousValue: Math.round(displayedCompLySales * 100) / 100,
-      changePercent: compSalesPct,
-      format: "currency",
-    },
-  ];
+  return cards;
 }
 
 // ── internal: daily trend ───────────────────────────────────────────────────
@@ -2878,7 +2834,10 @@ async function fetchTimeHorizons(
 ): Promise<TimeHorizonResponse[]> {
   const fiscalBounds = await getDailyFlashFiscalBounds(BRAND_KEY, asOf);
   const scope = systemStoreIds ?? storeIds;
-  const { ytd, lyYtd } = fiscalBounds;
+  if (useSharedSales(BRAND_KEY, "daily"))
+    return readSharedSalesHorizons(BRAND_KEY, fiscalBounds, scope);
+  const ytd = withGapContext(fiscalBounds.ytd);
+  const lyYtd = withGapContext(fiscalBounds.lyYtd);
   const [currentRows, priorRows] = await Promise.all([
     fetchAuthoritativeDailyRows(ytd.startDate, ytd.endDate, scope),
     fetchAuthoritativeDailyRows(lyYtd.startDate, lyYtd.endDate, scope),
@@ -2906,6 +2865,7 @@ async function fetchLeaderboard(
   range: string,
   storeIds?: number[],
   resolvedCompStoreIds?: number[],
+  comparisons = dailyComparisonReader(BRAND_KEY, storeIds),
 ): Promise<{
   top: StorePerformanceResponse[];
   bottom: StorePerformanceResponse[];
@@ -2915,10 +2875,12 @@ async function fetchLeaderboard(
   const lyStart = shiftWeeks(startDate, -52);
   const lyEnd = shiftWeeks(endDate, -52);
 
-  const [currentRows, lastYearRows, momosRatings, storeMetadata] =
+  const pairs = comparisons(startDate, endDate);
+  const [currentRows, lastYearRows, matched, momosRatings, storeMetadata] =
     await Promise.all([
       fetchAuthoritativeDailyRows(startDate, endDate, storeIds),
-      fetchAuthoritativeDailyRows(lyStart, lyEnd, storeIds),
+      pairs ? [] : fetchAuthoritativeDailyRows(lyStart, lyEnd, storeIds),
+      pairs?.then(comparisonsByStore),
       momosReadableStoreNumbers(storeIds)?.length === 0
         ? Promise.resolve(
             new Map() as Awaited<ReturnType<typeof getMomosRatingsMap>>,
@@ -2938,7 +2900,10 @@ async function fetchLeaderboard(
       storeId: current.storeId,
       storeName: storeNames.get(current.storeId) ?? `Store #${current.storeId}`,
       netSalesCur: current.netSalesCents,
-      netSalesLy: lastYearByStore.get(current.storeId)?.netSalesCents ?? 0,
+      netSalesLy:
+        matched?.get(current.storeId)?.priorNetCents ??
+        lastYearByStore.get(current.storeId)?.netSalesCents ??
+        0,
     }))
     .sort((left, right) => right.netSalesCur - left.netSalesCur);
 
@@ -2951,7 +2916,10 @@ async function fetchLeaderboard(
     .filter((s) => compStoreIdSet.has(num(s.storeId)))
     .map((s) => ({
       ...s,
-      compPct: reportComparablePctChange(s.netSalesCur, s.netSalesLy),
+      compPct: dailyChange(
+        matched?.get(s.storeId)?.netCents ?? s.netSalesCur,
+        s.netSalesLy,
+      ),
     }))
     .sort((a, b) => {
       if (a.compPct === null && b.compPct === null) {

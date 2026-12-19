@@ -25,20 +25,17 @@
 - `public.store_site_profile`
 - `public.fiscal_periods`
 
-## Time Horizon Comparison
+## Daily year-over-year comparisons
 
-The Daily Sales PTD, QTD and YTD rows always sum all reported sales and traffic in the selected fiscal window. For MOOYAH, Rusty Taco and Dunn, the percentage compares summed sales for the same authorized stores on paired business dates 52 weeks apart. A day can contribute to sales and traffic even if it cannot contribute to the percentage. This can produce a different percentage from a daily email that compares whole-period totals.
+MOOYAH, Rusty Taco and Dunn use the [same comparison calendar](../../../../gcp-backend/src/services/sales/dailyComparison.ts) for Daily Sales cards, Store Performance and PTD/QTD/YTD. The dashboard reads `sales_history.sales_daily` when the shared reader is enabled. Each brand keeps its reporting roster, COMP rules and access windows. MOOYAH uses PAR history only before a reviewed transition to Plum.
 
-The [store comparison calendar](../../../../gcp-backend/src/services/sales/comparableHorizons.ts) accepts a brand and store number, without leading zeroes. Use `comparableFrom` for the first **current-year** comparison date, normally 364 days after the first day of service. Use `closedDates` for individually confirmed closure dates in either year. Document the evidence beside each entry. The calendar currently sets MOOYAH #359 to April 6, 2026. Stores without a cutoff use all eligible pairs.
-
-- A reported zero or verified closure counts as zero. A sales record takes precedence over a closure.
-- A missing report on either side removes that pair from the percentage. For a single store whose comparison starts partway through a period, the table shows the start date (for example, “Since Apr 6”). Day counts stay internal.
-- Days before the cutoff or outside prior-year access are excluded from the eligible count. The percentage is unavailable if there are no matching days or if matched prior sales total zero.
-- This calculation is separate from the Comp Sales checkbox, weekly and hourly reports, and emailed reports. No sales records are created or modified.
-
-## MOOYAH Comp Sales
-
-The dollar amount includes all reported sales for the selected COMP stores. The year-over-year percentage compares the summed sales of stores with complete paired reports for the selected range, 52 weeks apart. “9/10 matched” means nine of the ten selected COMP stores qualified for that comparison. A reported zero counts as data. If no stores match or their prior sales total zero, the card leaves the percentage unavailable.
+- Headline amounts include all reported sales and checks in the selected window. A percentage uses only authorized pairs for the same store, 364 days apart. Sum each side before calculating change. Average check compares the ratio of total sales to total checks on each side.
+- Start a store's history on its first authorized day with positive net sales, including sales before the selected range. Earlier reports with checks, zero sales or refunds cannot start a comparison. A later verified opening can override early test sales with `comparableFrom`, the first current-year comparison date. South Jordan #359 starts comparing on April 6, 2026. A single-store fiscal view can show “Since Apr 6”.
+- Once trading starts, reported zero and negative sales are real observations. A verified closure in `closedDates` is zero unless actual sales are available. A run of one through six missing dates following a report counts as zero sales and checks.
+- Starting on the seventh consecutive missing date, drop the whole run and the corresponding dates on the other side from the percentage. Resume comparisons as soon as both sides qualify. If an ongoing gap reaches seven completed days, earlier comparisons can change. The reporting day rolls forward at 9 AM Pacific.
+- Read six extra dates on either side of each window to classify runs that cross its boundary. Never include those extra amounts in totals or fill across a permission boundary. No data is written back.
+- A zero prior denominator or no eligible dates leaves the change unavailable. The MOOYAH COMP count includes each selected COMP store with at least one eligible pair. “10/12 matched” means ten out of twelve selected COMP stores contributed.
+- Weekly sales, hourly sales, daypart and channel breakdowns, emailed reports and exports keep their existing comparison rules. The shared reader's rollback paths for Dunn and Rusty cards retain their prior period totals.
 
 ## Notes
 

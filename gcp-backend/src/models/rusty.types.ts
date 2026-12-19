@@ -43,6 +43,7 @@ export interface KpiResponse {
   value: number;
   previousValue: number;
   changePercent: number | null;
+  comparisonLabel?: string;
   format: "currency" | "number" | "percent" | "rating";
   supportingText?: string;
   hideComparison?: boolean;
